@@ -1,0 +1,211 @@
+/**
+ * The border between the board and the math.
+ *
+ * The board hands every line of math to the world. The world keeps them all consistent and
+ * answers questions about each: what is it worth, what does it depend on, what does it look like.
+ */
+
+import type { Span } from './ast';
+import type { Matrix, Shape, Value } from './value';
+
+/** One line of math, wherever it lives on the board. */
+export interface Line {
+  id: string;
+  /** The board object that contains it (a note, a plane, a table …). */
+  owner: string;
+  /** The idea that object belongs to, or null on the open board. Each idea has its own names. */
+  idea: string | null;
+  /** Where the owner is. Decides which of two equal candidates is closer. */
+  at: { x: number; y: number };
+  /** Position inside the owner. */
+  order: number;
+  /** LaTeX. */
+  src: string;
+  /** Palette name given by the user. Everything that uses the name inherits it. */
+  color?: string;
+  /**
+   * Set for lines typed inside a plane or a space: the names of its axes. There `y = x^2` is a
+   * curve, not a definition of `y`.
+   */
+  coords?: readonly string[];
+}
+
+/** Someone's idea, nested or not. `parent` is the idea around it. */
+export interface Idea {
+  id: string;
+  parent: string | null;
+}
+
+export type LineState =
+  | 'empty'
+  /** Still being typed. Show nothing. */
+  | 'incomplete'
+  /** Fine, but it mentions names that have no value yet. */
+  | 'open'
+  | 'error'
+  | 'ok';
+
+/** What the world has to say about a line. */
+export interface Reading {
+  id: string;
+  /** Goes up every time any of this may have changed. */
+  rev: number;
+  state: LineState;
+  problem?: Problem;
+  /** One per statement; almost always exactly one. */
+  parts: Part[];
+}
+
+export interface Problem {
+  /** For the person who wrote the line. A sentence, no jargon. */
+  message: string;
+  at?: Span;
+  /** Names without a value, in order of appearance. */
+  missing?: string[];
+}
+
+export interface Part {
+  kind:
+    /** `a = 2` */
+    | 'number'
+    /** `x = 0 -> 3` */
+    | 'running'
+    /** `f(x) = …` */
+    | 'function'
+    /** `a_n = …`, `x_{n+1} = …` */
+    | 'sequence'
+    /** any other definition: `v = (1,2)`, `s = sum …` */
+    | 'definition'
+    | 'expression'
+    | 'claim'
+    /** `dx -> 0` */
+    | 'drive';
+  name?: string;
+  params?: string[];
+  /** Set when the line is just a number that can be dragged. */
+  tune?: Tune;
+  /** The running quantities it depends on. Empty: a single value. */
+  axes: Axis[];
+  /** The value when there are no axes. */
+  value?: Value;
+  /** All the values when there are. */
+  family?: Family;
+  /** Total of a family of numbers, or total area of a family of flat shapes. */
+  total?: { value: number; what: 'sum' | 'area' | 'length' };
+  /** LaTeX of an exact or symbolic form: `\frac{256}{3}`, `3x^2`. */
+  exact?: string;
+  /** "Looks like ln 2": a hint, never a proof. */
+  hint?: Hint;
+  verdict?: Verdict;
+  /** `drive`: which line it drives and where to. */
+  drive?: { line: string; name: string; to: number };
+  /** Remarks worth showing quietly: "0.2 left over", "uses dx = 0.01". */
+  notes?: string[];
+}
+
+/** A number written in some line that can be changed by dragging. */
+export interface Tune {
+  line: string;
+  /** Where the number is in that line's source, sign included. */
+  at: Span;
+  value: number;
+}
+
+export interface Axis {
+  /** The line that defines the running quantity. */
+  line: string;
+  name: string;
+  from: number;
+  to: number;
+  /** Always positive. */
+  step: number;
+  /** One entry per piece: left edges, or every number when counting. */
+  values: Float64Array;
+  /** Counts whole numbers, both ends included. */
+  counting: boolean;
+}
+
+export interface Family {
+  axes: Axis[];
+  /** How many members along each axis. */
+  dims: number[];
+  /** Last axis fastest. Numbers are packed; anything else is one `Value` per member. */
+  data: Float64Array | Value[];
+}
+
+export interface Hint {
+  latex: string;
+  /** Plain words: "ln 2", "n(n+1)/2". */
+  text: string;
+}
+
+export interface Verdict {
+  /**
+   * - `true` / `false`: nothing is left open, both sides are known
+   * - `always`: holds for every value of the open names
+   * - `sometimes`: holds for some
+   * - `never`
+   * - `unknown`: could not tell
+   */
+  is: 'true' | 'false' | 'always' | 'sometimes' | 'never' | 'unknown';
+  /** How sure: both sides reduce to the same formula, or it held at every point tried. */
+  by?: 'proof' | 'test' | 'value' | 'rounding';
+  /** One short sentence. */
+  say: string;
+  /** Where it holds, when there is one open name. */
+  solutions?: { name: string; at: number[]; exact?: string[] };
+  /** Where it fails. */
+  counter?: { at: Record<string, number>; left: number; right: number };
+}
+
+/** Something to draw. A line can produce several. */
+export type View =
+  /** y = f(x), or x = f(y) when `along` is 'y'. */
+  | { k: 'curve'; along: 'x' | 'y'; f: (u: number) => number; domain?: [number, number] }
+  | { k: 'trace'; f: (t: number) => readonly number[]; domain: [number, number]; name: string }
+  /** F(x, y) compared with 0. */
+  | { k: 'implicit'; f: (x: number, y: number) => number; op: '=' | '<' | '<=' | '>' | '>=' }
+  /** A number at every point: a map of colours on a plane, a surface in space. */
+  | { k: 'height'; f: (x: number, y: number) => number }
+  | { k: 'field'; f: (x: number, y: number) => readonly number[] }
+  /** dy/dx = F(x, y) */
+  | { k: 'slopes'; f: (x: number, y: number) => number }
+  /** Moves the whole plane. `m` when it is linear. */
+  | { k: 'map'; f: (x: number, y: number) => readonly number[]; m?: Matrix; steps?: Matrix[] }
+  | { k: 'shapes'; n: number; at: (i: number) => Shape; axes: Axis[] }
+  /** Numbers over one running quantity: (x_i, y_i). */
+  | { k: 'dots'; x: Float64Array; y: Float64Array; axis: Axis }
+  /** `f(x) dx`: strips of width `step` standing at `x`, with the given heights. */
+  | { k: 'strips'; x: Float64Array; h: Float64Array; axis: Axis }
+  /** The pieces of a running quantity on its own axis. */
+  | { k: 'ticks'; axis: Axis }
+  | { k: 'number'; value: number }
+  | { k: 'grid'; m: Matrix };
+
+/** A drawn point (or an edge) that can be dragged, and which numbers move with it. */
+export interface Handle {
+  at: readonly number[];
+  x?: Tune;
+  y?: Tune;
+}
+
+/** A name or a number in the source of a line, for colouring and for dragging numbers. */
+export interface Token {
+  at: Span;
+  k: 'name' | 'number';
+  /** The line that defines the name, when it is defined on the board. */
+  ref?: string;
+  /** Palette colour inherited from the definition. */
+  color?: string;
+  value?: number;
+}
+
+/** What a quantity does as one number goes to zero. */
+export interface Sweep {
+  /** The nudge being shrunk. */
+  name: string;
+  rows: { nudge: number; value: number }[];
+  /** What it settles on, if it settles. */
+  limit?: number;
+  hint?: Hint;
+}

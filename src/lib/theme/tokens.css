@@ -1,0 +1,82 @@
+/*
+ * Two papers. Night is the default: chalk on near-black, colours that carry meaning.
+ * Paper is the same board in daylight.
+ *
+ * Colours that name things (blue, yellow …) always pass 4.5:1 on their paper, because they are
+ * used for text as much as for curves.
+ */
+:root {
+  --font-board: 'CMU Serif', 'Latin Modern Roman', 'STIX Two Text', Georgia, serif;
+  --font-hand: 'Patrick Hand', 'Segoe Print', cursive;
+  --font-ui: 'Instrument Sans Variable', 'Segoe UI', system-ui, sans-serif;
+
+  --r-s: 6px;
+  --r-m: 10px;
+  --r-l: 14px;
+
+  --fast: 120ms cubic-bezier(0.2, 0, 0, 1);
+  --calm: 220ms cubic-bezier(0.2, 0, 0, 1);
+}
+
+:root,
+:root[data-theme='night'] {
+  color-scheme: dark;
+  --paper: #0f1012;
+  --dot: #292b31;
+  --surface: #17181b;
+  --raised: #202226;
+  --line: #2c2e34;
+  --line-strong: #42454d;
+  --ink: #eceae4;
+  --muted: #8d9097;
+  --faint: #61646c;
+
+  --c-ink: #eceae4;
+  --c-blue: #58c4dd;
+  --c-teal: #5cd0b3;
+  --c-green: #83c167;
+  --c-yellow: #f4d345;
+  --c-orange: #f0ac5f;
+  --c-red: #fc6255;
+  --c-pink: #e58bc9;
+  --c-purple: #b89ae0;
+  --c-gray: #8d9097;
+
+  --accent: var(--c-blue);
+  --on-accent: #0b1a1f;
+  --grid: rgb(88 196 221 / 0.16);
+  --grid-strong: rgb(88 196 221 / 0.34);
+  --shadow: 0 1px 2px rgb(0 0 0 / 0.5), 0 8px 24px rgb(0 0 0 / 0.36);
+  --marker-blend: screen;
+}
+
+:root[data-theme='paper'] {
+  color-scheme: light;
+  --paper: #ffffff;
+  --dot: #d6d9df;
+  --surface: #ffffff;
+  --raised: #f3f4f6;
+  --line: #e2e4e8;
+  --line-strong: #c3c7ce;
+  --ink: #17181b;
+  --muted: #5f636b;
+  --faint: #8a8e96;
+
+  --c-ink: #17181b;
+  --c-blue: #1b7a99;
+  --c-teal: #17826b;
+  --c-green: #47832a;
+  --c-yellow: #8f6b00;
+  --c-orange: #b05a12;
+  --c-red: #cf3627;
+  --c-pink: #ad3687;
+  --c-purple: #7244a6;
+  --c-gray: #6a6e76;
+
+  --accent: var(--c-blue);
+  --on-accent: #ffffff;
+  --grid: rgb(27 122 153 / 0.14);
+  --grid-strong: rgb(27 122 153 / 0.3);
+  --shadow: 0 1px 2px rgb(20 24 32 / 0.08), 0 8px 24px rgb(20 24 32 / 0.1);
+  --marker-blend: multiply;
+}

@@ -1,0 +1,253 @@
+# The language of the board
+
+The board is a place where math is alive. You name a quantity, let it run over an
+interval, build pieces out of it, add them up, and change your mind at any point.
+Everything that depends on what you changed follows.
+
+This page is both the user guide and the specification. Every row in the tables is a test
+(`tests/unit/language.test.ts`).
+
+Lines are written in a math editor and stored as LaTeX. Below they are shown the way you
+would type them.
+
+---
+
+## 1. Naming things
+
+| You write | It means |
+| --- | --- |
+| `a = 2` | `a` is a number. You can drag it. |
+| `f(x) = x(8 - x)` | `f` is a function |
+| `v = (1, 2)` | `v` is a vector (or a point: same thing) |
+| `A = [1, 2; 3, 4]` | `A` is a matrix |
+| `loss = (y - p)^2` | names can be whole words once they are defined |
+| `v_0 = 3`, `x_max = 10` | subscripts are part of the name |
+| `a = 1, b = 2` | several definitions on one line |
+
+**Order does not matter.** A line can use something defined below it or in another note.
+
+**Where a name is looked up.** From the inside out: the function's own parameters → the same
+note → the same idea → the open board → built-in names. If two places at the same level define
+the same name, the one closest on the board wins. So two chapters can each have their own `f`.
+
+**Defining twice in one note is a claim, not an error.** The first line defines, the next
+ones are checked against it (see §7). That is how a derivation checks itself.
+
+---
+
+## 2. Running quantities
+
+This is the heart of it.
+
+| You write | It means |
+| --- | --- |
+| `x = 0 -> 3` | `x` runs from 0 to 3 |
+| `dx = 0.001` | the step of `x`. A real number you can drag, not a symbol |
+| `n = 1 -> 10` | `n` counts 1, 2, … 10 |
+| `x in [0, 3]` | same as `x = 0 -> 3` |
+
+- The step of a running quantity `x` is the quantity called `dx`. If there is no `dx`, the
+  interval is cut into 100 pieces and `dx` means that step.
+- `x` takes the **left edge of every piece**: `0, dx, 2dx, … 3 - dx`. With `dx = 0.001` there
+  are exactly 3000 pieces and together they cover the interval.
+- If `dx` does not divide the interval evenly, only whole pieces are used and the line says how
+  much is left over.
+- Counting names (`i j k l m n`) with whole endpoints and no step of their own count by 1 and
+  **include both ends**.
+- An interval can go down: `x = 3 -> 0`.
+
+**Anything that mentions a running quantity becomes a whole family**, one member per piece.
+
+| Given `x = 0 -> 3`, `dx = 0.5` | Value |
+| --- | --- |
+| `x` | 0, 0.5, 1, 1.5, 2, 2.5 |
+| `x^2` | 0, 0.25, 1, 2.25, 4, 6.25 |
+| `x^2 dx` | 0, 0.125, 0.5, 1.125, 2, 3.125 |
+
+Two running quantities make a grid: with `x = 0 -> 2` and `y = 0 -> 1`, `x y dx dy` has one
+member for every pair.
+
+---
+
+## 3. Adding up
+
+| You write | It means |
+| --- | --- |
+| `sum x^2 dx` | add over everything that runs |
+| `sum_x x y dx` | add over `x` only; still a family over `y` |
+| `sum_{x < 2} x^2 dx` | add only the pieces where the condition holds |
+| `sum_{n=1}^{10} n^2` | the usual meaning; `n` lives only inside |
+| `sum_{n=0}^{oo} 1/n!` | infinite sums are followed until they settle |
+| `prod_{k=1}^{5} k` | the same for products |
+
+`sum` takes the product that follows it: `sum x dx + 1` is `(sum x dx) + 1`.
+
+| Expression | Value |
+| --- | --- |
+| `x = 0 -> 3`, `dx = 0.001`, `sum x^2 dx` | 8.9955005 |
+| `r = 0 -> 3`, `dr = 0.1`, `sum 2 pi r dr` | 27.331856 |
+| `t = 0 -> 8`, `dt = 0.25`, `sum t(8-t) dt` | 85.25 |
+| `sum_{n=1}^{10} n^2` | 385 |
+| `sum_{n=0}^{oo} 1/n!` | 2.718281828459045 |
+
+`s(T) = sum_{t < T} v(t) dt` is a perfectly good function: the distance travelled up to `T`,
+built out of pieces.
+
+These also collapse a family (or a list) into one value: `mean`, `max`, `min`, `count`,
+`median`, `std`, `var`. With `x = 0 -> pi`, `dx = 0.01`, `mean(sin x)` is about 2/π.
+
+These turn a family into another family of the same length: `cumsum` (running total), `diff`
+(change to the next member).
+
+---
+
+## 4. Nudges are real
+
+`dx` is not a mysterious symbol here. It is a small, concrete number.
+
+**`d` in front of a name is the actual change in that quantity when everything that has a
+nudge is nudged.**
+
+| Given | You write | Value |
+| --- | --- | --- |
+| `f(x) = x^2`, `x = 3`, `dx = 0.01` | `df` | 0.0601 (exactly `f(3.01) - f(3)`) |
+| same | `df/dx` | 6.01 |
+| same | `f'(x)` | 6 |
+| same | `2x dx` | 0.06 |
+| `s = x^2 + y^2`, `x = 3`, `y = 4`, `dx = -0.02`, `dy = -0.01` | `ds` | -0.1995 |
+| same | `2x dx + 2y dy` | -0.2 |
+
+- `df/dx` uses the concrete nudge when `dx` has a value, and says so. If there is no `dx`
+  anywhere, it means the derivative.
+- `ddf` is the change of the change.
+- `f'(x)`, `d/dx (…)`, `∂f/∂x`, `int` and `lim` are always the exact thing: what the ratio or
+  the sum **approaches**.
+
+| Expression | Value |
+| --- | --- |
+| `d/dx x^3` | `3x^2` (as a formula, when `x` has no value) |
+| `f(x) = x(8 - x)`, `f'(1)` | 6 |
+| `f(x) = sin x`, `f''(0)` | 0 |
+| `int_0^8 t(8 - t) dt` | 256/3 ≈ 85.3333 |
+| `int_1^7 t(8 - t) dt` | 78 |
+| `int_0^oo e^(-x) dx` | 1 |
+| `int x^2 dx` | `x^3/3 + C` |
+| `lim_{h->0} ((2+h)^3 - 2^3)/h` | 12 |
+| `lim_{x->1} sin(pi x)/(x^2 - 1)` | -π/2 |
+| `grad f(1, 2)` with `f(x,y) = x^2 y` | (4, 1) |
+
+**Let something go somewhere.** `dx -> 0` on a line of its own is an action: press play and
+`dx` shrinks while everything that depends on it follows.
+
+---
+
+## 5. Building shapes out of pieces
+
+Shapes are values like any other. They run, they add up, they can be moved and measured. They
+appear when you put the line on a plane.
+
+| Shape | |
+| --- | --- |
+| `(x, y)` or `point(x, y)` | a point |
+| `segment(P, Q)` `line(P, Q)` `ray(P, Q)` `arrow(P, Q)` | |
+| `rect(x, y, w, h)` | lower-left corner, width, height (either may be negative) |
+| `polygon(P, Q, R, …)` `path(P, Q, …)` | closed / open |
+| `circle(C, r)` `disk(C, r)` `ring(C, r, dr)` | outline / filled / the band between `r` and `r + dr` |
+| `arc(C, r, a, b)` `sector(C, r, a, b)` | angles in radians |
+| `label("text", P)` `brace(P, Q, "text")` `angle(P, O, Q)` | annotations |
+| `box(P, w, h, d)` `ball(C, r)` | in space |
+
+| Do something with them | |
+| --- | --- |
+| `area(S)` `length(S)` `center(S)` | measure |
+| `move(S, v)` `rotate(S, a)` `rotate(S, a, C)` `scale(S, k)` | |
+| `A S` or `apply(f, S)` | push a shape through a matrix or a function |
+| `morph(S, T, t)` | `S` at `t = 0`, `T` at `t = 1`, and everything in between |
+
+The area of a circle, by hand:
+
+```
+r = 0 -> 3,  dr = 0.1
+ring((0,0), r, dr)                                   30 rings
+rect(r, 0, dr, 2 pi r)                               the same rings, straightened
+morph(ring((0,0), r, dr), rect(r, 0, dr, 2 pi r), t) drag t and watch
+sum 2 pi r dr                                        27.33, and 9π as dr -> 0
+```
+
+---
+
+## 6. Sequences
+
+| You write | It means |
+| --- | --- |
+| `a_n = 1/n^2` | a formula for every `n` |
+| `x_0 = 1`, `x_{n+1} = 1 + 1/x_n` | each one from the one before |
+| `w_0 = (3, 2)`, `w_{n+1} = w_n - 0.1 grad L(w_n)` | gradient descent |
+
+`x_5` is the sixth value; `x_n` with `n = 0 -> 20` is a family. `x_20` for the second row is
+1.618033985, the golden ratio showing up on its own.
+
+---
+
+## 7. Claims
+
+An equation that is not a definition is a claim, and the board checks it.
+
+| You write | The board says |
+| --- | --- |
+| `(a + b)^2 = a^2 + 2 a b + b^2` | always true |
+| `(a + b)^2 = a^2 + b^2` | not always: with `a = 1`, `b = 1` it is 4 and 2 |
+| `x^2 = 4` | true for `x = -2`, `x = 2` |
+| `x^2 = -1` | never true for real `x` |
+| `sin(x)^2 + cos(x)^2 = 1` | always true |
+| `sum_{k=1}^{n} k = n(n+1)/2` with `n = 1 -> 50` | true for all 50 |
+| `2 + 2 = 5` | false: 4 and 5, off by 1 |
+| `a = b = c` | each `=` is checked |
+
+"Always true" means it held at many points chosen to break it, or that the two sides reduce to
+the same expression. The board says which of the two it was.
+
+---
+
+## 8. Vectors, matrices, lists
+
+| Expression | Value |
+| --- | --- |
+| `(1,2) + (3,4)` | (4, 6) |
+| `(1,2) . (3,4)` (`\cdot`) | 11 |
+| `(1,0,0) xx (0,1,0)` (`\times`) | (0, 0, 1) |
+| `[1,2;3,4] (1,1)` | (3, 7) |
+| `[1,2;3,4][0,1;1,0]` | [2, 1; 4, 3] |
+| `det [1,2;3,4]` | -2 |
+| `[1,2;3,4]^-1` | [-2, 1; 1.5, -0.5] |
+| `A^T` | transpose |
+| `\|v\|` | length |
+| `v_1`, `A_{1,2}` | entries, counted from 1 |
+| `[1, 4, 9]` | a list |
+| `[1 ... 5]`, `[0, 0.5 ... 2]` | lists that count, both ends included |
+| `[1,2,3] + 1` | lists work member by member: [2, 3, 4] |
+| `relu(v)`, `sin(v)` | functions of a number act on every entry |
+| `softmax(v)` | over the whole vector |
+| `eigenvalues(A)`, `eigenvectors(A)` | |
+
+A function of several numbers accepts a vector: if `L(x, y)` then `L(w)` works for `w = (3, 2)`.
+
+---
+
+## 9. Everything else
+
+| You write | It means |
+| --- | --- |
+| `{x < 0: -x, x}` | cases (also the big brace) |
+| `f(x) {0 < x < 3}` | only where the condition holds |
+| `x \|-> x^2` | a function without a name |
+| `\|x\|` | size: absolute value, length of a vector, determinant of a matrix |
+| `n!`, `5%`, `90°`, `a mod b` | |
+| `random()`, `random(100)`, `normal(100)` | stays put until you roll again |
+| `i` | the imaginary unit unless you define `i`. `e^(i pi) = -1` |
+
+## 10. What happens when something is missing
+
+A name that has no value is not an error. The line stays open, and if it can be simplified
+as a formula, it is (`d/dx x^3` gives `3x^2`). The board suggests giving the name a value or
+letting it run.
