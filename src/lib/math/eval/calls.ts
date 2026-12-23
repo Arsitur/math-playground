@@ -1,5 +1,5 @@
 import { flatName, sym, type Bin, type Call, type Fun, type Node } from '../ast';
-import { builtin, type Name } from '../names';
+import { builtin, isNudge, type Name } from '../names';
 import { call as callBuiltin, real } from '../num/builtins';
 import { OPS } from '../num/ops';
 import { isFn, MathError, type FnValue, type Value } from '../value';
@@ -7,6 +7,7 @@ import { arithmetic } from './arithmetic';
 import { gradient, gradientHere, prime } from './calculus';
 import { pinned } from './axis';
 import { mix, type Code } from './code';
+import { changedBy, changeOf } from './change';
 import type { Compiler } from './compile';
 import type { Proc } from './entry';
 import { withName, type Env } from './frame';
@@ -44,7 +45,9 @@ export function call(c: Compiler, node: Call, env: Env): Code {
   const terms = c.host.lookup(`${name}_`, env.line);
   if (terms) return apply(c, c.procOf(terms, env), name, args, env);
 
-  if (name.length > 1 && name.startsWith('d')) {
+  const inside = changedBy(c, node, env);
+  if (inside) return changeOf(c, inside, env);
+  if (isNudge(name)) {
     // df(x): what f(x) changes by
     const inner = c.host.lookup(name.slice(1), env.line);
     if (inner?.role === 'function' && inner.params.length === args.length) {

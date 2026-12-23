@@ -1,4 +1,4 @@
-import { COUNTING, type CmpOp, type Node } from '../ast';
+import { COUNTING, sub, sym, type CmpOp, type Node } from '../ast';
 import { judge, shrink } from '../discover';
 import { formatNumber, valueText } from '../format';
 import { isNudge } from '../names';
@@ -18,19 +18,29 @@ import type { World } from './world';
 export function verdictOf(world: World, entry: Entry, quick: boolean): Verdict {
   const { bound } = entry;
   const { ops, items } = bound!.sides!;
-  if (bound!.axes.length) return overFamily(bound!, entry);
+  if (bound!.axes.length) {
+    const verdict = overFamily(bound!, entry);
+    const isOpen = verdict.is === 'true' || verdict.is === 'unknown' || ops.length > 1;
+    return (isOpen ? undefined : inTheLimit(world, entry, 0, quick)) ?? verdict;
+  }
 
   let whole: Verdict | undefined;
   for (let k = 0; k < ops.length; k++) {
-    const verdict = toFirstOrder(bound!, k) ?? overOpenNames(world, entry, bound!, k, quick);
+    const verdict = toFirstOrder(world, entry, k) ?? overOpenNames(world, entry, bound!, k, quick);
     const holds = verdict.is === 'true' || verdict.is === 'always';
     if (!holds) {
-      const better = verdict.is === 'false' && !quick ? inTheLimit(world, entry, k) : undefined;
+      const better = verdict.is === 'false' ? inTheLimit(world, entry, k, quick) : undefined;
       return better ?? named(verdict, items.length > 2 ? k : undefined);
     }
     if (!whole || verdict.by !== 'proof') whole = verdict;
   }
-  return whole!;
+  return heldStill(whole!, bound!);
+}
+
+/** `dS = 2ax dx` is true when only `x` moves, and the reader may have thought of `a` as well. */
+function heldStill(verdict: Verdict, { still }: Bound): Verdict {
+  if (!still.size) return verdict;
+  return { ...verdict, say: `${verdict.say}, with ${[...still].join(', ')} held still` };
 }
 
 /** In a chain, say which of the equations it is about. */
@@ -73,12 +83,16 @@ function sidesOf({ st }: Entry): readonly Node[] {
   return st.k === 'define' || st.k === 'recur' ? [st.lhs, st.body] : [];
 }
 
-/** How many decimals somebody typed: 2 for 85.33. */
+/**
+ * How many decimals somebody typed: 2 for 85.33, which then stands for everything that rounds to it.
+ * A single digit is too little to go by: 0.1 means 0.1.
+ */
 function decimals(node: Node): number {
   if (literal(node) === undefined) return 0;
   const typed = node.k === 'neg' ? node.a : node;
   const raw = typed.k === 'num' ? (typed.raw ?? String(typed.v)) : '';
-  return /e/i.test(raw) ? 0 : (raw.split('.')[1] ?? '').length;
+  const isShort = raw.replace(/[^\d]/g, '').replace(/^0+/, '').length < 2;
+  return isShort || /e/i.test(raw) ? 0 : (raw.split('.')[1] ?? '').length;
 }
 
 function treesOf(world: World, entry: Entry, left: Node, right: Node): { left: Node; right: Node } | undefined {
@@ -144,55 +158,108 @@ function holds(op: CmpOp, a: Value, b: Value, digits: number): boolean {
 
 // ------------------------------------------------------------------ as the pieces get smaller
 
+/** How far apart the two sides are, and how large they are, for steps `part` times as large. */
+type Gap = (part: number) => [off: number, size: number];
+
 /**
  * `Σ 2πr dr = 9π` is false for every `dr`, and yet it says something true: the smaller the pieces,
  * the closer the two. `df = 2x dx` as well, except that there both sides vanish, so what is left
  * between them has to vanish faster than `dx` itself.
  */
-function inTheLimit(world: World, entry: Entry, k: number): Verdict | undefined {
+function inTheLimit(world: World, entry: Entry, k: number, quick: boolean): Verdict | undefined {
   const bound = entry.bound!;
   if (bound.sides!.ops[k] !== '=' || bound.needs.size) return undefined;
+  // while something is dragged, what was true in the end a moment ago still is
+  if (quick && !entry.inTheEnd) return undefined;
   const nudges = nudgesOf(world, entry, bound);
   if (!nudges.size) return undefined;
   const names = [...nudges.keys()];
-  const free = world.asking(entry, names);
-  if (!free) return undefined;
+  const isFamily = bound.axes.length > 0;
+  const gap = (isFamily ? widestGap : gapAt)(world, entry, k, nudges);
+  if (!gap) return undefined;
 
-  const { items } = free.sides!;
-  const sidesAt = (part: number): [number, number] => {
-    const frame: Locals = new Array(free.size);
-    for (const [name, x] of nudges) {
-      frame[free.needs.get(name)!] = fitting(world, entry, name, x * part);
-    }
-    return [numberAt(items[k].run(frame), 0), numberAt(items[k + 1].run(frame), 0)];
+  const [now, size] = gap(1);
+  const found = quick ? entry.inTheEnd : howItEnds(gap, size, names, (part) =>
+    piecesAt(world, entry, names, part) * (isFamily ? 3 : 1)
+  );
+  entry.inTheEnd = found;
+  const off = `${isFamily ? 'up to ' : ''}${formatNumber(Math.abs(now), { digits: 3 }).text}`;
+  return found ? { is: 'limit', by: 'test', say: `off by ${off}, ${found}` } : undefined;
+}
+
+/** What becomes of the gap: it closes, or vanishes faster than the steps do. */
+function howItEnds(
+  gap: Gap,
+  size: number,
+  names: readonly string[],
+  cost: (part: number) => number
+): string | undefined {
+  const had = new Map<number, ReturnType<Gap>>();
+  const at = (part: number) => {
+    let answer = had.get(part);
+    if (!answer) had.set(part, (answer = gap(part)));
+    return answer;
   };
-  const goesTo = (f: (l: number, r: number, part: number) => number): number =>
-    shrink((part) => f(...sidesAt(part), part), 1, names[0], (part) =>
-      piecesAt(world, entry, names, part)
-    ).limit ?? NaN;
-
-  const [l, r] = [items[k], items[k + 1]].map((side) => numberAt(side.run(frameFor(free, nudges)), 0));
-  const off = formatNumber(Math.abs(l - r), { digits: 3 }).text;
-  const size = Math.max(Math.abs(l), Math.abs(r));
-  const isSmall = (x: number) => Math.abs(x) <= 1e-6 * size;
-  if (!isSmall(goesTo((a, b) => a - b))) return undefined;
-  if (!isSmall(goesTo((a, b) => Math.max(Math.abs(a), Math.abs(b))))) {
-    const smaller = names.map((name) => `${name} → 0`).join(', ');
-    return { is: 'limit', by: 'test', say: `off by ${off}, and equal as ${smaller}` };
+  const vanishes = (f: (part: number) => number): boolean => {
+    const { limit: end } = shrink(f, 1, names[0], cost);
+    return end !== undefined && Math.abs(end) <= 1e-6 * size;
+  };
+  if (!vanishes((part) => at(part)[0])) return undefined;
+  if (!vanishes((part) => at(part)[1])) {
+    return `and equal as ${names.map((name) => `${name} → 0`).join(', ')}`;
   }
-  if (!isSmall(goesTo((a, b, part) => (a - b) / part))) return undefined;
-  return { is: 'limit', by: 'test', say: `off by ${off}, which shrinks faster than ${names.join(', ')}` };
+  const isFaster = vanishes((part) => at(part)[0] / part);
+  return isFaster ? `which shrinks faster than ${names.join(', ')}` : undefined;
+}
+
+type Nudges = ReadonlyMap<string, number>;
+
+const stepsAt = (world: World, entry: Entry, nudges: Nudges, part: number): Nudges =>
+  new Map([...nudges].map(([name, x]) => [name, part === 1 ? x : fitting(world, entry, name, x * part)]));
+
+function gapAt(world: World, entry: Entry, k: number, nudges: Nudges): Gap | undefined {
+  const free = world.asking(entry, [...nudges.keys()]);
+  if (!free) return undefined;
+  const { items } = free.sides!;
+  return (part) => {
+    const frame = frameFor(free, stepsAt(world, entry, nudges, part));
+    const [l, r] = [items[k], items[k + 1]].map((side) => numberAt(side.run(frame), 0));
+    return [l - r, Math.max(Math.abs(l), Math.abs(r))];
+  };
+}
+
+/** The same for every member of a family at once: the largest there is. */
+function widestGap(world: World, entry: Entry, k: number, nudges: Nudges): Gap | undefined {
+  if (world.lookup('max', entry.line)) return undefined;
+  const [l, r] = sidesOf(entry).slice(k, k + 2);
+  const widest = [sub(l, r), l, r].map((side, i) => {
+    const size: Node = { k: 'call', f: sym('max'), args: [{ k: 'bars', a: side, double: false }] };
+    const all = world.aside(entry, `widest ${k} ${i}`, () => ({ k: 'show', body: size }));
+    return all.error ? undefined : world.asking(all, [...nudges.keys()]);
+  });
+  if (!widest.every((side) => side !== undefined)) return undefined;
+  return (part) => {
+    const steps = stepsAt(world, entry, nudges, part);
+    const [off, a, b] = widest.map((side) => numberAt(side.run(frameFor(side, steps)), 0));
+    return [off, Math.max(a, b)];
+  };
 }
 
 /**
  * `df = 2x dx` where nobody said how large `dx` is: true when what is left between the sides
  * vanishes faster than `dx`, wherever `x` is.
  */
-function toFirstOrder({ sides, needs, size }: Bound, k: number): Verdict | undefined {
+function toFirstOrder(world: World, entry: Entry, k: number): Verdict | undefined {
+  const usual = entry.bound!;
+  if (usual.sides!.ops[k] !== '=' || ![...usual.needs.keys()].some(isNudge)) return undefined;
+  // all steps shrink together, also those that have a value
+  const given = [...nudgesOf(world, entry, usual).keys()];
+  const bound = given.length ? world.asking(entry, given) : usual;
+  if (!bound) return undefined;
+  const { needs, size } = bound;
   const names = [...needs.keys()];
   const nudges = names.filter(isNudge);
-  if (!nudges.length || sides!.ops[k] !== '=') return undefined;
-  const items = [sides!.items[k], sides!.items[k + 1]];
+  const items = bound.sides!.items.slice(k, k + 2);
   let tried = 0;
   for (let round = 0; round < PLACES.length; round++) {
     const place = (i: number) => PLACES[(round + 3 * i) % PLACES.length];
@@ -212,7 +279,7 @@ function toFirstOrder({ sides, needs, size }: Bound, k: number): Verdict | undef
     if (!(Math.abs(left) <= 1e-6 * scale)) return undefined;
   }
   if (!tried) return undefined;
-  return { is: 'limit', by: 'test', say: `true up to what shrinks faster than ${nudges.join(', ')}` };
+  return { is: 'limit', by: 'test', say: `true, ignoring what shrinks faster than ${nudges.join(', ')}` };
 }
 
 /** Where to try things out: nothing special about any of them. */

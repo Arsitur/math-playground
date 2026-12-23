@@ -1,4 +1,5 @@
 import {
+  add,
   bin,
   call,
   children,
@@ -9,13 +10,14 @@ import {
   sub,
   sym,
   walk,
+  type Bin,
   type Call,
   type Deriv,
   type Integral,
   type Node
 } from '../ast';
-import { antiderivative, differentiate, substitute } from '../cas';
-import { builtin, CONSTANTS } from '../names';
+import { antiderivative, differentiate, freeNames, substitute } from '../cas';
+import { builtin, CONSTANTS, isNudge } from '../names';
 import type { Line } from '../world-types';
 import type { Entry } from './entry';
 
@@ -60,7 +62,25 @@ export interface How {
   numbers?: boolean;
   /** Names that vary, whatever they are defined as: the `x` of `d/dx`, a parameter. */
   free?: Iterable<string>;
+  /** Names that a nudge moves. Without them `df` has no formula. */
+  moving?: ReadonlySet<string>;
 }
+
+/** What `df/dx`, `d^2 f/dx^2` and `d(x^2)/dx` are made of, going by their looks alone. */
+export function ratioIn({ a, b }: Bin): { of: Node; top?: string; below: string; order: number } | undefined {
+  const under = b.k === 'bin' && b.op === '^' ? b.a : b;
+  const order = b.k !== 'bin' ? 1 : b.b.k === 'num' ? b.b.v : 0;
+  if (under.k !== 'sym' || !isNudge(under.name) || order < 1) return undefined;
+  const below = under.name;
+  if (order === 1 && isChangeOf(a)) return { of: a.args[0], below, order };
+  if (a.k !== 'sym' || !a.name.startsWith('d'.repeat(order))) return undefined;
+  const name = a.name.slice(order);
+  return name ? { of: sym(name), top: a.name, below, order } : undefined;
+}
+
+/** `d(x^2)`, unless `d` turns out to be something else. */
+export const isChangeOf = (node: Node): node is Call =>
+  node.k === 'call' && node.args.length === 1 && flatName(node.f) === 'd';
 
 const MOST_NODES = 1500;
 
@@ -115,6 +135,10 @@ class Unfolder {
           body: this.run(node.body, inner.s)
         };
       }
+      case 'bin': {
+        const slope = node.op === '/' ? this.slopeIn(node, s) : undefined;
+        return slope ? this.derivative(slope, s) : mapChildren(node, (n) => this.run(n, s));
+      }
       case 'prime':
       case 'fun':
       case 'str':
@@ -135,7 +159,8 @@ class Unfolder {
     const entry = this.names.lookup(name, s.line);
     if (!entry) {
       if (CONSTANTS.has(name)) return node;
-      if (builtin(name) || (name.length > 1 && name.startsWith('d'))) throw new NoFormula(name);
+      if (isNudge(name)) return this.nudge(node, name.slice(1), s);
+      if (builtin(name)) throw new NoFormula(name);
       return node;
     }
     if (entry.role === 'number' && this.how.numbers) return entry.body!;
@@ -145,6 +170,62 @@ class Unfolder {
       return this.run(entry.body, { line: entry.line, bound: new Map() });
     }
     throw new NoFormula(name);
+  }
+
+  /** `dx` stays what it is when `x` is free to move. `df` is what `f` changes by. */
+  private nudge(node: Node, of: string, s: Scope): Node {
+    if (s.bound.has(of)) {
+      if (this.free.has(of)) return node;
+      throw new NoFormula('the step of an input');
+    }
+    const entry = this.names.lookup(of, s.line);
+    if (!entry && isNudge(of) && this.names.lookup(of.slice(1), s.line)) {
+      return this.change(sym(of), s);
+    }
+    if (!entry || entry.role === 'number' || entry.role === 'running') {
+      return entry ? this.stay(node, of, entry) : node;
+    }
+    return this.change(applied(sym(of), s.line, this.names), s);
+  }
+
+  /** `(x + dx)^2 - x^2` */
+  private change(body: Node, s: Scope): Node {
+    const { moving, numbers } = this.how;
+    if (!moving || numbers) throw new NoFormula('change');
+    for (const [name, tree] of s.bound) {
+      const isItself = tree.k === 'sym' && tree.name === name;
+      if (!isItself && mentions(body, name)) throw new NoFormula('change of an input');
+    }
+    const before = this.run(body, s);
+    let after = before;
+    for (const v of freeNames(before)) {
+      if (moving.has(v)) after = replace(after, v, add(sym(v), sym(`d${v}`)));
+    }
+    return sub(after, before);
+  }
+
+  /** `df/dx` without a `dx` is a derivative. With one it is a division like any other. */
+  private slopeIn(node: Bin, s: Scope): Deriv | undefined {
+    const found = ratioIn(node);
+    if (!found) return undefined;
+    const { of, top, below, order } = found;
+    const v = below.slice(1);
+    const known = (name: string) => s.bound.has(name) || this.known(name, s);
+    if (known(below) || this.names.lookup(v, s.line)?.role === 'running') return undefined;
+    const { moving } = this.how;
+    if (moving?.size && !s.bound.has(v) && this.isDerived(v, s)) {
+      // dy is not given but follows from dx
+      const names = freeNames(this.run(applied(sym(v), s.line, this.names), s));
+      if ([...names].some((name) => moving.has(name))) return undefined;
+    }
+    const name = top === undefined ? undefined : top.slice(order);
+    if (top === undefined ? known('d') : known(top) || !known(name!)) return undefined;
+    return { k: 'deriv', v, n: order, body: of, at: node.at };
+  }
+
+  private isDerived(name: string, s: Scope): boolean {
+    const role = this.names.lookup(name, s.line)?.role;
+    return role === 'value' || role === 'function';
   }
 
   /** A name may only stay a name if it means the same thing where the result will be read. */
@@ -184,6 +265,7 @@ class Unfolder {
     }
     const name = flatName(f);
     if (name === null) throw new NoFormula('call');
+    if (isChangeOf(node) && !s.bound.has('d') && !this.known('d', s)) return this.change(args[0], s);
     if (!s.bound.has(name) && !this.free.has(name)) {
       const entry = this.names.lookup(name, s.line);
       if (entry?.role === 'function') return this.enter(entry, args, s);

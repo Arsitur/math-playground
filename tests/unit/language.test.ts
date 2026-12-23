@@ -212,8 +212,53 @@ describe('4. Nudges are real', () => {
     near(sheet.number('ddf'), 2 * 0.01 * 0.01, 1e-12);
   });
 
+  test('d(...) is the change of any expression', () => {
+    const sheet = new Sheet('x = 3', 'dx = 0.01');
+    near(sheet.number('d(x^2)'), 0.0601);
+    near(sheet.number('d(x^2)/dx'), 6.01, 1e-10);
+    near(new Sheet('d = 4').number('d(3)'), 12);
+    expect(new Sheet().ask('d(x^2)/dx').parts[0].exact).toBe('2x');
+  });
+
+  test('a change is written out in its pieces', () => {
+    const square = new Sheet('f(x) = x^2', 'x = 3', 'dx = 0.01');
+    expect(square.part('df').formula).toBe('2x\\,dx+dx^{2}');
+    expect(square.part('df/dx').formula).toBe('2x+dx');
+    expect(square.part("f'(x)").formula).toBe('2x');
+    const cube = new Sheet('s(t) = t^3', 't = 2', 'dt = 0.001');
+    expect(cube.part('ds/dt').formula).toBe('3t^{2}+3t\\,dt+dt^{2}');
+    const area = new Sheet('w = 3, h = 2', 'A = w h', 'dw = 0.1, dh = 0.05');
+    near(area.number('dA'), 0.355);
+    expect(area.part('dA').formula).toBe('w\\,dh+h\\,dw+dh\\,dw');
+    expect(new Sheet().ask('d(x^2)')).toMatchObject({
+      state: 'open',
+      problem: { missing: ['x', 'dx'] },
+      parts: [{ exact: '2x\\,dx+dx^{2}' }]
+    });
+  });
+
+  test('dy can be chosen while y is free, and follows when it is not', () => {
+    const free = new Sheet('y = 4', 'dy = 0.1');
+    near(free.number('dy'), 0.1);
+    const made = new Sheet('x = 3', 'dx = 0.01', 'y = x^2');
+    expect(made.part('dy = 0.5')).toMatchObject({ kind: 'claim', verdict: { is: 'false' } });
+    near(made.number('dy'), 0.0601);
+    made.rewrite('line2', 'y = 4');
+    near(made.number('dy'), 0.5);
+  });
+
+  test('the change in between cancels', () => {
+    const sheet = new Sheet('x = 3', 'y = x^2', 'z = y^3', 'dx = 0.01');
+    near(sheet.number('dz/dy'), (9.0601 ** 3 - 729) / 0.0601, 1e-6);
+    expect(sheet.part('dz/dx = (dz/dy) (dy/dx)').verdict!.is).toBe('true');
+    // without a dx they are the exact slopes, and still agree
+    sheet.world.delete('line3');
+    near(sheet.number('dz/dy'), 243, 1e-9);
+    expect(sheet.part('dz/dx = (dz/dy) (dy/dx)').verdict!.is).toBe('true');
+  });
+
   test('d/dx x^3 is a formula while x has no value', () => {
-    expect(new Sheet().ask('d/dx x^3').parts[0].exact).toBe('3x^2');
+    expect(new Sheet().ask('d/dx x^3').parts[0].exact).toBe('3x^{2}');
   });
 
   test('exact limits', () => {
@@ -225,7 +270,7 @@ describe('4. Nudges are real', () => {
     expect(whole.exact).toBe('\\frac{256}{3}');
     near(sheet.number('int_1^7 t(8 - t) dt'), 78);
     near(sheet.number('int_0^oo e^(-x) dx'), 1);
-    expect(sheet.ask('int x^2 dx').parts[0].exact).toBe('\\frac{x^3}{3}+C');
+    expect(sheet.ask('int x^2 dx').parts[0].exact).toBe('\\frac{x^{3}}{3}+C');
     near(sheet.number('lim_{h->0} ((2+h)^3 - 2^3)/h'), 12);
     near(sheet.number('lim_{x->1} sin(pi x)/(x^2 - 1)'), -Math.PI / 2);
   });
@@ -345,6 +390,41 @@ describe('7. Claims', () => {
   test('false for every dr, true in the end', () => {
     const sheet = new Sheet('r = 0 -> 3', 'dr = 0.1');
     expect(sheet.part('sum 2 pi r dr = 9 pi').verdict).toMatchObject({ is: 'limit' });
+  });
+
+  test('small changes: what shrinks faster than dx does not count', () => {
+    const verdict = (sheet: Sheet, claim: string) => sheet.part(claim).verdict!;
+    const given = new Sheet('f(x) = x^2', 'x = 3', 'dx = 0.01');
+    expect(verdict(given, 'df = 2x dx')).toMatchObject({
+      is: 'limit',
+      say: 'off by 0.0001, which shrinks faster than dx'
+    });
+    expect(verdict(given, 'df = 5x dx').is).toBe('false');
+    expect(verdict(given, 'df = 0.1').is).toBe('false');
+
+    const nothing = new Sheet('f(x) = x^2');
+    const ignoring = { is: 'limit', say: 'true, ignoring what shrinks faster than dx' };
+    expect(verdict(nothing, 'd(x^2) = 2x dx')).toMatchObject(ignoring);
+    expect(verdict(nothing, 'df = 2x dx')).toMatchObject(ignoring);
+    expect(verdict(nothing, 'd(sin x) = cos x dx')).toMatchObject(ignoring);
+    expect(verdict(nothing, 'd(sin x) = sin x dx').is).toBe('sometimes');
+    expect(verdict(nothing, 'd(x y) = x dy + y dx').is).toBe('limit');
+    expect(verdict(nothing, 'd(x y) = x dy').say).toMatch(/x held still/);
+
+    const pieces = new Sheet('x = 0 -> 3', 'dx = 0.5', 'f(x) = x^2');
+    expect(verdict(pieces, 'df = 2x dx')).toMatchObject({
+      is: 'limit',
+      say: 'off by up to 0.25, which shrinks faster than dx'
+    });
+    expect(verdict(pieces, 'df = 2x dx + dx^2').is).toBe('true');
+    expect(verdict(pieces, 'df = 5x dx').is).toBe('false');
+  });
+
+  test('the one nudge that makes it true', () => {
+    const ladder = new Sheet('x = 3, y = 4', 'dy = -0.01');
+    const { is, solutions } = ladder.part('2x dx + 2y dy = 0').verdict!;
+    expect(is).toBe('sometimes');
+    near(solutions!.at[0], 0.04 / 3, 1e-9);
   });
 });
 

@@ -73,6 +73,8 @@ export interface Env {
   folded: ReadonlyMap<Entry, Folded>;
   /** When set, only this running quantity moves: the step to the next member. */
   only?: Entry;
+  /** Names whose nudge nobody has given, but which move all the same: `dx` is left open. */
+  opened?: ReadonlySet<string>;
   /** Inside the definition of a sequence: the name under which its earlier terms are kept. */
   self?: { name: string; known: string; first: number };
 }

@@ -1,10 +1,12 @@
 import { COUNTING, flatName, walk, type Node, type Span } from '../ast';
+import { freeNames } from '../cas';
 import { pattern, recognize } from '../discover';
 import { formatNumber } from '../format';
+import { isNudge } from '../names';
 import { area, perimeter } from '../num/shapes';
 import { toLatex } from '../parse';
 import { isShape, list, type Shape } from '../value';
-import type { Hint, Part, Problem, Reading } from '../world-types';
+import type { Hint, Line, Part, Problem, Reading } from '../world-types';
 import { snapshot } from './axis';
 import { verdictOf } from './claims';
 import { Adder } from './code';
@@ -14,12 +16,14 @@ import {
   hidesAFormula,
   isTooLong,
   numberFrom,
+  sizeOf,
   withConstant
 } from './formula';
 import { Trouble } from './frame';
 import { hasFactor } from './place';
 import { plotted } from './plot';
 import { firstTerm } from './sequence';
+import { isChangeOf } from './unfold';
 import type { Info, World } from './world';
 
 /** What the board has to say about a line, in the form the page shows it. */
@@ -122,9 +126,13 @@ function partFor(world: World, entry: Entry, quick: boolean): Part {
 // ------------------------------------------------------------------ one value
 
 function valuePart(world: World, entry: Entry, part: Part, quick: boolean): Part {
-  const { value, body } = entry;
+  const { value, body, line } = entry;
   const said: Part = { ...part, value };
   if (isShape(value)) said.total = totalOfShapes([value]);
+  if (!quick && body && isAboutChange(world, line, body)) {
+    const formula = clearerTree(world, entry);
+    if (formula && freeNames(formula).size) said.formula = toLatex(formula);
+  }
   if (quick || typeof value !== 'number' || isShort(value)) return said;
   const exact = exactForm(world, entry, value);
   if (exact) return { ...said, exact };
@@ -157,22 +165,39 @@ function exactForm(world: World, entry: Entry, value: number): string | undefine
   return Math.abs(check - value) <= 1e-9 * Math.max(1, Math.abs(value)) ? latex : undefined;
 }
 
+/** `f`, `s = x^2`, and `df`, `ds` as well: names with a formula behind them. */
+function isDerived(world: World, line: Line, name: string): boolean {
+  const role = world.lookup(name, line)?.role;
+  if (role) return role === 'function' || role === 'value';
+  return isNudge(name) && isDerived(world, line, name.slice(1));
+}
+
+/** Whether it is about how something changes: `df`, `ds/dt`, `f'(2)`. */
+function isAboutChange(world: World, line: Line, body: Node): boolean {
+  let found = false;
+  walk(body, (n) => {
+    if (n.k === 'deriv' || n.k === 'prime' || isChangeOf(n)) found = true;
+    if (n.k === 'sym' && isNudge(n.name) && isDerived(world, line, n.name)) found = true;
+    return !found;
+  });
+  return found;
+}
+
 /** `3x^2` for `d/dx x^3`: the same thing in other words, when those are clearer. */
-function clearer(world: World, entry: Entry, free: readonly string[] = []): string | undefined {
+function clearerTree(world: World, entry: Entry, free: readonly string[] = []): Node | undefined {
   const { body, line } = entry;
-  if (!body) return undefined;
-  const tree = formulaOf(world, entry, { free });
-  if (!tree || isTooLong(tree)) return undefined;
-  const typed = toLatex(body);
-  const latex = toLatex(tree);
-  if (latex === typed) return undefined;
-  const isDefined = (name: string) => {
-    const role = world.lookup(name, line)?.role;
-    return role === 'function' || role === 'value';
-  };
-  if (!hidesAFormula(body, isDefined) && latex.length >= typed.length) return undefined;
-  const unbounded = entry.role === 'show' && body.k === 'int' && !body.from;
-  return unbounded ? toLatex(withConstant(tree)) : latex;
+  const tree = body && formulaOf(world, entry, { free });
+  if (!tree || isTooLong(tree) || toLatex(tree) === toLatex(body)) return undefined;
+  const isHidden = hidesAFormula(body, (name) => isDerived(world, line, name));
+  return isHidden || sizeOf(tree) < sizeOf(body) ? tree : undefined;
+}
+
+function clearer(world: World, entry: Entry, free?: readonly string[]): string | undefined {
+  const tree = clearerTree(world, entry, free);
+  if (!tree) return undefined;
+  const { body, role } = entry;
+  const isUnbounded = role === 'show' && body?.k === 'int' && !body.from;
+  return toLatex(isUnbounded ? withConstant(tree) : tree);
 }
 
 /** `Σ_{k=1}^{n} k` with an open `n`: the first few values may give the formula away. */

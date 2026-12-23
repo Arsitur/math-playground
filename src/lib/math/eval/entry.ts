@@ -64,6 +64,10 @@ export interface Bound extends Proc {
   kept: Kept[];
   /** Nudges used as plain numbers in a ratio such as `df/dx`, and how to read them now. */
   nudges: ReadonlyMap<string, () => number>;
+  /** Names that move when everything is nudged, as in `df`. */
+  moving: ReadonlySet<string>;
+  /** Names that could be nudged as well, but nobody says so. */
+  still: ReadonlySet<string>;
   /**
    * For an equation: what stands on each side of the signs. `run` then gives left minus right,
    * so that it can be drawn where that is zero.
@@ -116,6 +120,8 @@ export class Entry {
   /** Why it could not be bound. */
   failure: Error | undefined;
   binding = false;
+  /** For a claim that is only true in the end: how it gets there, in words. */
+  inTheEnd: string | undefined;
   /** Everything it reads, known even when binding failed halfway. */
   readonly deps = new Set<Entry>();
   readonly users = new Set<Entry>();

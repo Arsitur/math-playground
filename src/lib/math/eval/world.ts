@@ -1,4 +1,6 @@
 import type { Parsed, Statement } from '../ast';
+import { freeNames } from '../cas';
+import { isNudge } from '../names';
 import { seeded } from '../num/builtins';
 import { definedNames, parse } from '../parse';
 import { MathError, type Value } from '../value';
@@ -424,6 +426,7 @@ export class World implements Host {
     if (!entry.bound && !entry.failure) return;
     entry.bound = undefined;
     entry.asking.clear();
+    entry.inTheEnd = undefined;
     for (const other of entry.asides.values()) this.unbind(other);
     entry.asides.clear();
     entry.failure = undefined;
@@ -452,7 +455,23 @@ export class World implements Host {
   lookup(name: string, from: Line): Entry | undefined {
     this.watch(name);
     const all = this.names.get(name);
-    return all && this.scopes.nearest(all, from);
+    const entry = all && this.scopes.nearest(all, from);
+    return entry && this.isAboutChange(entry) ? undefined : entry;
+  }
+
+  /**
+   * `df = 2x dx` when there already is an `f(x) = x^2`: how much `f` changes is not for anybody to
+   * choose, so this claims something about it. `dx = 0.1` does choose, because `x` is free.
+   */
+  private isAboutChange({ says, line }: Entry): boolean {
+    return says !== undefined && isNudge(says) && this.isMadeOfOthers(says.slice(1), line);
+  }
+
+  private isMadeOfOthers(name: string, from: Line): boolean {
+    const what = this.lookup(name, from);
+    if (!what) return isNudge(name) && this.isMadeOfOthers(name.slice(1), from);
+    if (what.role === 'function' || what.role === 'sequence') return true;
+    return what.role === 'value' && !!what.body && freeNames(what.body).size > 0;
   }
 
   starts(name: string, from: Line): ReadonlyMap<number, Entry> {
@@ -568,6 +587,15 @@ export class World implements Host {
 
   /** `dy/dx = x - y` in a note describes a slope at every point, unless `y` is already something. */
   private settleRole(entry: Entry): void {
+    if (entry.says && !entry.rival && isNudge(entry.says) && entry.role !== 'relation') {
+      const isClaim = this.isAboutChange(entry);
+      if (isClaim !== (entry.role === 'claim')) {
+        assignRole(entry);
+        entry.forAll = [];
+        if (isClaim) makeClaim(entry);
+      }
+      return;
+    }
     if (entry.st.k !== 'relate' || entry.line.coords) return;
     const axes = slopeAxes(entry.st.cmp);
     const drawn = axes && axes[0] !== axes[1] && !this.lookup(axes[1], entry.line);

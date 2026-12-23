@@ -70,7 +70,7 @@ describe('following changes', () => {
 
   test('a word becomes one name once somebody defines it', () => {
     const sheet = new Sheet();
-    const user = sheet.write('cost + 1');
+    const user = sheet.tex('cost+1');
     expect(sheet.read(user).problem!.missing!.length).toBeGreaterThan(1);
     sheet.write('cost = 4');
     expect(sheet.read(user).parts[0].value).toBe(5);

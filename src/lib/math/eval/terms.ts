@@ -3,6 +3,7 @@ import { entry as entryOf } from '../num/ops';
 import { MathError, type Value } from '../value';
 import { placeIn, type RunningAxis } from './axis';
 import { mix, type Code } from './code';
+import { change } from './change';
 import type { Compiler } from './compile';
 import type { Entry, Kept, Locals, Run } from './entry';
 import { Trouble, withName, type Env } from './frame';
@@ -29,8 +30,8 @@ export function index(c: Compiler, node: Index, env: Env): Code {
     const entry = c.host.lookup(base, env.line);
     if (label !== null) {
       if (label.startsWith('d')) {
-        const change = c.change(label.slice(1), env);
-        if (change) return change;
+        const moved = change(c, label.slice(1), env);
+        if (moved) return moved;
       }
       if (!entry && sub.k === 'sym' && env.names.has(sub.name)) {
         // i counts something: either a_1, a_2 … are written out, or it is a that is missing

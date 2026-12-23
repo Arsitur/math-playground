@@ -79,8 +79,11 @@ export function assignRole(entry: Entry): void {
   }
 }
 
-/** The second definition of a name in the same place says that both are equal. */
-export function makeClaim(entry: Entry, rival: Entry): void {
+/**
+ * The second definition of a name in the same place says that both are equal. So does a definition
+ * of something that already follows from the rest: `df = 2x dx`.
+ */
+export function makeClaim(entry: Entry, rival?: Entry): void {
   const { st } = entry;
   entry.role = 'claim';
   entry.name = undefined;

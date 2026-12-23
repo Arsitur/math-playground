@@ -4,6 +4,7 @@ import { compare as compareValues, dot, neg, OPS, truthy } from '../num/ops';
 import { isList, isMatrix, isVector, list, MathError, matrix, vector, type Value } from '../value';
 import { flowOf } from './calculus';
 import { mix, type Code, type Js } from './code';
+import { ratio } from './change';
 import type { Compiler } from './compile';
 import type { Locals, Run } from './entry';
 import type { Env } from './frame';
@@ -16,7 +17,7 @@ export function negative(c: Compiler, a: Code): Code {
 
 export function binary(c: Compiler, node: Bin, env: Env): Code {
   if (node.op === '/') {
-    const exact = c.ratio(node, env);
+    const exact = ratio(c, node, env);
     if (exact) return exact;
   }
   if (node.op === '^' && node.b.k === 'sym' && node.b.name === 'T' && !env.names.has('T')) {

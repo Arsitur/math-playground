@@ -1,11 +1,11 @@
 import { bin, children, flatName, sub, walk, type Node } from '../ast';
-import { antiderivative, freeNames, simplify, substitute } from '../cas';
+import { antiderivative, expand, freeNames, simplify, substitute } from '../cas';
 import { builtin } from '../names';
 import { toLatex } from '../parse';
 import { MathError } from '../value';
 import { Compiler } from './compile';
 import { Entry } from './entry';
-import { NoFormula, unfold, type How } from './unfold';
+import { isChangeOf, NoFormula, unfold, type How } from './unfold';
 import type { World } from './world';
 
 /** The formula behind a line, as far as there is one. */
@@ -21,13 +21,33 @@ export function formulaOf(world: World, entry: Entry, how: How = {}): Node | und
   const { body } = entry;
   if (!body) return undefined;
   try {
-    const full = settled(unfold(body, entry.line, world, how));
-    const tree = simplify(full);
+    const { moving } = entry.bound ?? {};
+    const full = settled(unfold(body, entry.line, world, { ...how, moving }));
+    // 2x dx + dx^2 shows the pieces of a change, dx(2x + dx) hides them
+    const pieces = moving?.size ? expand(full) : undefined;
+    const tree = pieces && isSumOfPieces(pieces) ? pieces : simplify(full);
     return isWorthSaying(tree, full, how) ? tree : undefined;
   } catch (e) {
     if (e instanceof NoFormula || e instanceof MathError) return undefined;
     throw e;
   }
+}
+
+const MOST_IN_PIECES = 32;
+
+function isSumOfPieces(tree: Node): boolean {
+  let isPlain = sizeOf(tree) <= MOST_IN_PIECES;
+  walk(tree, (n) => {
+    if (n.k === 'call' || (n.k === 'bin' && n.op === '/')) isPlain = false;
+    return isPlain;
+  });
+  return isPlain;
+}
+
+export function sizeOf(tree: Node): number {
+  let size = 0;
+  walk(tree, () => void size++);
+  return size;
 }
 
 /**
@@ -81,11 +101,7 @@ const isUnsettled = (node: Node): boolean =>
 const isEndless = (node: Node): boolean =>
   (node.k === 'sym' && node.name === 'infinity') || children(node).some(isEndless);
 
-export const isTooLong = (tree: Node): boolean => {
-  let left = LONGEST;
-  walk(tree, () => --left >= 0);
-  return left < 0;
-};
+export const isTooLong = (tree: Node): boolean => sizeOf(tree) > LONGEST;
 
 /** Works out a formula where the line is, to compare it with what came out some other way. */
 export function numberFrom(world: World, tree: Node, near: Entry): number {
@@ -108,6 +124,7 @@ export function hidesAFormula(node: Node, isDefined: (name: string) => boolean):
   let found = false;
   walk(node, (n) => {
     if (n.k === 'deriv' || n.k === 'int' || n.k === 'lim' || n.k === 'prime') found = true;
+    if (isChangeOf(n)) found = true;
     const name = n.k === 'call' ? flatName(n.f) : n.k === 'sym' ? n.name : null;
     if (name !== null && isDefined(name)) found = true;
     return !found;

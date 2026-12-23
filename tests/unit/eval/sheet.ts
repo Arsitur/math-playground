@@ -34,6 +34,13 @@ export class Sheet {
     return id;
   }
 
+  /** The same with LaTeX, just as the editor hands it over. */
+  tex(src: string): string {
+    const id = this.write('0');
+    this.world.set({ ...this.world.lines.get(id)!.line, src });
+    return id;
+  }
+
   /** Writes something else in the place of a line. */
   rewrite(id: string, text: string): void {
     const { line } = this.world.lines.get(id)!;

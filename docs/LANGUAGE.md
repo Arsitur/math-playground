@@ -119,7 +119,13 @@ nudge is nudged.**
 
 - `df/dx` uses the concrete nudge when `dx` has a value, and says so. If there is no `dx`
   anywhere, it means the derivative.
-- `ddf` is the change of the change.
+- `ddf` is the change of the change. `d(x^2)` is the change of any expression.
+- The change is also written out, so the pieces can be seen: with `f(x) = x^2`, `df` is
+  `2x dx + dx^2` and `df/dx` is `2x + dx`. With `A = w h`, `dA` is `w dh + h dw + dw dh`.
+- `dx = 0.1` gives `x` a nudge, because `x` is free. How much something moves that is made of
+  others follows from them, so `df = 2x dx` is a claim about `f` (section 7), not a definition.
+- `dz/dy` with `y = x^2` and a `dx` uses the change in `y` that `dx` causes. That is why
+  `dz/dx = dz/dy dy/dx` is simply true.
 - `f'(x)`, `d/dx (…)`, `∂f/∂x`, `int` and `lim` are always the exact thing: what the ratio or
   the sum **approaches**.
 
@@ -203,6 +209,10 @@ An equation that is not a definition is a claim, and the board checks it.
 | `sum_{k=1}^{n} k = n(n+1)/2` with `n = 1 -> 50` | true for all 50 |
 | `2 + 2 = 5` | false: 4 and 5, off by 1 |
 | `a = b = c` | each `=` is checked |
+| `sum 2 pi r dr = 9 pi` with `r = 0 -> 3`, `dr = 0.1` | off by 0.942, and equal as `dr → 0` |
+| `df = 2x dx` with `f(x) = x^2`, `x = 3`, `dx = 0.01` | off by 0.0001, which shrinks faster than `dx` |
+| `d(x^2) = 2x dx`, nothing else given | true, ignoring what shrinks faster than `dx` |
+| `d(x y) = x dy` | always true, with `x` held still |
 
 "Always true" means it held at many points chosen to break it, or that the two sides reduce to
 the same expression. The board says which of the two it was.

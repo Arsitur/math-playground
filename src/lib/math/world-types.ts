@@ -94,6 +94,11 @@ export interface Part {
   total?: { value: number; what: 'sum' | 'area' | 'length' };
   /** LaTeX of an exact or symbolic form: `\frac{256}{3}`, `3x^2`. */
   exact?: string;
+  /**
+   * How a single value comes about, written out in names: `3t^2 + 3t\,dt + dt^2` for `ds/dt`. To be
+   * shown before the value.
+   */
+  formula?: string;
   /** "Looks like ln 2": a hint, never a proof. */
   hint?: Hint;
   verdict?: Verdict;

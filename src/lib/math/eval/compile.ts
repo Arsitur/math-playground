@@ -1,4 +1,4 @@
-import { children, flatName, sym, type Bin, type CmpOp, type Node } from '../ast';
+import { children, flatName, sym, walk, type CmpOp, type Node } from '../ast';
 import { builtin, isNudge } from '../names';
 import type { Ctx } from '../num/builtins';
 import { factorial, length, size } from '../num/ops';
@@ -6,6 +6,7 @@ import { complex, list, MathError, type FnValue, type Value } from '../value';
 import { arithmetic, binary, cases, compare, dots, logic, mat, negative, side, vec } from './arithmetic';
 import { everyMember, isBorrowed, pinned, placeIn } from './axis';
 import { derivative, integral, limit, prime, quantityPrime } from './calculus';
+import { change } from './change';
 import { builtinValue, call, lambda } from './calls';
 import { constant, mix, speed, spread, Writer, type Code, type Js } from './code';
 import type { Bound, Entry, Kept, Locals, Proc, Run } from './entry';
@@ -23,7 +24,6 @@ import { fold } from './gather';
 import { overAxes } from './place';
 import { series } from './series';
 import { index, terms } from './terms';
-import { applied } from './unfold';
 import { howManyInputs, numberAt, spreadOut, textOf } from './values';
 
 type Filler = (out: Float64Array) => void;
@@ -84,10 +84,13 @@ export class Compiler {
   /** Something in here is random. */
   chancy = false;
 
-  private readonly nudges = new Map<string, () => number>();
+  readonly nudges = new Map<string, () => number>();
+  readonly still = new Set<string>();
+  private readonly moving = new Set<string>();
   private readonly procs = new Map<string, Proc>();
   private readonly guards: (() => boolean)[] = [];
   private itself: Proc | undefined;
+  private mentioned: Set<string> | undefined;
 
   constructor(
     readonly host: Host,
@@ -173,6 +176,8 @@ export class Compiler {
             : undefined,
         kept: this.kept,
         nudges: this.nudges,
+        moving: this.moving,
+        still: this.still,
         chancy: this.chancy,
         check: () => {
           w.numeric.ok = speed.on && this.guards.every((ok) => ok());
@@ -436,8 +441,8 @@ export class Compiler {
     if (known) return constant(builtinValue(this, known));
     if (name === 'nabla') throw new MathError('∇ needs a function after it, like ∇f.');
     if (isNudge(name)) {
-      const change = this.change(name.slice(1), env);
-      if (change) return change;
+      const moved = change(this, name.slice(1), env);
+      if (moved) return moved;
     }
     return this.open(name, env);
   }
@@ -457,6 +462,7 @@ export class Compiler {
     const bound = this.use(entry);
     if (env.level > 0) {
       const nudge = this.nudge(name, env);
+      if (nudge) this.moving.add(name);
       if (nudge) return this.plus(this.defined(entry, atRest(env)), nudge, env.level);
     }
     return this.follows(bound.on, env)
@@ -527,6 +533,7 @@ export class Compiler {
   private shifted(code: Code, name: string, times: number, env: Env): Code {
     if (times === 0) return code;
     const nudge = this.nudge(name, env);
+    if (nudge) this.moving.add(name);
     return nudge ? this.plus(code, nudge, times) : code;
   }
 
@@ -542,6 +549,7 @@ export class Compiler {
       if (own) return this.local(own.slot);
       const given = this.givenNudge(name, env);
       if (given) return this.defined(given, atRest(env));
+      if (env.opened?.has(name)) return this.open(`d${name}`, atRest(env));
     }
     const entry = this.host.lookup(name, env.line);
     if (entry?.role !== 'running' || (env.only && env.only !== entry)) return undefined;
@@ -555,12 +563,11 @@ export class Compiler {
 
   hasNudge(name: string, entry: Entry | null | undefined, env: Env): boolean {
     if (env.only) return env.only === entry;
-    return (
-      env.names.has(`d${name}`) || entry?.role === 'running' || !!this.givenNudge(name, env)
-    );
+    if (env.names.has(`d${name}`) || env.opened?.has(name)) return true;
+    return entry?.role === 'running' || !!this.givenNudge(name, env);
   }
 
-  private stride(entry: Entry, env: Env): Code {
+  stride(entry: Entry, env: Env): Code {
     const bound = this.use(entry);
     const ax = env.folded.get(entry)?.axis ?? entry.axis!;
     return {
@@ -573,85 +580,28 @@ export class Compiler {
     };
   }
 
+  /** Whether the line itself brings up this name. */
+  mentions(name: string): boolean {
+    if (!this.mentioned) {
+      const all = (this.mentioned = new Set());
+      const { st } = this.entry;
+      const parts = st.k === 'relate' ? st.cmp.items : st.k === 'define' ? [st.lhs, st.body] : [];
+      for (const part of parts) {
+        walk(part, (n) => {
+          if (n.k === 'sym') all.add(n.name);
+        });
+      }
+    }
+    return this.mentioned.has(name);
+  }
+
   /** Whether anything in `on` is nudged at this level. */
-  private moves(on: ReadonlyMap<string, Entry | null>, env: Env): boolean {
+  moves(on: ReadonlyMap<string, Entry | null>, env: Env): boolean {
     for (const [name, entry] of on) {
       const base = env.names.get(name)?.base ?? (entry && env.folded.get(entry)?.base) ?? 0;
       if (env.level > base && this.hasNudge(name, entry, env)) return true;
     }
     return false;
-  }
-
-  /** `df`: what `f` changes by when everything that has a nudge is nudged. */
-  change(name: string, env: Env): Code | undefined {
-    if (env.names.has(name)) {
-      // dx where x is an input: the step of x, if x also runs on the board
-      const outside = this.host.lookup(name, env.line);
-      return outside?.role === 'running' ? this.stride(outside, env) : undefined;
-    }
-    const entry = this.host.lookup(name, env.line);
-    if (!entry && !(isNudge(name) && this.canChange(name.slice(1), env))) return undefined;
-    if (entry?.role === 'running') return this.stride(entry, env);
-    const above: Env = { ...env, level: env.level + 1 };
-    if (entry) {
-      const bound = this.use(entry);
-      const inputs = entry.params.map((p) => [p, this.host.lookup(p, env.line) ?? null] as const);
-      if (!this.moves(new Map([...inputs, ...bound.on]), above)) {
-        return this.waitForNudge(entry, bound, env);
-      }
-    }
-    return arithmetic(this, '-', this.quantity(name, above), this.quantity(name, env));
-  }
-
-  private canChange(name: string, env: Env): boolean {
-    if (env.names.has(name) || this.host.lookup(name, env.line)) return true;
-    return isNudge(name) && this.canChange(name.slice(1), env);
-  }
-
-  /** `df` when nothing in `f` has a nudge: point at the one that is missing. */
-  private waitForNudge(entry: Entry, bound: Bound, env: Env): Code {
-    if (entry.role === 'number') return this.open(`d${entry.name}`, env);
-    const [input] = entry.params;
-    if (input) return this.open(`d${input}`, env);
-    for (const [name, source] of bound.on) {
-      if (isNudge(name) && this.canChange(name.slice(1), env)) continue;
-      if (!source || source.role === 'number') return this.open(`d${name}`, env);
-    }
-    return this.number(0);
-  }
-
-  /** The value a name stands for. The name of a function stands for `f(x)` at the current `x`. */
-  private quantity(name: string, env: Env): Code {
-    return this.code(applied(sym(name), env.line, this.host), env);
-  }
-
-  /**
-   * `df/dx`. With a concrete `dx` it is the ratio of two small numbers. When there is no `dx`
-   * anywhere, it can only mean the derivative.
-   */
-  ratio(node: Bin, env: Env): Code | undefined {
-    const { a, b } = node;
-    const below = b.k === 'bin' && b.op === '^' ? b.a : b;
-    const order = b.k !== 'bin' ? 1 : b.b.k === 'num' ? b.b.v : 0;
-    if (a.k !== 'sym' || below.k !== 'sym' || !isNudge(below.name) || order < 1) return undefined;
-    if (!a.name.startsWith('d'.repeat(order)) || a.name.length === order) return undefined;
-
-    const v = below.name.slice(1);
-    const concrete =
-      env.names.has(below.name) ||
-      this.host.lookup(below.name, env.line) ||
-      this.host.lookup(v, env.line)?.role === 'running';
-    if (concrete) {
-      const nudge = this.name(below.name, atRest(env));
-      if (!nudge.reads.length && !nudge.axes.length) {
-        this.nudges.set(below.name, () => numberAt(nudge.run([]), 0));
-      }
-      return undefined;
-    }
-    if (env.names.has(a.name) || this.host.lookup(a.name, env.line)) return undefined;
-    const top = a.name.slice(order);
-    if (!env.names.has(top) && !this.host.lookup(top, env.line)) return undefined;
-    return derivative(this, { k: 'deriv', v, n: order, body: sym(top), at: node.at }, env);
   }
 
   // ---------------------------------------------------------------- one quantity inside another
@@ -710,6 +660,7 @@ export class Compiler {
       entry.id,
       env.level,
       env.only?.id,
+      env.opened && [...env.opened].join(),
       shallow,
       ...given.map((n) => `${n}:${env.names.get(n)!.base}`),
       ...folds.map(([e, f]) => `${e.id}@${f.axis.tag}:${f.base}`)
@@ -731,8 +682,8 @@ export class Compiler {
       passed.set(n, slot);
       names.set(n, { slot, base: env.names.get(n)!.base, shallow });
     }
-    const { level, folded, only } = env;
-    const inside: Env = { line: entry.line, frame, names, level, folded, only };
+    const { level, folded, only, opened } = env;
+    const inside: Env = { line: entry.line, frame, names, level, folded, only, opened };
     const context = this.ctx;
     this.ctx = this.contextOf(entry);
     try {
