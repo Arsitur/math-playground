@@ -65,7 +65,7 @@ function writeNumber(x: number, decimals: number, step: number): string {
     const digits = Number((size / 10 ** power).toPrecision(6));
     return `${sign}${digits === 1 ? '' : `${digits}·`}10${raised(power)}`;
   }
-  return sign + size.toFixed(decimals);
+  return sign + Number(size.toFixed(decimals));
 }
 
 const RAISED = '⁰¹²³⁴⁵⁶⁷⁸⁹';
