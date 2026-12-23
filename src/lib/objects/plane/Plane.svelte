@@ -11,12 +11,12 @@ and pulled longer along one of its axes.
   import type { PlaneObject, Point } from '../../board/types';
   import type { Ctx, Near } from '../../draw/picture';
   import { theme } from '../../theme/theme.svelte';
+  import Mover from '../Mover.svelte';
+  import Readout from '../Readout.svelte';
   import { Explorer } from './explorer';
   import Labels from './Labels.svelte';
-  import Mover from './Mover.svelte';
   import { pointing } from './pointing.svelte';
   import Points from './Points.svelte';
-  import Readout from './Readout.svelte';
   import { Scene, type Drawn, type Hit } from './scene.svelte';
 
   let { object }: { object: PlaneObject } = $props();
@@ -226,10 +226,10 @@ and pulled longer along one of its axes.
   {#if !object.bare}<Labels {scene} hidden={hits.length > 0} />{/if}
   <Points {object} {scene} />
   {#each hits as { drawn, near }, i (i)}
-    <Readout {scene} {near} color={drawn.color} />
+    <Readout {near} size={object} color={drawn.color} />
   {/each}
   {#if scene.moves && (over || inside || selected || scene.progress < 1)}
-    <Mover {scene} />
+    <Mover progress={scene.progress} steps={scene.steps} onprogress={(p) => (scene.progress = p)} />
   {/if}
 </div>
 

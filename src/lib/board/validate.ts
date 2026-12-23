@@ -23,10 +23,11 @@ type Check<T> = (value: unknown) => T;
 const unfit = (): never => {
   throw new Unfit();
 };
+/** Adding 0 turns −0, which JSON does not know, into 0. */
 const number =
   (low: number, high: number): Check<number> =>
   (v) =>
-    typeof v === 'number' && v >= low && v <= high ? v : unfit();
+    typeof v === 'number' && v >= low && v <= high ? v + 0 : unfit();
 const text =
   (longest: number): Check<string> =>
   (v) =>
@@ -107,7 +108,8 @@ const row = fields<MathRow>({
       'heat',
       'contours',
       'field',
-      'map'
+      'map',
+      'floor'
     )
   ),
   width: maybe(number(0, 200)),
@@ -117,7 +119,8 @@ const rows = list(row, 500);
 
 /** Attributes of writing: plain values, and no addresses that would run something. */
 const attribute: Check<unknown> = (v) => {
-  if (v === null || typeof v === 'boolean' || typeof v === 'number') return v;
+  if (v === null || typeof v === 'boolean') return v;
+  if (typeof v === 'number') return v + 0;
   if (typeof v === 'string') return /^\s*(javascript|vbscript|data):/i.test(v) ? '' : source(v);
   if (Array.isArray(v)) return list(attribute, 1000)(v);
   return record(attribute, 100)(v);
@@ -182,6 +185,7 @@ const CHECKS: { [T in ObjectType]: Check<Own<T>> } = {
       Array.isArray(v) && v.length === 3 ? [name(v[0]), name(v[1]), name(v[2])] : unfit(),
     rows,
     eye: fields({ theta: real, phi: real, zoom: real }),
+    even: flag,
     grid: flag
   }),
   maps: fields<Own<'maps'>>({

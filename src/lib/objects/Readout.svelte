@@ -1,14 +1,24 @@
-<!-- @component What there is to know about the place somebody points at: `x = 1.2`, `f = 1.44`. -->
-<script lang="ts">
-  import type { Color } from '../../board/types';
-  import type { Near } from '../../draw/picture';
-  import { cssColor } from '../../theme/theme.svelte';
-  import { numberText } from '../../ui/math/numbers';
-  import { markup } from '../../ui/math/render';
-  import { nameLatex } from '../../ui/math/words';
-  import type { Scene } from './scene.svelte';
+<!--
+@component What there is to know about the place somebody points at: `x = 1.2`, `f = 1.44`.
 
-  let { scene, near, color }: { scene: Scene; near: Near; color: Color } = $props();
+- `near`: the place, in board units from the corner of the object, and what to say about it
+- `size`: of the object. The readout stays inside
+- `color`: of the last name, which is the one that belongs to what is pointed at
+-->
+<script lang="ts">
+  import type { Color } from '../board/types';
+  import type { Near } from '../draw/picture';
+  import { cssColor } from '../theme/theme.svelte';
+  import { numberText } from '../ui/math/numbers';
+  import { markup } from '../ui/math/render';
+  import { nameLatex } from '../ui/math/words';
+
+  interface Props {
+    near: Pick<Near, 'x' | 'y' | 'says'>;
+    size: { w: number; h: number };
+    color?: Color;
+  }
+  let { near, size, color }: Props = $props();
 
   let w = $state(0);
   let h = $state(0);
@@ -20,12 +30,11 @@
   const GAP = 12;
   /** Above and to the right, unless that is outside. */
   const place = $derived.by(() => {
-    const { frame } = scene;
-    const right = near.x + GAP + w <= frame.w;
+    const right = near.x + GAP + w <= size.w;
     const above = near.y - GAP - h >= 0;
     return {
       x: right ? near.x + GAP : Math.max(0, near.x - GAP - w),
-      y: above ? near.y - GAP - h : Math.min(near.y + GAP, frame.h - h)
+      y: above ? near.y - GAP - h : Math.min(near.y + GAP, size.h - h)
     };
   });
 </script>
@@ -37,7 +46,7 @@
   style:translate="{place.x}px {place.y}px"
 >
   {#each near.says as [name, value], i (i)}
-    <span class="name" style:color={i === 1 ? cssColor(color) : undefined}>
+    <span class="name" style:color={color && i === near.says.length - 1 ? cssColor(color) : undefined}>
       {#if isWord(name)}{name}{:else}{@html markup(nameLatex(name), false)}{/if}
     </span>
     <span>= {numberText(value, 5)}</span>

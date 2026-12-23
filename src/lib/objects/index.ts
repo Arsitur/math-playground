@@ -5,3 +5,8 @@ import './shape';
 import './image';
 import './idea';
 import './plane';
+import './space';
+import './maps';
+import './table';
+import './cells';
+import './net';

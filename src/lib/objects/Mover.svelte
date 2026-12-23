@@ -1,21 +1,24 @@
 <!--
-@component Plays how a map moves the plane, one step after the other, or shows it halfway. Only for
-looking: nothing on the board changes.
+@component Plays how a map moves everything, one step after the other, or shows it halfway. Only
+for looking: nothing on the board changes. Belongs into the lower left corner of an object.
+
+- `progress`, `onprogress(p)`: how far it has moved, from 0 to 1
+- `steps`: for a product, how many maps there are
 -->
 <script lang="ts">
   import { onDestroy } from 'svelte';
-  import PlayButton from '../../ui/math/PlayButton.svelte';
-  import type { Scene } from './scene.svelte';
+  import PlayButton from '../ui/math/PlayButton.svelte';
 
-  let { scene }: { scene: Scene } = $props();
+  interface Props {
+    progress: number;
+    onprogress: (progress: number) => void;
+    steps?: number;
+  }
+  let { progress, onprogress, steps = 1 }: Props = $props();
 
   /** One step of a product, and the pause after it (ms). */
   const STEP = 1500;
   const PAUSE = 450;
-
-  const steps = $derived(
-    Math.max(...scene.drawn.map(({ view }) => (view.k === 'map' ? (view.steps?.length ?? 1) : 1)))
-  );
 
   let frame = $state(0);
 
@@ -23,15 +26,16 @@ looking: nothing on the board changes.
     if (frame) return stop();
     let since = 0;
     // from the start again, or on from where it was left
-    const first = scene.progress >= 1 ? 0 : scene.progress * steps;
+    const first = progress >= 1 ? 0 : progress * steps;
     const step = (now: number) => {
       since ||= now;
       const at = first + (now - since) / (STEP + PAUSE);
       const done = Math.floor(at);
       const part = Math.min(1, ((at - done) * (STEP + PAUSE)) / STEP);
       const eased = part * part * part * (part * (part * 6 - 15) + 10);
-      scene.progress = Math.min(1, (done + eased) / steps);
-      frame = scene.progress < 1 ? requestAnimationFrame(step) : 0;
+      const next = Math.min(1, (done + eased) / steps);
+      onprogress(next);
+      frame = next < 1 ? requestAnimationFrame(step) : 0;
     };
     frame = requestAnimationFrame(step);
   }
@@ -41,9 +45,7 @@ looking: nothing on the board changes.
     frame = 0;
   }
 
-  onDestroy(() => {
-    stop();
-  });
+  onDestroy(stop);
 </script>
 
 <div class="mover" data-grab>
@@ -54,12 +56,12 @@ looking: nothing on the board changes.
     max="1"
     step="0.005"
     aria-label="How far it has moved"
-    value={scene.progress}
+    value={progress}
     oninput={(e) => {
       stop();
-      scene.progress = Number(e.currentTarget.value);
+      onprogress(Number(e.currentTarget.value));
     }}
-    style:--part="{scene.progress * 100}%"
+    style:--part="{progress * 100}%"
   />
 </div>
 

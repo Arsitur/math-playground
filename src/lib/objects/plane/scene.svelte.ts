@@ -100,6 +100,11 @@ export class Scene {
   /** There is a map on it, which can be played. */
   readonly moves = $derived(this.drawn.some(({ view }) => view.k === 'map'));
 
+  /** How many maps act one after the other, in the longest product on it. */
+  readonly steps = $derived(
+    Math.max(1, ...this.drawn.map(({ view }) => (view.k === 'map' ? (view.steps?.length ?? 1) : 1)))
+  );
+
   /** What can be dragged on it. */
   readonly points = $derived.by((): Held[] =>
     this.#rows

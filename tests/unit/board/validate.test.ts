@@ -16,6 +16,7 @@ const samples: Record<string, object> = {
     names: ['x', 'y', 'z'],
     rows: [],
     eye: { theta: 0.5, phi: 1, zoom: 1 },
+    even: true,
     grid: true,
     x: 0,
     y: 0,
@@ -131,6 +132,15 @@ describe('objects from outside', () => {
     let node: object = { type: 'text', text: 'x' };
     for (let i = 0; i < 5000; i++) node = { type: 'paragraph', content: [node] };
     expect(readObject({ ...samples.note, doc: { type: 'doc', content: [node] } })).toBeNull();
+  });
+
+  it('are the same after they were saved, also with a zero that has a sign', () => {
+    const read = readObject({ ...samples.shape, x: -0 });
+    expect(Object.is((read as { x: number }).x, 0)).toBe(true);
+    const attrs = { level: -0 };
+    const doc = { type: 'doc', content: [{ type: 'heading', attrs }] };
+    const written = readObject({ ...samples.note, doc });
+    expect(readObject(JSON.parse(JSON.stringify(written)))).toEqual(written);
   });
 
   it('never make it stumble, whatever they are', async () => {

@@ -10,12 +10,12 @@
   import type { Window } from '../../draw/frame';
   import { looksOf } from '../../draw/plane';
   import Button from '../../ui/Button.svelte';
-  import { numberText, readNumber } from '../../ui/math/numbers';
+  import NumberField from '../../ui/NumberField.svelte';
   import Segmented from '../../ui/Segmented.svelte';
+  import Switch from '../../ui/Switch.svelte';
   import Rows from '../rows/Rows.svelte';
   import { fitPlane, fitted } from './fit';
   import { lookAt } from './explorer';
-  import Switch from './Switch.svelte';
   import { windowOf } from './window';
 
   let { object }: { object: PlaneObject } = $props();
@@ -34,10 +34,9 @@
 
   const window = $derived(windowOf(object));
 
-  function setRange(key: keyof Window, text: string) {
-    const x = readNumber(text);
+  function setRange(key: keyof Window, x: number) {
     const next = { ...window, [key]: x };
-    if (!Number.isFinite(x) || next.x1 <= next.x0 || next.y1 <= next.y0) return;
+    if (next.x1 <= next.x0 || next.y1 <= next.y0) return;
     const gesture = board.gesture('Change the range');
     // a range that was typed is meant exactly, even when units get different lengths
     lookAt(object, next, gesture, key.startsWith('y') ? false : object.even);
@@ -83,17 +82,10 @@
     />
     {#each [from, to] as key (key)}
       {#if key === to}<span class="to">to</span>{/if}
-      <input
-        class="number"
-        value={numberText(window[key], 4)}
-        inputmode="text"
-        aria-label="{object.names[k]} {key === from ? 'from' : 'to'}"
-        onfocus={(e) => e.currentTarget.select()}
-        onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
-        onchange={(e) => {
-          setRange(key, e.currentTarget.value);
-          e.currentTarget.value = numberText(window[key], 4);
-        }}
+      <NumberField
+        value={window[key]}
+        label="{object.names[k]} {key === from ? 'from' : 'to'}"
+        onchange={(x) => setRange(key, x)}
       />
     {/each}
     <Segmented
@@ -160,34 +152,23 @@
     color: var(--muted);
   }
 
-  input {
-    min-width: 0;
+  .name {
+    width: 28px;
     height: 28px;
     padding: 0 4px;
     border: 1px solid transparent;
     border-radius: var(--r-s);
-    background: var(--raised);
+    background: none;
+    font: italic 17px/1 var(--font-board);
     text-align: center;
   }
 
-  input:hover {
+  .name:hover {
     border-color: var(--line-strong);
   }
 
-  .name {
-    width: 28px;
-    background: none;
-    font: italic 17px/1 var(--font-board);
-  }
-
-  .number {
-    flex: 1;
-    width: 0;
-    font-variant-numeric: tabular-nums;
-  }
-
   @media (pointer: coarse) {
-    input {
+    .name {
       height: 40px;
     }
   }

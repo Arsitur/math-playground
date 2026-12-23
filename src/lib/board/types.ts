@@ -77,7 +77,8 @@ export interface MathRow {
     | 'heat'
     | 'contours'
     | 'field'
-    | 'map';
+    | 'map'
+    | 'floor';
   width?: number;
   opacity?: number;
 }
@@ -129,8 +130,13 @@ export interface SpaceObject extends Base {
   range: { x: [number, number]; y: [number, number]; z: [number, number] };
   names: [string, string, string];
   rows: MathRow[];
-  /** Orbit camera. */
+  /**
+   * Where it is seen from: `theta` turns it around its upright axis, `phi` is how far down from
+   * straight above, both in radians. `zoom` is 1 when all of it just fits.
+   */
   eye: { theta: number; phi: number; zoom: number };
+  /** One unit is the same length on all three axes. Otherwise the ranges fill a cube. */
+  even: boolean;
   grid: boolean;
 }
 
