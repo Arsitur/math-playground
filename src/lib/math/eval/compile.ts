@@ -2,7 +2,7 @@ import { children, flatName, sym, walk, type CmpOp, type Node } from '../ast';
 import { builtin, isNudge } from '../names';
 import type { Ctx } from '../num/builtins';
 import { factorial, length, size } from '../num/ops';
-import { complex, list, MathError, type FnValue, type Value } from '../value';
+import { complex, list, MathError, vector, type FnValue, type Value } from '../value';
 import { arithmetic, binary, cases, compare, dots, logic, mat, negative, side, vec } from './arithmetic';
 import { everyMember, isBorrowed, pinned, placeIn } from './axis';
 import { derivative, integral, limit, prime, quantityPrime } from './calculus';
@@ -24,7 +24,7 @@ import { fold } from './gather';
 import { overAxes } from './place';
 import { series } from './series';
 import { index, terms } from './terms';
-import { howManyInputs, numberAt, spreadOut, textOf } from './values';
+import { howManyInputs, numberAt, plainNumber, spreadOut, textOf } from './values';
 
 type Filler = (out: Float64Array) => void;
 
@@ -134,9 +134,11 @@ export class Compiler {
       }
 
       case 'function': {
-        let inside = env;
-        for (const p of entry.params) inside = withName(inside, p, frame.slot());
-        return this.done(frame, entry.params.length, this.code(entry.body!, inside));
+        const { params } = entry;
+        const slots = params.map(() => frame.slot());
+        const inside = params.reduce((all, p, k) => withName(all, p, slots[k]), env);
+        const body = line.fn ? this.machine(slots) : this.code(entry.body!, inside);
+        return this.done(frame, params.length, body);
       }
 
       case 'sequence':
@@ -187,6 +189,22 @@ export class Compiler {
     );
     if (itself) finish(itself, bound);
     return bound;
+  }
+
+  /** What no formula describes is looked up every time: it may be learning. */
+  private machine(slots: readonly number[]): Code {
+    const { entry } = this;
+    this.guard(() => entry.line.fn!.outputs === 1);
+    return {
+      run: (v) => {
+        const out = entry.line.fn!.run(...slots.map((slot) => plainNumber(v[slot])));
+        return typeof out === 'number' ? out : vector(out);
+      },
+      axes: [],
+      reads: slots,
+      on: EMPTY,
+      js: { pre: '', out: `${this.w.hold(entry)}.line.fn.run(${slots.map((slot) => `v${slot}`)})` }
+    };
   }
 
   /** `a = b`, `y = x^2`, `x^2 + y^2 < 4`: both sides, and how far apart they are. */

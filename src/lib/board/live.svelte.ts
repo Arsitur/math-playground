@@ -100,6 +100,12 @@ export class Live {
     return this.#world.probe(line, given);
   }
 
+  /** A line as a function of these names, whatever they are worth. It holds until the line changes. */
+  ask(line: string, names: readonly string[]): ((...at: number[]) => Value) | null {
+    this.#follow(line);
+    return this.#world.ask(line, names);
+  }
+
   /** Numbers are being dragged or played. Drawings may be rough until it stops. */
   get moving(): boolean {
     return this.#moving;

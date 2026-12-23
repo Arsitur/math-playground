@@ -1,4 +1,12 @@
-import { flatName, mapChildren, walk, type Cmp, type Node, type Statement } from '../ast';
+import {
+  flatName,
+  mapChildren,
+  walk,
+  type Cmp,
+  type Node,
+  type Parsed,
+  type Statement
+} from '../ast';
 import { isNudge } from '../names';
 import type { Line, Tune } from '../world-types';
 import type { Entry } from './entry';
@@ -34,6 +42,15 @@ export function unchain(parts: readonly Statement[]): Said[] {
   }
   return all;
 }
+
+/** `N(x, y) = 0` without the 0, for a function that no formula describes. */
+export const headOf = (parsed: Parsed): Parsed =>
+  parsed.ok
+    ? {
+        ...parsed,
+        parts: parsed.parts.map((st) => (st.k === 'define' ? { ...st, body: { k: 'hole' } } : st))
+      }
+    : parsed;
 
 /** Settles what a statement is, as far as that can be said without looking at other lines. */
 export function assignRole(entry: Entry): void {

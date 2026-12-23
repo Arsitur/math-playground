@@ -5,7 +5,7 @@ import { seeded } from '../num/builtins';
 import { definedNames, parse } from '../parse';
 import { MathError, type Value } from '../value';
 import type { Handle, Idea, Line, Reading, Sweep, Token, View } from '../world-types';
-import { probe, sweep } from './ask';
+import { ask, probe, sweep, type Asked } from './ask';
 import { everyMember, layAxis, newAxis } from './axis';
 import { speed, spread } from './code';
 import { Compiler } from './compile';
@@ -14,7 +14,17 @@ import { Trouble, type Host } from './frame';
 import { handlesOf } from './handles';
 import { readingOf } from './reading';
 import { axesOf } from './room';
-import { assignRole, literal, makeClaim, sameStatement, slopeAxes, tuneOf, unchain, type Said } from './roles';
+import {
+  assignRole,
+  headOf,
+  literal,
+  makeClaim,
+  sameStatement,
+  slopeAxes,
+  tuneOf,
+  unchain,
+  type Said
+} from './roles';
 import { Scopes } from './scopes';
 import { tokensOf } from './tokens';
 import { plainNumber } from './values';
@@ -173,6 +183,16 @@ export class World implements Host {
     return this.answer(info, `probe ${JSON.stringify(given)}`, () => probe(this, info, given), null);
   }
 
+  /**
+   * A line as a function of these names, whatever they are worth on the board: for asking the same
+   * many times over. It holds until the line changes. Null when that says nothing.
+   */
+  ask(id: string, names: readonly string[]): Asked | null {
+    const info = this.shown(id);
+    if (!info) return null;
+    return this.answer(info, `ask ${names}`, () => ask(this, info, names), null);
+  }
+
   /** What a line does as `dx` (or every step in it) goes to zero. */
   sweep(id: string, nudge?: string): Sweep | null {
     const info = this.shown(id);
@@ -249,6 +269,7 @@ export class World implements Host {
         was.idea !== line.idea ||
         was.order !== line.order ||
         was.ref !== line.ref ||
+        !was.fn !== !line.fn ||
         String(was.coords) !== String(line.coords);
       if (elsewhere) {
         this.take(info);
@@ -259,6 +280,10 @@ export class World implements Host {
       else {
         info.line = line;
         for (const entry of info.entries) entry.line = line;
+        if (was.fn !== line.fn) {
+          for (const entry of info.entries) this.outdate(entry);
+          this.mark(info);
+        }
       }
       if (was.at.x !== line.at.x || was.at.y !== line.at.y) this.moved(info);
       if (was.color !== line.color) this.recolored(info);
@@ -348,13 +373,14 @@ export class World implements Host {
   /** Reads the source again. What says the same as before keeps everything it has worked out. */
   private rewrite(info: Info, line: Line, anyway = false): void {
     // what another line says is said there
-    const src = this.original(line) ? '' : line.src;
-    if (info.line.src !== src || anyway) {
+    const src = this.original(line) ? '' : line.fn ? `${line.src}=0` : line.src;
+    if (info.line.src !== line.src || anyway) {
       info.letters = src.replace(/[^\p{L}]/gu, '');
       this.setWords(info, wordsIn(src));
     }
     info.line = line;
     info.parsed = parse(src, { words: this.scopes.wordsFor(line.idea) });
+    if (line.fn) info.parsed = headOf(info.parsed);
     const said = info.parsed.ok ? unchain(info.parsed.parts) : [];
     const before = info.entries;
     this.mark(info);

@@ -1,5 +1,5 @@
 import { shrink } from '../discover';
-import { list, type Value } from '../value';
+import { list, MathError, type Value } from '../value';
 import type { Sweep } from '../world-types';
 import type { Entry, Locals } from './entry';
 import { spread } from './code';
@@ -14,38 +14,59 @@ import type { Info, World } from './world';
 /** More than this does not fit into the cell of a table. */
 const MOST_SHOWN = 200;
 
+/** A line as a function of some names, in the order in which they were asked for. */
+export type Asked = (...at: number[]) => Value;
+
 /** What a line is worth when these names have these values. Null when that says nothing. */
-export function probe(
+export const probe = (
   world: World,
-  { entries }: Info,
+  info: Info,
   given: Readonly<Record<string, number>>
-): Value | null {
+): Value | null => ask(world, info, Object.keys(given))?.(...Object.values(given)) ?? null;
+
+/** A line as a function of these names. Null when others are missing. */
+export function ask(world: World, { entries }: Info, asked: readonly string[]): Asked | null {
   const entry = entries.find((e) => e.role !== 'drive');
   if (!entry) return null;
   world.settle(entry);
   if (entry.error || !entry.bound) return null;
   const { name, params } = entry;
-  if (name !== undefined && !params.length && name in given) return given[name];
+  const itself = params.length || name === undefined ? -1 : asked.indexOf(name);
+  if (itself >= 0) return (...at) => at[itself];
+  if (entry.role === 'sequence' || entry.role === 'relation') return null;
 
   const { bound: usual } = entry;
-  const names = Object.keys(given).filter(
-    (n) => !params.includes(n) && (usual.on.has(n) || usual.needs.has(n))
-  );
+  const names = asked.filter((n) => !params.includes(n) && (usual.on.has(n) || usual.needs.has(n)));
   const bound = names.length ? world.asking(entry, names) : usual;
   if (!bound) return null;
 
   const inputs = [...params.map((p, slot) => [p, slot] as const), ...bound.needs];
-  const values = inputs.map(([n]) => given[n] ?? valueOf(world, entry, n));
-  if (values.some((x) => x === undefined)) return null;
   const slots = inputs.map(([, slot]) => slot);
-  if (entry.role === 'sequence' || entry.role === 'relation') return null;
-  if (!bound.axes.length) return plotted(world, entry, bound, slots)(...(values as Value[]));
+  /** Where each input comes from: what was asked, or the board. */
+  const from = inputs.map(([n]) => {
+    const k = asked.indexOf(n);
+    if (k >= 0) return (at: readonly number[]): Value | undefined => at[k];
+    const value = valueOf(world, entry, n);
+    return () => value;
+  });
+  if (from.some((read, k) => !asked.includes(inputs[k][0]) && read([]) === undefined)) return null;
+  if (!bound.axes.length) {
+    const f = plotted(world, entry, bound, slots);
+    return (...at) => f(...from.map((read) => read(at)!));
+  }
 
   // still a whole family: show its members, when there are not too many
   if (sizeOf(bound.axes) > MOST_SHOWN) return null;
-  const frame: Locals = new Array(bound.size);
-  slots.forEach((slot, k) => (frame[slot] = values[k]!));
-  return list(Array.from(spread(bound.axes, bound.run, frame, undefined, everyMember)));
+  return (...at) => {
+    const frame: Locals = new Array(bound.size);
+    slots.forEach((slot, k) => (frame[slot] = from[k](at)!));
+    try {
+      return list(Array.from(spread(bound.axes, bound.run, frame, undefined, everyMember)));
+    } catch (e) {
+      if (e instanceof MathError) return NaN;
+      throw e;
+    }
+  };
 }
 
 /** The value a name has on the board, for an input nobody gave. */

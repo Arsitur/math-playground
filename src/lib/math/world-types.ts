@@ -33,6 +33,19 @@ export interface Line {
    * it, and `src` is a copy. When the original is gone, this becomes a line like any other.
    */
   ref?: string;
+  /**
+   * What the function in `src` does, when no formula says it: then `src` is only its head, as in
+   * `N(x, y)`. Another machine in its place is like another value: nothing is read again.
+   */
+  fn?: Machine;
+}
+
+/** A function that no formula describes, such as a network that has learned something. */
+export interface Machine {
+  /** One number, or as many as there are outputs. Never throws. */
+  run(...inputs: number[]): number | readonly number[];
+  /** How many numbers come out. */
+  outputs: number;
 }
 
 /** Someone's idea, nested or not. `parent` is the idea around it. */

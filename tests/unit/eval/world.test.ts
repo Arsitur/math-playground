@@ -161,6 +161,28 @@ describe('what if', () => {
     expect(sheet.world.probe(open, { q: 3 })).toBeNull();
   });
 
+  test('the same question many times over', () => {
+    const sheet = pieces();
+    const area = sheet.world.ask('line3', ['dx'])!;
+    expect([0.5, 0.001].map((dx) => area(dx))).toEqual([6.875, expect.closeTo(8.9955005, 9)]);
+    // through a name that has a value, and through one that runs
+    const h = sheet.write('h = x^2');
+    const g = sheet.write('g = sin(h)');
+    expect(sheet.world.ask(g, ['x'])!(2)).toBeCloseTo(Math.sin(4), 12);
+    expect(sheet.world.ask(h, ['h'])!(7)).toBe(7);
+    // a function of two numbers with one of them asked for, the other from the board
+    sheet.write('w = 3');
+    const area2 = sheet.write('A(w, k) = w k');
+    expect(sheet.world.ask(area2, ['k'])!(5)).toBe(15);
+    expect(sheet.world.ask(area2, ['w'])).toBeNull();
+  });
+
+  test('a question that has no answer gives NaN', () => {
+    const sheet = new Sheet('x = 4', 'v = [1, 2, 3]', 'sqrt(x)', 'v_x');
+    expect(sheet.world.ask('line2', ['x'])!(-4)).toBeNaN();
+    expect(sheet.world.ask('line3', ['x'])?.(9) ?? NaN).toBeNaN();
+  });
+
   test('sweep follows a sum as the pieces get smaller', () => {
     const sheet = pieces();
     const sweep = sheet.world.sweep('line3')!;
@@ -340,5 +362,58 @@ describe('the axes a line would choose for itself', () => {
     expect(sheet.world.runs('line1', 't')).toBeUndefined();
     sheet.rewrite('line0', 'x = 5 -> 1');
     expect(sheet.world.runs('line1', 'x')).toEqual([1, 5]);
+  });
+});
+
+describe('a function that no formula describes', () => {
+  const learned = (k: number) => ({ run: (x: number, y: number) => k * x + y, outputs: 1 });
+
+  test('is used like any other', () => {
+    const sheet = new Sheet();
+    const net = sheet.write('N(x, y)', { fn: learned(2) });
+    expect(sheet.read(net).parts[0]).toMatchObject({ kind: 'function', name: 'N', params: ['x', 'y'] });
+    expect(sheet.value('N(3, 1)')).toBe(7);
+    expect(sheet.value('w = (3, 1)')).toEqual([3, 1]);
+    expect(sheet.value('N(w)')).toBe(7);
+    sheet.write('p = 0 -> 1');
+    sheet.write('dp = 0.5');
+    expect(sheet.value('N(p, 0)')).toEqual([0, 1]);
+    expect(sheet.value('sum N(p, 0) dp')).toBe(0.5);
+    const [x, y] = sheet.value('grad N(1, 1)') as number[];
+    expect(x).toBeCloseTo(2, 6);
+    expect(y).toBeCloseTo(1, 6);
+  });
+
+  test('can be seen on a plane, and changes while it learns', () => {
+    const sheet = new Sheet();
+    const net = sheet.write('N(x, y)', { fn: learned(2) });
+    const user = sheet.write('N(3, 1)');
+    const [view] = sheet.world.view(net) as ViewOf<'height'>[];
+    expect(view.k).toBe('height');
+    expect(view.f(3, 1)).toBe(7);
+    expect(sheet.read(user).parts[0].value).toBe(7);
+    const { bound } = sheet.world.lines.get(user)!.entries[0];
+    const heard = vi.fn();
+    sheet.world.subscribe((ids) => heard([...ids].sort()));
+    sheet.world.set({ ...sheet.world.lines.get(net)!.line, fn: learned(10) });
+    expect(heard).toHaveBeenLastCalledWith([net, user]);
+    expect(sheet.read(user).parts[0].value).toBe(31);
+    // nothing had to be compiled again
+    expect(sheet.world.lines.get(user)!.entries[0].bound).toBe(bound);
+  });
+
+  test('with several outputs gives a vector', () => {
+    const sheet = new Sheet();
+    sheet.write('N(x)', { fn: { run: (x) => [x, 2 * x, 3 * x], outputs: 3 } });
+    expect(sheet.value('N(2)')).toEqual([2, 4, 6]);
+    expect(sheet.value('softmax(N(0))')).toEqual([1 / 3, 1 / 3, 1 / 3]);
+  });
+
+  test('has no formula, and says so by not showing one', () => {
+    const sheet = new Sheet();
+    const net = sheet.write('N(x)', { fn: { run: (x) => x * x, outputs: 1 } });
+    expect(sheet.read(net).parts[0].exact).toBeUndefined();
+    expect(sheet.number("N'(3)")).toBeCloseTo(6, 5);
+    expect(sheet.number('int_0^3 N(x) dx')).toBeCloseTo(9, 6);
   });
 });
