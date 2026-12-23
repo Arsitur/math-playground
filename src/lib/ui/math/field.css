@@ -1,0 +1,90 @@
+/*
+ * A field that looks exactly like the formula it stands for: no box, no padding, no toggles, and
+ * nothing that would move the page when it takes the place of the formula at rest.
+ */
+math-field {
+  --caret-color: var(--ink);
+  --selection-background-color: color-mix(in srgb, var(--accent) 30%, transparent);
+  --selection-color: inherit;
+  --contains-highlight-background-color: transparent;
+  --smart-fence-color: var(--faint);
+  --smart-fence-opacity: 1;
+  --placeholder-color: var(--faint);
+  --placeholder-opacity: 1;
+  --latex-color: var(--accent);
+  --text-font-family: var(--font-board);
+
+  display: inline-block;
+  min-width: 0.4em;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+  text-align: left;
+  vertical-align: baseline;
+  user-select: text;
+  -webkit-user-select: text;
+  cursor: text;
+}
+
+math-field::part(container) {
+  min-height: 0;
+  padding: 0;
+}
+
+math-field::part(content) {
+  padding: 0;
+  overflow: visible;
+}
+
+math-field::part(virtual-keyboard-toggle),
+math-field::part(menu-toggle) {
+  display: none;
+}
+
+/* Words inside a formula are set like the formula, whatever the text around it looks like. */
+.ML__latex .ML__text {
+  font-family: var(--font-board);
+}
+
+/* The keys on the screen, for fingers: the board's own colours, flat, and never in capitals. */
+body > .ML__keyboard {
+  --keyboard-accent-color: var(--ink);
+  --keyboard-background: var(--surface);
+  --keyboard-border: var(--line);
+  --keyboard-toolbar-text: var(--muted);
+  --keyboard-toolbar-text-active: var(--ink);
+  --keyboard-toolbar-background-hover: var(--raised);
+  --keyboard-padding-top: 6px;
+  --keyboard-padding-bottom: calc(8px + env(safe-area-inset-bottom));
+  --keycap-background: var(--raised);
+  --keycap-background-hover: var(--raised);
+  --keycap-background-active: var(--line-strong);
+  --keycap-background-pressed: var(--line-strong);
+  --keycap-border: transparent;
+  --keycap-border-bottom: transparent;
+  --keycap-text: var(--ink);
+  --keycap-text-active: var(--ink);
+  --keycap-text-hover: var(--ink);
+  --keycap-text-pressed: var(--ink);
+  --keycap-secondary-background: transparent;
+  --keycap-secondary-background-hover: var(--raised);
+  --keycap-secondary-border: transparent;
+  --keycap-secondary-border-bottom: transparent;
+  --keycap-secondary-text: var(--muted);
+  --keycap-height: clamp(44px, 6.4vh, 54px);
+  --keycap-gap: 6px;
+  --keycap-font-size: 19px;
+  --keycap-small-font-size: 15px;
+
+  font-family: var(--font-ui);
+}
+
+body > .ML__keyboard .MLK__backdrop {
+  border-top: 1px solid var(--line);
+  box-shadow: none;
+}

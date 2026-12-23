@@ -18,7 +18,8 @@ body {
 }
 
 #app {
-  height: 100%;
+  position: fixed;
+  inset: 0;
 }
 
 button,
@@ -31,11 +32,30 @@ textarea {
 
 button {
   cursor: pointer;
+  /* no waiting for a second tap */
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+}
+
+[hidden] {
+  display: none !important;
 }
 
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 2px;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+
+/* Everything that floats above the board looks the same. */
+.floating {
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--surface);
+  box-shadow: var(--shadow);
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -1,0 +1,17 @@
+import type { Point } from '../board/types';
+
+/** What is open on top of the board. */
+class Shell {
+  /** The list of all boards covers everything while it is shown. */
+  boards = $state(false);
+  palette = $state(false);
+  shortcuts = $state(false);
+  /** The right-click menu: where it was asked for, on the screen. */
+  menu = $state.raw<Point | null>(null);
+  /** The name of the board is being changed. */
+  naming = $state(false);
+  /** The board that is about to be deleted, once that is confirmed. */
+  deleting = $state.raw<{ id: string; name: string } | null>(null);
+}
+
+export const shell = new Shell();

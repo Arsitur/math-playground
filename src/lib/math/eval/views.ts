@@ -1,0 +1,472 @@
+import { flatName, type Node, type Statement } from '../ast';
+import {
+  complex,
+  isFn,
+  isList,
+  isMatrix,
+  isShape,
+  isVector,
+  MathError,
+  matrix,
+  type Matrix,
+  type Shape,
+  type Value
+} from '../value';
+import type { Axis, Relation, View } from '../world-types';
+import { snapshot, type RunningAxis } from './axis';
+import type { Bound, Entry, Proc } from './entry';
+import { hasFactor } from './place';
+import {
+  asNumber,
+  asPlace,
+  eachMember,
+  placeOr,
+  plotted,
+  sampleOf,
+  shapesIn,
+  type One,
+  type Plotted
+} from './plot';
+import { firstTerm } from './sequence';
+import type { Info, World } from './world';
+
+/**
+ * What there is to see in a line, on a drawing whose axes have these names.
+ *
+ * Nothing is drawn unless somebody puts the line on a plane or in space. What it then looks like
+ * follows from what it is: `f(x)` is a curve, `f(x) dx` strips, a matrix moves the whole plane.
+ */
+export function viewsOf(world: World, info: Info, names: readonly string[]): View[] {
+  return world.onBehalfOf(info, () =>
+    info.entries.flatMap((entry) => {
+      world.settle(entry);
+      if (entry.error || !entry.bound) return [];
+      try {
+        return new Painter(world, names).views(entry, entry.bound);
+      } catch (e) {
+        if (e instanceof MathError) return [];
+        throw e;
+      }
+    })
+  );
+}
+
+const FULL_TURN: [number, number] = [0, 2 * Math.PI];
+const ANGLES = new Set(['theta', 'phi']);
+/** Points shown of a sequence nobody counts through. */
+const TERMS = 21;
+const MOST_TERMS = 2000;
+
+class Painter {
+  private readonly inSpace: boolean;
+
+  constructor(
+    private readonly world: World,
+    private readonly names: readonly string[]
+  ) {
+    this.inSpace = names.length === 3;
+  }
+
+  views(entry: Entry, bound: Bound): View[] {
+    switch (entry.role) {
+      case 'drive':
+        return [];
+      case 'running':
+        return bound.needs.size ? [] : [{ k: 'ticks', axis: snapshot(entry.axis!) }];
+      case 'number':
+        return this.single(entry, entry.value);
+      case 'function':
+        return bound.needs.size ? [] : this.function(entry, bound);
+      case 'sequence':
+        return bound.needs.size ? [] : this.sequence(entry, bound);
+      case 'relation':
+        return this.relation(entry, bound);
+      case 'claim':
+        return this.claim(entry, bound);
+      case 'value':
+      case 'show':
+        if (bound.arity || bound.needs.size) return this.open(entry, bound);
+        return bound.axes.length ? this.family(entry, bound) : this.single(entry, entry.value);
+    }
+  }
+
+  // ---------------------------------------------------------------- functions
+
+  private function(entry: Entry, bound: Bound): View[] {
+    const { params } = entry;
+    const f = plotted(this.world, entry, bound, params.map((_, k) => k));
+    return this.eachPlot(entry, bound.axes, params, f);
+  }
+
+  /** Something that depends on the axes, or on names nobody has given a value. */
+  private open(entry: Entry, bound: Bound): View[] {
+    const { names } = this;
+    const coords = bound.arity ? entry.line.coords! : [];
+    const inputs = [
+      ...coords.map((name, slot) => ({ name, slot })).filter(({ slot }) => bound.reads.includes(slot)),
+      ...[...bound.needs].map(([name, slot]) => ({ name, slot }))
+    ];
+    // in a line of its own drawing, every other name has to have a value
+    if (coords.length && bound.needs.size) return [];
+    if (!inputs.length) return this.single(entry, plotted(this.world, entry, bound, [])());
+    if (inputs.every(({ name }) => names.includes(name))) {
+      inputs.sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name));
+    }
+    const f = plotted(this.world, entry, bound, inputs.map(({ slot }) => slot));
+    return this.eachPlot(entry, bound.axes, inputs.map(({ name }) => name), f);
+  }
+
+  /** One drawing for each value of whatever runs in it. */
+  private eachPlot(
+    entry: Entry,
+    axes: readonly RunningAxis[],
+    inputs: readonly string[],
+    f: Plotted
+  ): View[] {
+    return eachMember(axes).flatMap((one) =>
+      this.plot(entry, inputs, one.as(f)).map((view) =>
+        one.member ? { ...view, member: one.member } : view
+      )
+    );
+  }
+
+  private plot(entry: Entry, inputs: readonly string[], f: Plotted): View[] {
+    const { inSpace, names } = this;
+    const [first, second] = inputs;
+    if (inputs.length === 1) {
+      if (first === 'z' && !names.includes('z')) return this.complexMap(f);
+      const known = this.interval(entry, first);
+      const out = sampleOf(f, 1, known);
+      if (typeof out === 'number') {
+        const g = (u: number) => asNumber(f(u));
+        if (this.isPolar(entry, first)) {
+          const round = (t: number) => [g(t) * Math.cos(t), g(t) * Math.sin(t)];
+          return [{ k: 'trace', f: round, domain: known ?? FULL_TURN, name: first }];
+        }
+        const along = first === names[1] && first !== names[0] ? 'y' : 'x';
+        if (inSpace) return [{ k: 'height', f: along === 'y' ? (_, y) => g(y) : (x) => g(x) }];
+        return [{ k: 'curve', along, f: g, name: first }];
+      }
+      if (!asPlace(out)) return [];
+      const wide: [number, number] = names.includes(first) ? [-10, 10] : FULL_TURN;
+      return [{ k: 'trace', f: (t) => placeOr(f(t)), domain: known ?? wide, name: first }];
+    }
+
+    const out = sampleOf(f, inputs.length);
+    const place = (...at: number[]) => placeOr(f(...at));
+    if (inputs.length === 2) {
+      if (typeof out === 'number') return [{ k: 'height', f: (x, y) => asNumber(f(x, y)) }];
+      const to = asPlace(out)?.length;
+      if (to === 3 && inSpace) {
+        const u = this.interval(entry, first) ?? FULL_TURN;
+        const v = this.interval(entry, second) ?? FULL_TURN;
+        return [{ k: 'sheet', f: place, u, v, names: [first, second] }];
+      }
+      return to === 2 ? [{ k: 'field', f: place }, { k: 'map', f: place, other: true }] : [];
+    }
+    if (inputs.length === 3 && inSpace && asPlace(out)?.length === 3) {
+      return [{ k: 'field', f: place }, { k: 'map', f: place, other: true }];
+    }
+    return [];
+  }
+
+  /** `f(z) = z²` moves every point of the plane. */
+  private complexMap(f: Plotted): View[] {
+    return [{ k: 'map', f: (x, y) => placeOr(f(complex(x, y))) }];
+  }
+
+  /** `r = 1 + cos θ`, on a plane that is not about `θ` itself. */
+  private isPolar(entry: Entry, input: string): boolean {
+    return (
+      ANGLES.has(input) &&
+      (entry.name === 'r' || entry.name === 'rho') &&
+      !this.names.includes(input) &&
+      !this.inSpace
+    );
+  }
+
+  /** Where a name runs, if it runs on the board. */
+  private interval(entry: Entry, name: string): [number, number] | undefined {
+    const { world } = this;
+    const running = world.lookup(name, entry.line);
+    if (!running?.axis) return undefined;
+    world.settle(running);
+    world.follow(entry, running);
+    const { from, to } = running.axis;
+    if (running.error || !(from !== to) || Number.isNaN(from)) return undefined;
+    return [Math.min(from, to), Math.max(from, to)];
+  }
+
+  // ---------------------------------------------------------------- equations
+
+  private relation(entry: Entry, bound: Bound): View[] {
+    if (bound.needs.size) return [];
+    const { slope, graph, sides } = bound;
+    const coords = entry.coords!;
+    const all = coords.map((_, k) => k);
+    if (slope) {
+      const f = plotted(this.world, entry, slope, all);
+      return this.each(slope, (one) => ({ k: 'slopes', f: numbers(one.as(f)) }));
+    }
+    if (graph) {
+      const k = coords.indexOf(graph.of);
+      const inputs = coords.filter((_, j) => j !== k);
+      const slots = all.filter((j) => j !== k);
+      const f = plotted(this.world, entry, graph.proc, slots);
+      if (coords.length === 2) {
+        const along = k === 1 ? 'x' : 'y';
+        const [name] = inputs;
+        return this.each(graph.proc, (one) => ({ k: 'curve', along, f: numbers(one.as(f)), name }));
+      }
+      if (k === 2) return this.each(graph.proc, (one) => ({ k: 'height', f: numbers(one.as(f)) }));
+    }
+    return this.compared(entry, bound, all, sides!.ops);
+  }
+
+  /** `x² + y² = 4` in a note, where nobody has said what `x` and `y` are. */
+  private claim(entry: Entry, bound: Bound): View[] {
+    const { names } = this;
+    const { ops, items } = bound.sides!;
+    const open = [...bound.needs];
+    if (!open.length || open.length > names.length) return [];
+    if (open.length === 1) {
+      // each side is a curve of its own, and the solutions are where they meet
+      const [[name, slot]] = open;
+      const isAxis = names.includes(name);
+      if (isAxis && ops.length === 1 && ops[0] !== '=') {
+        const slots = names.map((n) => (n === name ? slot : -1));
+        return this.compared(entry, bound, slots, ops);
+      }
+      return items.flatMap((side) => {
+        const f = plotted(this.world, entry, { ...bound, run: side.run, go: undefined }, [slot]);
+        return this.eachPlot(entry, side.axes, [name], f);
+      });
+    }
+    const known = open.every(([name]) => names.includes(name));
+    if (known) open.sort(([a], [b]) => names.indexOf(a) - names.indexOf(b));
+    const slots = known
+      ? names.map((n) => bound.needs.get(n) ?? -1)
+      : open.map(([, slot]) => slot);
+    return this.compared(entry, bound, slots, ops);
+  }
+
+  private compared(
+    entry: Entry,
+    bound: Bound,
+    slots: readonly number[],
+    ops: readonly string[]
+  ): View[] {
+    const op = ops.length > 1 ? '<' : ops[0];
+    if (!/^([<>]=?|=)$/.test(op)) return [];
+    const k = this.inSpace ? 'solid' : 'implicit';
+    const f = plotted(this.world, entry, bound, slots);
+    return this.each(bound, (one) => ({ k, f: numbers(one.as(f)), op: op as Relation }));
+  }
+
+  private each({ axes }: Proc, make: (one: One) => View): View[] {
+    return eachMember(axes).map((one) => {
+      const view = make(one);
+      return one.member ? { ...view, member: one.member } : view;
+    });
+  }
+
+  // ---------------------------------------------------------------- values
+
+  /** Many values at once: one for each member of whatever runs. */
+  private family(entry: Entry, { axes }: Bound): View[] {
+    const data = entry.data!;
+    const kept = axes.map(snapshot);
+    const [ax, ay] = kept;
+    if (!(data instanceof Float64Array)) {
+      const isFlat = data.every((x) => isShape(x) || asPlace(x));
+      const shapes = isFlat ? undefined : data.flatMap(shapesIn);
+      const n = shapes?.length ?? data.length;
+      if (!n) return [];
+      const at = (i: number): Shape => (shapes ? shapes[i] : shapesIn(data[i])[0]);
+      return [{ k: 'shapes', n, at, axes: kept }];
+    }
+    const { body } = entry;
+    const isPiece = (axis: Axis) => hasFactor(body!, `d${axis.name}`);
+    if (kept.length === 1) {
+      const along = ax.name === this.names[1] && ax.name !== this.names[0] ? 'y' : 'x';
+      if (!isPiece(ax)) return [{ k: 'dots', along, x: ax.values, y: data, axis: ax }];
+      const step = axes[0].stride;
+      const h = data.map((piece) => piece / step);
+      return [{ k: 'strips', along, x: ax.values, h, axis: ax }];
+    }
+    if (kept.length > 2) return [];
+    const solid = isPiece(ax) && isPiece(ay);
+    const base = solid ? axes[0].stride * axes[1].stride : 1;
+    const h = solid ? data.map((piece) => piece / base) : data;
+    return [{ k: 'cells', x: ax, y: ay, h, solid }];
+  }
+
+  private single(entry: Entry, value: Value): View[] {
+    if (typeof value === 'number') return this.number(entry, value);
+    if (isMatrix(value)) return this.matrix(entry, value);
+    if (isFn(value)) return this.plot(entry, this.names.slice(0, value.arity), value.call);
+    if (isList(value)) return this.list(entry, value.items);
+    if (isVector(value) && value.v.length > 3) {
+      return [{ k: 'grid', m: matrix(value.v.length, 1, value.v) }];
+    }
+    const shapes = shapesIn(value);
+    return shapes.length ? [{ k: 'shapes', n: 1, at: () => shapes[0], axes: [] }] : [];
+  }
+
+  private number(entry: Entry, value: number): View[] {
+    const { inSpace, names } = this;
+    const all: View[] = [{ k: 'number', value }];
+    if (!inSpace && entry.name !== undefined && Number.isFinite(value)) {
+      const k = names.indexOf(entry.name);
+      // `x = 3` is a line across the plane
+      if (k >= 0) all.push({ k: 'curve', along: k ? 'x' : 'y', f: () => value, name: names[1 - k] });
+    }
+    const { body } = entry;
+    return body && entry.role !== 'number' ? [...all, ...this.madeOf(entry, body)] : all;
+  }
+
+  /** The pieces of a Σ, the area of an ∫. */
+  private madeOf(entry: Entry, body: Node): View[] {
+    const { world } = this;
+    if (body.k === 'neg') return this.madeOf(entry, body.a);
+    if (body.k === 'int' && body.from && body.to) {
+      const { v, from, to } = body;
+      const curve = world.aside(entry, 'curve', () => functionOf(v, body.body));
+      const ends = world.aside(entry, 'ends', () => ({
+        k: 'show',
+        body: { k: 'list', items: [from, to] }
+      }));
+      if (curve.error || ends.error || !isList(ends.value) || !curve.bound) return [];
+      const [a, b] = ends.value.items.map(asNumber);
+      if (curve.bound.needs.size || Number.isNaN(a) || Number.isNaN(b)) return [];
+      const f = numbers(plotted(world, curve, curve.bound, [0]));
+      const along = v === this.names[1] && v !== this.names[0] ? 'y' : 'x';
+      return [
+        { k: 'area', along, f, from: a, to: b, name: v },
+        { k: 'curve', along, f, name: v }
+      ];
+    }
+    if (body.k === 'big' && body.v !== undefined && body.from && body.to) {
+      const { v, from, to } = body;
+      const term = world.aside(entry, 'term', () => functionOf(v, body.body));
+      const ends = world.aside(entry, 'ends', () => ({
+        k: 'show',
+        body: { k: 'list', items: [from, to] }
+      }));
+      if (term.error || ends.error || !isList(ends.value) || !term.bound?.arity) return [];
+      if (term.bound.needs.size) return [];
+      const [a, b] = ends.value.items.map(asNumber);
+      return this.terms(term, term.bound, v, a, Math.min(b, a + 60));
+    }
+    const isSum = body.k === 'call' && flatName(body.f) === 'sum' && body.args.length === 1;
+    if (body.k !== 'big' && !isSum) return [];
+    const inside = body.k === 'big' ? body.body : body.args[0];
+    const cond = body.k === 'big' ? body.over?.find((n) => n.k === 'cmp') : undefined;
+    const pieces = world.aside(entry, 'pieces', () => ({
+      k: 'show',
+      body: cond ? { k: 'when', body: inside, cond } : inside
+    }));
+    if (pieces.error || !pieces.bound || pieces.bound.needs.size) return [];
+    if (!pieces.bound.axes.length) return [];
+    return this.family(pieces, pieces.bound);
+  }
+
+  private matrix(entry: Entry, m: Matrix): View[] {
+    const n = this.names.length;
+    const grid: View = { k: 'grid', m };
+    if (m.rows !== n || m.cols !== n) return [grid];
+    const f = (...at: number[]) =>
+      Array.from({ length: n }, (_, r) => at.reduce((sum, x, c) => sum + m.d[r * n + c] * x, 0));
+    return [{ k: 'map', f, m, steps: this.steps(entry, n) }, { ...grid, other: true }];
+  }
+
+  /** `A B` first does `B` and then `A`. */
+  private steps(entry: Entry, n: number): Matrix[] | undefined {
+    const { body } = entry;
+    const factors = body ? factorsOf(body) : [];
+    if (factors.length < 2) return undefined;
+    const all = factors.map((node, k) => this.world.aside(entry, `factor ${k}`, () => ({ k: 'show', body: node })));
+    const values = all.map((e) => e.value);
+    const isStep = (x: Value): x is Matrix => isMatrix(x) && x.rows === n && x.cols === n;
+    return all.every((e) => !e.error) && values.every(isStep) ? values.reverse() : undefined;
+  }
+
+  private list(entry: Entry, items: readonly Value[]): View[] {
+    if (!items.length) return [];
+    if (items.every((x) => typeof x === 'number')) {
+      const axis = counted(entry, 'i', 1, items.length);
+      return [{ k: 'dots', along: 'x', x: axis.values, y: Float64Array.from(items), axis }];
+    }
+    const rows = items.map((x) => (isList(x) ? x.items : isVector(x) && x.v.length > 3 ? x.v : []));
+    const cols = rows[0].length;
+    if (cols && rows.every((r) => r.length === cols && r.every((x) => typeof x === 'number'))) {
+      return [{ k: 'grid', m: matrix(rows.length, cols, rows.flat() as number[]) }];
+    }
+    const shapes = items.flatMap(shapesIn);
+    return shapes.length ? [{ k: 'shapes', n: shapes.length, at: (i) => shapes[i], axes: [] }] : [];
+  }
+
+  // ---------------------------------------------------------------- sequences
+
+  private sequence(entry: Entry, bound: Bound): View[] {
+    const { world } = this;
+    if (entry.st.k !== 'recur') return [];
+    const { index } = entry.st;
+    const first = firstTerm(world, entry);
+    const counter = world.lookup(index, entry.line);
+    let last = first + TERMS - 1;
+    if (counter?.axis) {
+      world.settle(counter);
+      world.follow(entry, counter);
+      if (!counter.error) last = Math.max(counter.axis.from, counter.axis.to);
+    }
+    return this.terms(entry, bound, index, first, Math.min(last, first + MOST_TERMS - 1));
+  }
+
+  /** The values of something for `n = first … last`. */
+  private terms(entry: Entry, bound: Bound, index: string, first: number, last: number): View[] {
+    if (bound.axes.length || !(last >= first)) return [];
+    const axis = counted(entry, index, first, last);
+    const f = plotted(this.world, entry, bound, [0]);
+    const values = Array.from(axis.values, (n) => f(n));
+    if (values.every((x) => typeof x === 'number')) {
+      return [{ k: 'dots', along: 'x', x: axis.values, y: Float64Array.from(values), axis }];
+    }
+    const places = values.map(asPlace);
+    if (places.every((p) => p !== undefined)) {
+      const path: Shape = { t: 'shape', k: 'path', pts: places };
+      const at = (i: number): Shape => ({ t: 'shape', k: 'point', p: places[i] });
+      return [
+        { k: 'shapes', n: 1, at: () => path, axes: [] },
+        { k: 'shapes', n: places.length, at, axes: [axis] }
+      ];
+    }
+    const shapes = values.flatMap(shapesIn);
+    return shapes.length ? [{ k: 'shapes', n: shapes.length, at: (i) => shapes[i], axes: [axis] }] : [];
+  }
+}
+
+const numbers =
+  (f: Plotted) =>
+  (...at: number[]): number =>
+    asNumber(f(...at));
+
+const functionOf = (v: string, body: Node): Statement => ({
+  k: 'define',
+  name: 'f',
+  params: [v],
+  body,
+  lhs: { k: 'sym', name: 'f' }
+});
+
+/** The matrices of a product, from left to right. */
+function factorsOf(node: Node): Node[] {
+  if (node.k !== 'bin' || (node.op !== '*' && node.op !== 'dot')) return [node];
+  return [...factorsOf(node.a), ...factorsOf(node.b)];
+}
+
+/** An axis for things that are numbered. */
+function counted(entry: Entry, name: string, from: number, to: number): Axis {
+  const values = Float64Array.from({ length: Math.floor(to - from) + 1 }, (_, k) => from + k);
+  return { line: entry.line.id, name, from, to, step: 1, values, counting: true };
+}

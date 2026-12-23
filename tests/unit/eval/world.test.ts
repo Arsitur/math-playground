@@ -1,0 +1,232 @@
+import { describe, expect, test, vi } from 'vitest';
+import { Sheet } from './sheet';
+
+/** What happens when things change. */
+
+const pieces = () => new Sheet('x = 0 -> 3', 'dx = 0.5', 'f(x) = x^2', 'S = sum f(x) dx');
+
+describe('following changes', () => {
+  test('a smaller dx reaches the sum', () => {
+    const sheet = pieces();
+    expect(sheet.read('line3').parts[0].value).toBeCloseTo(6.875, 12);
+    sheet.rewrite('line1', 'dx = 0.001');
+    expect(sheet.read('line3').parts[0].value).toBeCloseTo(8.9955005, 9);
+    expect(sheet.read('line0').parts[0].axes[0].values).toHaveLength(3000);
+  });
+
+  test('dragging a number does not work out what anything means again', () => {
+    const sheet = pieces();
+    sheet.read('line3');
+    const { bound } = sheet.world.lines.get('line3')!.entries[0];
+    for (const dx of [0.4, 0.3, 0.2, 0.1]) {
+      sheet.rewrite('line1', `dx = ${dx}`);
+      sheet.read('line3');
+    }
+    expect(sheet.world.lines.get('line3')!.entries[0].bound).toBe(bound);
+  });
+
+  test('only lines that could be different are announced', () => {
+    const sheet = pieces();
+    sheet.write('b = 1');
+    sheet.write('b + 1');
+    for (const id of sheet.world.lines.keys()) sheet.read(id);
+    const heard = vi.fn();
+    sheet.world.subscribe((ids) => heard([...ids].sort()));
+    sheet.rewrite('line1', 'dx = 0.1');
+    expect(heard).toHaveBeenCalledTimes(1);
+    expect(heard).toHaveBeenCalledWith(['line0', 'line1', 'line3']);
+    sheet.rewrite('line4', 'b = 2');
+    expect(heard).toHaveBeenLastCalledWith(['line4', 'line5']);
+  });
+
+  test('the same source again changes nothing', () => {
+    const sheet = pieces();
+    const before = sheet.read('line3');
+    sheet.rewrite('line1', 'dx = 0.5');
+    expect(sheet.read('line3').parts[0].value).toBe(before.parts[0].value);
+  });
+
+  test('a new definition nearby takes over, and gives back when it goes', () => {
+    const sheet = new Sheet();
+    sheet.write('a = 1', { owner: 'far', at: { x: 900, y: 0 } });
+    const user = sheet.write('a + 1');
+    expect(sheet.read(user).parts[0].value).toBe(2);
+    const near = sheet.write('a = 10', { owner: 'near', at: { x: 5, y: 0 } });
+    expect(sheet.read(user).parts[0].value).toBe(11);
+    sheet.world.delete(near);
+    expect(sheet.read(user).parts[0].value).toBe(2);
+  });
+
+  test('moving a note can change which definition is closer', () => {
+    const sheet = new Sheet();
+    sheet.write('a = 1', { owner: 'left', at: { x: -10, y: 0 } });
+    sheet.write('a = 2', { owner: 'right', at: { x: 20, y: 0 } });
+    const user = sheet.write('a');
+    expect(sheet.read(user).parts[0].value).toBe(1);
+    const { line } = sheet.world.lines.get(user)!;
+    sheet.world.set({ ...line, at: { x: 15, y: 0 } });
+    expect(sheet.read(user).parts[0].value).toBe(2);
+  });
+
+  test('a word becomes one name once somebody defines it', () => {
+    const sheet = new Sheet();
+    const user = sheet.write('cost + 1');
+    expect(sheet.read(user).problem!.missing!.length).toBeGreaterThan(1);
+    sheet.write('cost = 4');
+    expect(sheet.read(user).parts[0].value).toBe(5);
+  });
+
+  test('a definition can turn into something else', () => {
+    const sheet = new Sheet('x = 3', 'x^2');
+    expect(sheet.read('line1').parts[0].value).toBe(9);
+    sheet.rewrite('line0', 'x = 0 -> 2');
+    sheet.write('dx = 1');
+    expect(Array.from(sheet.read('line1').parts[0].family!.data as Float64Array)).toEqual([0, 1]);
+    sheet.rewrite('line0', 'x = 4');
+    expect(sheet.read('line1').parts[0].value).toBe(16);
+  });
+
+  test('deleting what a line needs leaves it open', () => {
+    const sheet = new Sheet('a = 2', 'a + 1');
+    sheet.read('line1');
+    sheet.world.delete('line0');
+    expect(sheet.read('line1')).toMatchObject({ state: 'open', problem: { missing: ['a'] } });
+  });
+
+  test('the first definition of a note wins wherever the lines move', () => {
+    const sheet = new Sheet('a = 2', 'a = 3', 'a + 1');
+    expect(sheet.read('line2').parts[0].value).toBe(3);
+    sheet.world.set({ ...sheet.world.lines.get('line1')!.line, order: -1 });
+    expect(sheet.read('line2').parts[0].value).toBe(4);
+    expect(sheet.read('line0').parts[0].verdict).toMatchObject({ is: 'false' });
+  });
+});
+
+describe('mistakes', () => {
+  test('two names that need each other', () => {
+    const sheet = new Sheet('a = b + 1', 'b = a + 1');
+    expect(sheet.read('line0').problem!.message).toMatch(/a and b go round in circles/);
+    expect(sheet.read('line1').problem!.message).toMatch(/go round in circles/);
+    sheet.rewrite('line1', 'b = 1');
+    expect(sheet.read('line0').parts[0].value).toBe(2);
+  });
+
+  test('a name that is defined by itself', () => {
+    expect(new Sheet().problem('a = a + 1')).toMatch(/defined by itself/);
+  });
+
+  test('a function that never stops calling itself', () => {
+    const sheet = new Sheet('f(n) = f(n + 1)');
+    expect(sheet.problem('f(1)')).toMatch(/never gets to an end|too much to work out/);
+  });
+
+  test('recursion that ends', () => {
+    const sheet = new Sheet('f(n) = {n < 2: 1, n f(n - 1)}');
+    expect(sheet.number('f(5)')).toBe(120);
+  });
+
+  test('a mistake elsewhere is named, and pointed at', () => {
+    const sheet = new Sheet('a = [1, 2] + [1, 2, 3]', 'b = a + 1', 'b + 1');
+    expect(sheet.read('line0').problem!.message).toMatch(/2 and 3|lengths/);
+    expect(sheet.read('line1').problem!.message).toBe('a does not work yet.');
+    expect(sheet.read('line2').problem!.message).toBe('b does not work yet.');
+  });
+
+  test('too many pieces', () => {
+    const sheet = new Sheet('x = 0 -> 3', 'dx = 0.0000000001');
+    expect(sheet.read('line0').problem!.message).toMatch(/too many/);
+    expect(sheet.problem('sum x^2 dx')).toMatch(/x does not work yet|too many/);
+  });
+
+  test('dx = 0 is explained', () => {
+    const sheet = new Sheet('x = 0 -> 3', 'dx = 0');
+    expect(sheet.read('line0').problem!.message).toMatch(/dx is 0/);
+  });
+
+  test('a second interval for the same name in one note', () => {
+    const sheet = new Sheet('x = 0 -> 3');
+    expect(sheet.problem('x = 0 -> 5')).toMatch(/already has a value/);
+  });
+});
+
+describe('what if', () => {
+  test('probe puts other values in place of the ones on the board', () => {
+    const sheet = pieces();
+    expect(sheet.world.probe('line3', { dx: 0.001 })).toBeCloseTo(8.9955005, 9);
+    expect(sheet.world.probe('line2', { x: 5 })).toBe(25);
+    expect(sheet.read('line3').parts[0].value).toBeCloseTo(6.875, 12);
+    const open = sheet.write('a^2 + 1');
+    expect(sheet.world.probe(open, { a: 3 })).toBe(10);
+    expect(sheet.world.probe(open, { q: 3 })).toBeNull();
+  });
+
+  test('sweep follows a sum as the pieces get smaller', () => {
+    const sheet = pieces();
+    const sweep = sheet.world.sweep('line3')!;
+    expect(sweep.name).toBe('dx');
+    expect(sweep.rows.length).toBeGreaterThan(4);
+    expect(sweep.limit).toBeCloseTo(9, 5);
+    const nudges = sweep.rows.map((r) => r.nudge);
+    expect([...nudges].sort((a, b) => b - a)).toEqual(nudges);
+  });
+
+  test('sweep follows a ratio', () => {
+    const sheet = new Sheet('f(x) = x^3', 'x = 2', 'dx = 0.1');
+    const sweep = sheet.world.sweep(sheet.write('df/dx'))!;
+    expect(sweep.limit).toBeCloseTo(12, 5);
+  });
+
+  test('nothing to sweep', () => {
+    const sheet = new Sheet('a = 2');
+    expect(sheet.world.sweep(sheet.write('a^2'))).toBeNull();
+  });
+});
+
+describe('how lines hang together', () => {
+  test('sources and users', () => {
+    const { world } = pieces();
+    expect(world.sources('line3').sort()).toEqual(['line0', 'line1', 'line2']);
+    expect(world.users('line1').sort()).toEqual(['line0', 'line3']);
+    expect(world.sources('line1')).toEqual([]);
+  });
+
+  test('a name has one colour everywhere, and dx the colour of x', () => {
+    const sheet = new Sheet();
+    sheet.write('x = 0 -> 3', { color: 'blue' });
+    sheet.write('dx = 0.5');
+    sheet.write('f(x) = x^2', { color: 'yellow' });
+    const id = sheet.write('sum f(x) dx');
+    const tokens = sheet.world.tokens(id);
+    const src = sheet.world.lines.get(id)!.line.src;
+    const seen = tokens.map((t) => [src.slice(...t.at), t.color, t.ref]);
+    expect(seen).toEqual([
+      ['f', 'yellow', 'line2'],
+      ['x', 'blue', 'line0'],
+      [expect.stringMatching(/d.*x/), 'blue', 'line1']
+    ]);
+  });
+
+  test('numbers can be found in the source', () => {
+    const sheet = new Sheet();
+    const id = sheet.write('3x + 0.25');
+    const { src } = sheet.world.lines.get(id)!.line;
+    const numbers = sheet.world.tokens(id).filter((t) => t.k === 'number');
+    expect(numbers.map((t) => [src.slice(...t.at), t.value])).toEqual([['3', 3], ['0.25', 0.25]]);
+  });
+});
+
+describe('while something is dragged', () => {
+  test('exact forms wait until it stops', () => {
+    const sheet = new Sheet('a = 2');
+    const id = sheet.write('int_0^a x^2 dx');
+    sheet.world.quick = true;
+    const quick = sheet.read(id);
+    expect(quick.parts[0].value).toBeCloseTo(8 / 3, 12);
+    expect(quick.parts[0].exact).toBeUndefined();
+    const heard = vi.fn();
+    sheet.world.subscribe((ids) => heard([...ids]));
+    sheet.world.quick = false;
+    expect(heard).toHaveBeenCalledWith([id]);
+    expect(sheet.read(id).parts[0].exact).toBe('\\frac{8}{3}');
+  });
+});

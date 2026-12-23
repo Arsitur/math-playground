@@ -49,6 +49,9 @@ const row = (
   tex?: string
 ): Name => ({ name, how, args: typeof args === 'number' ? [args, args] : args, group, sig, about, tex });
 
+/** `dx`: a small change of `x`. */
+export const isNudge = (name: string): boolean => name.length > 1 && name.startsWith('d');
+
 export const NAMES: readonly Name[] = [
   row('numbers', 'each', 'sqrt', 1, 'sqrt(x)', 'square root', '\\sqrt'),
   row('numbers', 'each', 'cbrt', 1, 'cbrt(x)', 'cube root'),

@@ -1,0 +1,116 @@
+import { flatName, type Node } from '../ast';
+import { derivative, integral, zeros } from '../num/calculus';
+import { truthy } from '../num/ops';
+import {
+  isList,
+  isMatrix,
+  isVector,
+  list,
+  MathError,
+  matrix,
+  vector,
+  type FnValue,
+  type Value
+} from '../value';
+
+/** Small things compiled code does with values. */
+
+export function plainNumber(x: Value): number {
+  if (typeof x === 'number') return x;
+  throw new MathError('This has to be a single number.');
+}
+
+/** 0.30000000000000004 is 0.3. */
+export const tidy = (x: number): number => {
+  const short = Number(x.toPrecision(15));
+  return Math.abs(short - x) <= 4e-16 * Math.abs(x) ? short : x;
+};
+
+/** How a piece of math is called in a message. */
+export const textOf = (node: Node): string =>
+  node.k === 'prime' ? textOf(node.a) + '′'.repeat(node.n) : (flatName(node) ?? 'This');
+
+export const howManyInputs = (name: string, n: number): string =>
+  `${name} takes ${n === 0 ? 'no inputs' : n === 1 ? 'one input' : `${n} inputs`}.`;
+
+/** One vector given to a function of several numbers: its entries are the inputs. */
+export function spreadOut(inputs: readonly Value[], arity: number): readonly Value[] {
+  if (inputs.length !== 1 || arity < 2) return inputs;
+  const [x] = inputs;
+  if (isVector(x) && x.v.length === arity) return x.v;
+  if (isList(x) && x.items.length === arity) return x.items;
+  return inputs;
+}
+
+/** `(L, 0)` with a list `L` is a list of points. */
+export function looseVector(items: readonly Value[], col: boolean): Value {
+  const lists = items.filter(isList);
+  if (!lists.length) {
+    if (items.every((x) => typeof x === 'number')) return vector(items, col);
+    throw new MathError('The entries of a vector have to be numbers.');
+  }
+  const n = sameLength(lists.map((l) => l.items.length));
+  const at = (x: Value, j: number) => (isList(x) ? x.items[j] : x);
+  return list(Array.from({ length: n }, (_, j) => looseVector(items.map((x) => at(x, j)), col)));
+}
+
+export function sameLength(sizes: readonly number[]): number {
+  const [n] = sizes;
+  if (sizes.every((m) => m === n)) return n;
+  throw new MathError(`These have different lengths (${[...new Set(sizes)].join(' and ')}).`);
+}
+
+/** Combines two conditions, member by member when one of them is a list of answers. */
+export function both(a: Value, b: Value, f: (p: boolean, q: boolean) => boolean): Value {
+  if (!isList(a) && !isList(b)) return f(truthy(a), truthy(b));
+  const n = isList(a) ? a.items.length : (b as { items: readonly Value[] }).items.length;
+  const at = (x: Value, j: number) => truthy(isList(x) ? (x.items[j] ?? false) : x);
+  return list(Array.from({ length: n }, (_, j) => f(at(a, j), at(b, j))));
+}
+
+/** One entry of whatever came out: numbers have only one. */
+export function numberAt(x: Value, k: number): number {
+  if (typeof x === 'number') return x;
+  if (isVector(x)) return x.v[k] ?? NaN;
+  if (isMatrix(x)) return x.d[k] ?? NaN;
+  return NaN;
+}
+
+/** Does something to each entry of a vector-valued function, or just to a function of numbers. */
+export function eachEntry(
+  sample: Value,
+  f: (x: number) => Value,
+  work: (g: (x: number) => number) => number
+): Value {
+  const entry = (k: number) => work((u) => numberAt(f(u), k));
+  if (isVector(sample)) return vector(sample.v.map((_, k) => entry(k)), sample.col);
+  if (isMatrix(sample)) return matrix(sample.rows, sample.cols, sample.d.map((_, k) => entry(k)));
+  return entry(0);
+}
+
+export function slopeOf(f: (x: number) => Value, at: Value, order: number): Value {
+  const x = plainNumber(at);
+  return eachEntry(f(x), f, (g) => derivative(g, x, order));
+}
+
+export function integralOf(f: (x: number) => Value, a: number, b: number): Value {
+  return eachEntry(f(somewhereIn(a, b)), f, (g) => integral(g, a, b));
+}
+
+function somewhereIn(a: number, b: number): number {
+  if (Number.isFinite(a) && Number.isFinite(b)) return (a + b) / 2;
+  if (Number.isFinite(a)) return a + 1;
+  return Number.isFinite(b) ? b - 1 : 0;
+}
+
+/** The `y` with `f(y) = x`, the one closest to zero when there are several. */
+export function undo(f: FnValue, x: number): number {
+  const g = (y: number) => numberAt(f.call(y), 0) - x;
+  for (const reach of [10, 1e3, 1e6]) {
+    const found = zeros(g, -reach, reach);
+    if (found.length) {
+      return found.reduce((a, b) => (Math.abs(b) < Math.abs(a) || (b === -a && b > 0) ? b : a));
+    }
+  }
+  return NaN;
+}

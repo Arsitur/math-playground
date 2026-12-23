@@ -1,0 +1,669 @@
+import { Cell } from './cell';
+import type { Snapshot } from './changes';
+import { readObject, readSteps, writeObject, writeStep } from './codec';
+import { newId } from './ids';
+import { Log, type Step } from './log';
+import { merge } from './merge';
+import { sketchOf, type Sketch } from './sketch';
+import type { BoardStore } from './store.svelte';
+import type { BoardFile, Camera } from './types';
+import type { Vault } from './vault';
+
+/*
+ * What is kept for each board:
+ *
+ *   card/<id>        name, times, camera and a sketch: all that the list of boards needs
+ *   board/<id>       the objects, as of some step of the log
+ *   log/<id>/<n>     the log, in pieces; saving a change only rewrites the last one
+ *   picture/<hash>   pictures, shared between boards (see pictures.ts)
+ *
+ * The objects are the end of the log, so on a large board they are written again only now and
+ * then: after a stroke, one small piece of the log is enough to lose nothing.
+ */
+
+export const FORMAT = 1;
+
+/**
+ * How to read boards that were saved in an older format: `MIGRATIONS[n]` turns a file of version
+ * `n` into one of version `n + 1`. When `BoardFile.v` goes up, add the function that gets there.
+ */
+export const MIGRATIONS: Readonly<Record<number, (file: unknown) => unknown>> = {};
+
+export function migrate(file: unknown, from: number): unknown {
+  for (let v = from; v < FORMAT; v++) file = MIGRATIONS[v](file);
+  return file;
+}
+
+export interface Card {
+  v: number;
+  id: string;
+  name: string;
+  made: number;
+  changed: number;
+  camera: Camera;
+  /** New with every save. Two windows with the same board notice each other by it. */
+  mark: string;
+  /** How many steps the log has. */
+  steps: number;
+  /** How many objects there are. */
+  count: number;
+  /** Every picture that the board or its past mentions. */
+  pictures: string[];
+  sketch: Sketch;
+}
+interface BoardRecord {
+  v: number;
+  /** The step of the log after which the board looked like this. */
+  steps: number;
+  objects: string[];
+}
+interface LogRecord {
+  from: number;
+  steps: string[];
+}
+/** Changes that may not have reached the database before the page was closed. */
+interface Rescue {
+  /** The save these changes come after, and the one that was trying to store them. */
+  after: string | null;
+  mark: string;
+  card: Pick<Card, 'name' | 'made' | 'changed' | 'camera'>;
+  from: number;
+  steps: string[];
+}
+
+/** What other windows are told. */
+export type Word =
+  | { k: 'saved'; board: string; mark: string }
+  | { k: 'deleted'; board: string }
+  | { k: 'listed' };
+
+export const cardKey = (id: string) => `card/${id}`;
+export const boardKey = (id: string) => `board/${id}`;
+export const logPrefix = (id: string) => `log/${id}/`;
+const logKey = (id: string, n: number) => `${logPrefix(id)}${String(n).padStart(6, '0')}`;
+const rescueKey = (id: string) => `math-playground:rescue:${id}`;
+
+/** Pause after the last change, and the longest a change waits while others keep coming. */
+const PAUSE = 300;
+const LONGEST = 2000;
+/** Size at which a piece of the log is full, in characters. */
+const PIECE = 64_000;
+/** Boards up to this size are written whole every time. */
+const SMALL = 250_000;
+
+export type Status =
+  | 'saved'
+  /** There are changes that will be saved in a moment. */
+  | 'waiting'
+  | 'failed';
+
+/** The few things of the browser that saving needs; tests bring their own. */
+export interface Surroundings {
+  vault: Vault;
+  /** Survives a page that is closed at once. */
+  notes: Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> | null;
+  channel: Pick<BroadcastChannel, 'postMessage' | 'addEventListener'> | null;
+}
+
+/**
+ * Keeps the open board saved. Watches the store, writes shortly after every change, tries again
+ * when that fails, and brings in what other windows did to the same board.
+ */
+export class Keeper {
+  readonly #status = new Cell<Status>('saved');
+  readonly #problem = new Cell<string | null>(null);
+  readonly #vault: Vault;
+  readonly #notes: Surroundings['notes'];
+  readonly #channel: Surroundings['channel'];
+
+  /** The card as it is stored; null when nothing of this board is stored yet. */
+  #card: Card | null = null;
+  /** The board, its name and its log as they are stored. */
+  #base: Snapshot = { objects: new Map(), order: [] };
+  #baseSteps: readonly Step[] = [];
+  /** `board.edits` when it was stored. */
+  #baseEdits = 0;
+  /** Where each piece of the log starts, and how many pieces there are in the database. */
+  #pieces: readonly number[] = [];
+  #storedPieces = 0;
+  /** Characters the stored board takes, and those added to the log since it was written. */
+  #weight = 0;
+  #since = 0;
+  #pictures = new Set<string>();
+
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  #cameraTimer: ReturnType<typeof setTimeout> | undefined;
+  #waitingSince = 0;
+  #attempts = 0;
+  #running: Promise<boolean> | null = null;
+  /** Another window saved this board, and this one has not caught up. */
+  #behind = false;
+  #asked = false;
+  /** Called when another window deleted the open board. */
+  onDeleted: (() => void) | null = null;
+  /** Called when any board was saved, renamed or deleted, here or elsewhere. */
+  onListed: (() => void) | null = null;
+
+  constructor(
+    readonly board: BoardStore,
+    around: Surroundings
+  ) {
+    this.#vault = around.vault;
+    this.#notes = around.notes;
+    this.#channel = around.channel;
+    board.watch((news) => {
+      if (news.k === 'step' || news.k === 'name') this.#soon();
+    });
+    board.camera.onRest(() => {
+      clearTimeout(this.#cameraTimer);
+      this.#cameraTimer = setTimeout(() => this.#keepCamera(), 1000);
+    });
+    this.#channel?.addEventListener('message', (e) => this.#hear((e as MessageEvent<Word>).data));
+  }
+
+  /** Reactive. */
+  get status(): Status {
+    return this.#status.get();
+  }
+  /** What went wrong and what to do, while saving fails. Reactive. */
+  get problem(): string | null {
+    return this.#problem.get();
+  }
+
+  /** Opens a stored board. False when there is none with this id. */
+  async open(id: string): Promise<boolean> {
+    const stored = await readStored(this.#vault, id);
+    if (!stored) return false;
+    this.#take(stored);
+    this.#applyRescue(id, stored);
+    return true;
+  }
+
+  /** Starts a board that is not stored anywhere until something happens on it. */
+  start(file: BoardFile): void {
+    this.board.open(file);
+    this.#nothingStored();
+    this.#baseEdits = this.board.edits;
+    this.#pictures = new Set();
+    this.#settle();
+    const end = { objects: new Map(), order: [] };
+    this.#applyRescue(file.id, { card: null, steps: [], end });
+  }
+
+  #nothingStored(): void {
+    this.#card = null;
+    this.#base = { objects: new Map(), order: [] };
+    this.#baseSteps = [];
+    this.#pieces = [];
+    this.#storedPieces = 0;
+    this.#weight = 0;
+    this.#since = 0;
+    this.#behind = false;
+  }
+
+  /** Saves what is not saved yet, now. False when that did not work. */
+  async flush(): Promise<boolean> {
+    if (this.#running) await this.#running;
+    clearTimeout(this.#timer);
+    if (!this.#dirty) return true;
+    return this.#run();
+  }
+
+  /**
+   * The page is being hidden or closed: there may be no later. The database usually still gets
+   * it; a copy in the browser's simple storage, which cannot be cut short, covers the rest.
+   */
+  hide(): void {
+    this.board.finish();
+    if (!this.#dirty) {
+      this.#keepCamera();
+      return;
+    }
+    clearTimeout(this.#timer);
+    const mark = newId();
+    this.#keepRescue(mark);
+    // with changes from another window still to come in, writing now would erase them
+    if (!this.#behind) void this.#save(mark, true);
+    else this.#soon();
+  }
+
+  /** Forgets the open board without saving it, because it is being deleted. */
+  drop(): void {
+    clearTimeout(this.#timer);
+    this.#baseSteps = this.board.log.steps;
+    this.#baseEdits = this.board.edits;
+    this.#forgetRescue(this.board.id);
+    this.#settle();
+  }
+
+  tell(word: Word): void {
+    this.#channel?.postMessage(word);
+    this.onListed?.();
+  }
+
+  get #dirty(): boolean {
+    return this.board.loaded && this.board.edits !== this.#baseEdits;
+  }
+
+  #soon(): void {
+    if (!this.#dirty) return;
+    // while saving fails, the next try is already planned
+    if (this.#status.get() === 'failed') return;
+    const now = Date.now();
+    if (this.#status.get() === 'saved') {
+      this.#status.set('waiting');
+      this.#waitingSince = now;
+    }
+    const wait = Math.min(PAUSE, Math.max(0, this.#waitingSince + LONGEST - now));
+    this.#later(wait);
+  }
+
+  #later(wait: number): void {
+    clearTimeout(this.#timer);
+    this.#timer = setTimeout(() => void this.#run(), wait);
+  }
+
+  /** One save at a time; whatever changes meanwhile is saved right after. */
+  async #run(): Promise<boolean> {
+    if (this.#running) return this.#running;
+    if (this.#behind) {
+      await this.#catchUp();
+      if (this.#behind) {
+        this.#later(500);
+        return false;
+      }
+    }
+    if (!this.#dirty) {
+      this.#settle();
+      return true;
+    }
+    this.#running = this.#save(newId(), false);
+    const ok = await this.#running;
+    this.#running = null;
+    if (ok) {
+      if (this.#dirty) {
+        this.#waitingSince = Date.now();
+        this.#later(PAUSE);
+      } else this.#settle();
+    }
+    return ok;
+  }
+
+  #settle(): void {
+    clearTimeout(this.#timer);
+    this.#attempts = 0;
+    this.#problem.set(null);
+    this.#status.set('saved');
+  }
+
+  async #save(mark: string, leaving: boolean): Promise<boolean> {
+    const { board } = this;
+    const id = board.id;
+    const file = board.file();
+    const edits = board.edits;
+    const steps = board.log.steps;
+    const { objects, order } = board.log.now;
+
+    // steps are immutable and only the last one can have been extended since
+    let from = Math.min(steps.length, this.#baseSteps.length);
+    while (from > 0 && steps[from - 1] !== this.#baseSteps[from - 1]) from--;
+    let piece = this.#pieces.findLastIndex((start) => start <= from);
+    if (piece < 0) piece = 0;
+    const pieces = this.#pieces.slice(0, piece);
+    const put: [string, unknown][] = [];
+    let added = 0;
+    for (let i = this.#pieces[piece] ?? 0; i < steps.length || pieces.length === piece; ) {
+      const record: LogRecord = { from: i, steps: [] };
+      for (let size = 0; i < steps.length && size < PIECE; i++) {
+        const text = writeStep(steps[i]);
+        record.steps.push(text);
+        size += text.length;
+        if (i >= from) added += text.length;
+      }
+      put.push([logKey(id, pieces.length), record]);
+      pieces.push(record.from);
+      if (record.steps.length === 0) break;
+    }
+    const drop: string[] = [];
+    for (let n = pieces.length; n < this.#storedPieces; n++) drop.push(logKey(id, n));
+
+    for (const o of file.objects) if (o.type === 'image') this.#pictures.add(o.picture);
+    const card: Card = {
+      v: FORMAT,
+      id,
+      name: file.name,
+      made: file.made,
+      changed: file.changed,
+      camera: file.camera,
+      mark,
+      steps: steps.length,
+      count: file.objects.length,
+      pictures: [...this.#pictures],
+      sketch: sketchOf(file.objects)
+    };
+    put.push([cardKey(id), card]);
+
+    let weight = this.#weight;
+    let since = this.#since + added;
+    if (this.#card === null || weight < SMALL || since > weight / 3) {
+      const texts = file.objects.map(writeObject);
+      put.push([boardKey(id), { v: FORMAT, steps: steps.length, objects: texts } as BoardRecord]);
+      weight = texts.reduce((sum, t) => sum + t.length, 0);
+      since = 0;
+    }
+
+    const expected = this.#card?.mark ?? null;
+    const guard = {
+      key: cardKey(id),
+      ok: (found: unknown) => ((found as Card | undefined)?.mark ?? null) === expected
+    };
+    // the store goes on while this is being written: remember what is in it, not what is there now
+    const base = { objects: new Map(objects), order };
+    try {
+      const ok = await this.#vault.write(leaving ? { put, drop } : { put, drop, guard });
+      if (board.id !== id) return true;
+      if (!ok) return this.#conflict();
+      this.#card = card;
+      this.#base = base;
+      this.#baseSteps = steps;
+      this.#baseEdits = edits;
+      this.#pieces = pieces;
+      this.#storedPieces = pieces.length;
+      this.#weight = weight;
+      this.#since = since;
+      this.#forgetRescue(id);
+      if (!this.#dirty) this.#settle();
+      this.tell({ k: 'saved', board: id, mark });
+      this.#askToStay();
+      return true;
+    } catch (problem) {
+      if (board.id === id) this.#failed(problem);
+      return false;
+    }
+  }
+
+  #failed(problem: unknown): void {
+    this.#attempts++;
+    this.#status.set('failed');
+    const full = problem instanceof DOMException && problem.name === 'QuotaExceededError';
+    this.#problem.set(
+      full
+        ? 'This device has no room left. Export this board, then delete boards you do not need.'
+        : 'Your last changes are not saved yet. Trying again. Export the board to be safe.'
+    );
+    this.#later(Math.min(1000 * 2 ** (this.#attempts - 1), 30_000));
+  }
+
+  /** The stored board is not the one this window started from. */
+  async #conflict(): Promise<boolean> {
+    this.#behind = true;
+    await this.#catchUp();
+    if (this.#behind) {
+      this.#later(500);
+      return false;
+    }
+    return this.#dirty ? this.#save(newId(), false) : true;
+  }
+
+  #hear(word: Word): void {
+    this.onListed?.();
+    if (word.k === 'listed' || word.board !== this.board.id || !this.board.loaded) return;
+    if (word.k === 'deleted') {
+      if (this.#dirty) this.#nothingStored();
+      else this.onDeleted?.();
+      return;
+    }
+    if (word.mark === this.#card?.mark) return;
+    this.#behind = true;
+    void this.#catchUp().then(() => {
+      if (this.#behind) this.#later(500);
+      else if (this.#dirty) this.#soon();
+    });
+  }
+
+  /** Loads what another window saved, unless something is being edited here right now. */
+  async #catchUp(): Promise<void> {
+    const { board } = this;
+    const quiet = () => !board.busy && board.inside === null && board.past === null;
+    if (!quiet()) return;
+    const id = board.id;
+    let stored: Stored | null;
+    try {
+      stored = await readStored(this.#vault, id);
+    } catch {
+      return;
+    }
+    if (board.id !== id || !quiet()) return;
+    this.#behind = false;
+    if (!stored) {
+      // deleted elsewhere while there are changes here: those are worth keeping
+      this.#nothingStored();
+      return;
+    }
+    if (stored.card.mark === this.#card?.mark) return;
+    const mine = this.#dirty ? this.#copyOfNow() : null;
+    const later = board.file().changed > stored.card.changed;
+    const base = this.#base;
+    const name = this.#dirty && board.name !== this.#card?.name ? board.name : null;
+    const camera = board.camera.now;
+    const selection = board.selection;
+    this.#take(stored);
+    board.camera.place(camera);
+    if (mine) {
+      board.become(merge(base, mine, stored.end, later), 'Bring together two windows', false);
+    }
+    if (name !== null) board.name = name;
+    board.select(selection);
+  }
+
+  #copyOfNow(): Snapshot {
+    const { objects, order } = this.board.log.now;
+    return { objects: new Map(objects), order };
+  }
+
+  /** Puts a stored board in the store and remembers that this is what is stored. */
+  #take(stored: Stored): void {
+    const { card, steps, end, record } = stored;
+    this.board.open(
+      {
+        v: 1,
+        id: card.id,
+        name: card.name,
+        made: card.made,
+        changed: card.changed,
+        objects: end.order.map((id) => end.objects.get(id)!),
+        camera: card.camera
+      },
+      steps
+    );
+    this.#card = card;
+    this.#base = end;
+    this.#baseSteps = steps.length > 0 ? this.board.log.steps.slice(0, steps.length) : [];
+    this.#baseEdits = this.board.edits;
+    this.#pieces = stored.pieces;
+    this.#storedPieces = stored.storedPieces;
+    this.#weight = record ? record.objects.reduce((sum, t) => sum + t.length, 0) : 0;
+    this.#since = 0;
+    this.#pictures = new Set(card.pictures);
+    this.#behind = false;
+    this.#settle();
+  }
+
+  #keepRescue(mark: string): void {
+    const { board } = this;
+    const steps = board.log.steps;
+    let from = Math.min(steps.length, this.#baseSteps.length);
+    while (from > 0 && steps[from - 1] !== this.#baseSteps[from - 1]) from--;
+    const { name, made, changed, camera } = board.file();
+    const rescue: Rescue = {
+      after: this.#card?.mark ?? null,
+      mark,
+      card: { name, made, changed, camera },
+      from,
+      steps: steps.slice(from).map(writeStep)
+    };
+    try {
+      this.#notes?.setItem(rescueKey(board.id), JSON.stringify(rescue));
+    } catch {
+      // too much for the simple storage: the database is on its own, as it nearly always can be
+    }
+  }
+
+  #forgetRescue(id: string): void {
+    try {
+      this.#notes?.removeItem(rescueKey(id));
+    } catch {
+      // storage is forbidden: then nothing was kept there either
+    }
+  }
+
+  /** Brings back changes whose save was cut short when the page was last closed. */
+  #applyRescue(id: string, stored: Pick<Stored, 'steps' | 'end'> & { card: Card | null }): void {
+    let rescue: Rescue | null = null;
+    try {
+      const text = this.#notes?.getItem(rescueKey(id));
+      rescue = text ? (JSON.parse(text) as Rescue) : null;
+      if (!rescue) return;
+      if (stored.card?.mark === rescue.mark) return this.#forgetRescue(id);
+      if (stored.steps.length < rescue.from) return this.#forgetRescue(id);
+      // some of it may have made it after all
+      const known = stored.steps.map(writeStep);
+      let from = rescue.from;
+      while (from < known.length && known[from] === rescue.steps[from - rescue.from]) from++;
+      const base = new Log();
+      base.load(readSteps(known.slice(0, from)));
+      const mine = new Log();
+      mine.load(readSteps([...known.slice(0, rescue.from), ...rescue.steps]));
+      const later = rescue.card.changed > (stored.card?.changed ?? 0);
+      const both = merge(base.now, mine.now, stored.end, later);
+      this.board.become(both, 'Bring back unsaved changes', false);
+      if (later) this.board.name = rescue.card.name;
+      if (!this.#dirty) this.#forgetRescue(id);
+    } catch {
+      // whatever was in there does not fit this board
+      this.#forgetRescue(id);
+    }
+  }
+
+  /** Where the person was looking is remembered, but it is not a change to the board. */
+  #keepCamera(): void {
+    clearTimeout(this.#cameraTimer);
+    const old = this.#card;
+    const now = this.board.camera.now;
+    if (!old || old.id !== this.board.id || this.#dirty || this.#running) return;
+    if (old.camera.x === now.x && old.camera.y === now.y && old.camera.z === now.z) return;
+    const card = { ...old, camera: { x: now.x, y: now.y, z: now.z } };
+    const guard = { key: cardKey(card.id), ok: (c: unknown) => (c as Card)?.mark === old.mark };
+    this.#vault.write({ put: [[cardKey(card.id), card]], guard }).then(
+      (ok) => {
+        if (ok && this.#card === old) this.#card = card;
+      },
+      () => {
+        // it is only the camera, and the next change to the board saves it too
+      }
+    );
+  }
+
+  /** Asks the browser not to clear this away when it runs out of space. */
+  #askToStay(): void {
+    if (this.#asked) return;
+    this.#asked = true;
+    if (typeof navigator !== 'undefined') void navigator.storage?.persist?.().catch(() => false);
+  }
+}
+
+async function readStored(vault: Vault, id: string): Promise<Stored | null> {
+  const { values, under } = await vault.read([cardKey(id), boardKey(id)], logPrefix(id));
+  const card = values[0] as Card | undefined;
+  const record = values[1] as BoardRecord | undefined;
+  if (!card) return null;
+  const pieces = under.map(([, value]) => value as LogRecord);
+  let steps: Step[] = [];
+  let whole = false;
+  if (card.v === FORMAT) {
+    try {
+      const texts = pieces.flatMap((p) => p.steps);
+      steps = readSteps(texts);
+      whole = texts.length === card.steps;
+    } catch {
+      steps = [];
+    }
+  }
+  let end: Snapshot;
+  if (whole) {
+    const log = new Log();
+    log.load(steps);
+    end = log.now;
+  } else {
+    // the history cannot be read, or is older than the format: go on from the objects alone
+    steps = [];
+    const raw = {
+      v: record?.v ?? FORMAT,
+      objects: (record?.objects ?? []).map(readObject)
+    };
+    const file = migrate(raw, raw.v) as typeof raw;
+    end = {
+      objects: new Map(file.objects.map((o) => [o.id, o])),
+      order: file.objects.map((o) => o.id)
+    };
+  }
+  const starts = whole ? pieces.map((p) => p.from) : [];
+  // counted by the last one, because in a damaged log some may be missing
+  const last = under.at(-1)?.[0].slice(logPrefix(id).length);
+  const storedPieces = last === undefined ? 0 : Number(last) + 1;
+  return { card, steps, end, pieces: starts, storedPieces, record };
+}
+
+/** A board that is not open, as it is stored. */
+export async function readFile(vault: Vault, id: string): Promise<BoardFile | null> {
+  const stored = await readStored(vault, id);
+  if (!stored) return null;
+  const { card, end } = stored;
+  const { name, made, changed, camera } = card;
+  const objects = end.order.map((id) => end.objects.get(id)!);
+  return { v: 1, id, name, made, changed, objects, camera };
+}
+
+/** Stores a board that has no history yet. */
+export async function writeFile(vault: Vault, file: BoardFile, label: string): Promise<void> {
+  const log = new Log();
+  const { id, name, made, changed, camera, objects } = file;
+  const all = new Map(objects.map((o) => [o.id, o]));
+  log.record(label, log.diff(all, objects.map((o) => o.id)), 'never', changed);
+  const pictures = new Set(objects.flatMap((o) => (o.type === 'image' ? [o.picture] : [])));
+  const { steps } = log;
+  const card: Card = {
+    v: FORMAT,
+    id,
+    name,
+    made,
+    changed,
+    camera,
+    mark: newId(),
+    steps: steps.length,
+    count: objects.length,
+    pictures: [...pictures],
+    sketch: sketchOf(objects)
+  };
+  await vault.write({
+    put: [
+      [cardKey(id), card],
+      [
+        boardKey(id),
+        { v: FORMAT, steps: steps.length, objects: objects.map(writeObject) } as BoardRecord
+      ],
+      [logKey(id, 0), { from: 0, steps: steps.map(writeStep) } as LogRecord]
+    ]
+  });
+}
+
+interface Stored {
+  card: Card;
+  steps: Step[];
+  /** The board at the end of the log. */
+  end: Snapshot;
+  /** Where each piece of the log starts; none when the log could not be read. */
+  pieces: number[];
+  storedPieces: number;
+  record?: BoardRecord;
+}

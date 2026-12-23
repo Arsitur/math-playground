@@ -1,0 +1,113 @@
+/*
+ * What is written in a note, at rest and while somebody is writing in it. Both draw the same
+ * elements and both use only this file, so that going in and out does not move anything.
+ */
+
+.note .words {
+  outline: none;
+  /* spaces at the end of a line take up room, because the caret has to stand after them */
+  white-space: break-spaces;
+  overflow-wrap: break-word;
+  tab-size: 4;
+}
+
+/* the text decides how wide a note is, up to a line that is still comfortable to read */
+.note:not(.fixed) .words > :not(.math) {
+  max-width: 34em;
+}
+
+.note .words :is(p, h1, h2, ul, ol, li) {
+  margin: 0;
+  padding: 0;
+}
+
+.note .words h1,
+.note .words h2 {
+  font-weight: 700;
+  line-height: 1.3;
+}
+.note .words h1 {
+  font-size: 1.6em;
+}
+.note .words h2 {
+  font-size: 1.25em;
+}
+.note .words > * + :is(h1, h2) {
+  padding-top: 0.35em;
+}
+
+.note .words :is(ul, ol) {
+  padding-left: 1.4em;
+}
+.note .words ul {
+  list-style: disc;
+}
+.note .words ul ul {
+  list-style: circle;
+}
+.note .words ol {
+  list-style: decimal;
+}
+.note .words li::marker {
+  color: var(--muted);
+}
+
+.note .words strong {
+  font-weight: 700;
+}
+.note .words u {
+  text-decoration-thickness: 0.06em;
+  text-underline-offset: 0.16em;
+}
+.note .words s {
+  text-decoration-thickness: 0.06em;
+}
+.note .words mark {
+  border-radius: 0.15em;
+  background: color-mix(in srgb, var(--marker) 30%, transparent);
+  color: inherit;
+  -webkit-box-decoration-break: clone;
+  box-decoration-break: clone;
+}
+
+.note .words .math {
+  padding: 0.12em 0;
+}
+.note .words .imath {
+  white-space: nowrap;
+}
+/* keeps a comma after a formula on the same line */
+.note .words .imath::after {
+  content: '\2060';
+}
+
+/* ——— while writing ——— */
+
+.note .words .picked {
+  border-radius: 0.15em;
+  background: color-mix(in srgb, var(--accent) 32%, transparent);
+}
+/* the box above is enough; the browser would paint every sign again on its own */
+.note .words .formula::selection,
+.note .words .formula ::selection {
+  background: transparent;
+}
+
+.note .words .hint::before {
+  position: absolute;
+  color: var(--faint);
+  content: attr(data-hint);
+  font-family: var(--font-board);
+  font-style: italic;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* what ProseMirror puts at the end of a line for the caret to stand on */
+.note .words .ProseMirror-separator {
+  display: inline !important;
+  width: 0 !important;
+  height: 0 !important;
+  margin: 0 !important;
+  border: 0 !important;
+}

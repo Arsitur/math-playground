@@ -1,0 +1,496 @@
+import ArrowIcon from '@lucide/svelte/icons/move-up-right';
+import Boards from '@lucide/svelte/icons/layout-grid';
+import CopyIcon from '@lucide/svelte/icons/copy';
+import Cut from '@lucide/svelte/icons/scissors';
+import Download from '@lucide/svelte/icons/download';
+import Duplicate from '@lucide/svelte/icons/copy-plus';
+import Ellipse from '@lucide/svelte/icons/circle';
+import Eraser from '@lucide/svelte/icons/eraser';
+import Fit from '@lucide/svelte/icons/maximize';
+import FitSelection from '@lucide/svelte/icons/scan';
+import Frame from '@lucide/svelte/icons/frame';
+import Front from '@lucide/svelte/icons/bring-to-front';
+import Back from '@lucide/svelte/icons/send-to-back';
+import Hand from '@lucide/svelte/icons/hand';
+import Hundred from '@lucide/svelte/icons/search';
+import ImageIcon from '@lucide/svelte/icons/image-plus';
+import Keyboard from '@lucide/svelte/icons/keyboard';
+import Line from '@lucide/svelte/icons/slash';
+import Marker from '@lucide/svelte/icons/highlighter';
+import MathIcon from '@lucide/svelte/icons/sigma';
+import Moon from '@lucide/svelte/icons/moon';
+import Paste from '@lucide/svelte/icons/clipboard-paste';
+import Pen from '@lucide/svelte/icons/pen-line';
+import Plus from '@lucide/svelte/icons/plus';
+import Rect from '@lucide/svelte/icons/square';
+import Redo from '@lucide/svelte/icons/redo-2';
+import Search from '@lucide/svelte/icons/command';
+import Select from '@lucide/svelte/icons/mouse-pointer-2';
+import SelectAll from '@lucide/svelte/icons/square-dashed-mouse-pointer';
+import Text from '@lucide/svelte/icons/type';
+import Trash from '@lucide/svelte/icons/trash-2';
+import Undo from '@lucide/svelte/icons/undo-2';
+import Unwrap from '@lucide/svelte/icons/ungroup';
+import Upload from '@lucide/svelte/icons/upload';
+import ZoomIn from '@lucide/svelte/icons/zoom-in';
+import ZoomOut from '@lucide/svelte/icons/zoom-out';
+import { board, newBoard, openBoard } from '../board/current.svelte';
+import { boundsOf } from '../board/geometry';
+import { duplicateBoard, exportBoard, importBoard } from '../board/library';
+import type { ToolName } from '../board/store.svelte';
+import { surface } from '../board/surface';
+import { COLORS, type BoardObject, type Color, type ObjectType } from '../board/types';
+import { allKinds, findKind } from '../objects/registry';
+import { theme } from '../theme/theme.svelte';
+import { addPictures, canPaste, copy, cut, duplicate, paste } from './clipboard';
+import { registerCommand, run, type Command } from './commands';
+import { download, messageOf, pickFiles } from './files';
+import { shell } from './shell.svelte';
+import { toast, toasts } from './toasts.svelte';
+
+const any = () => board.selection.length > 0;
+const present = () => board.past === null;
+const only = (): BoardObject | undefined =>
+  board.selection.length === 1 ? board.get(board.selection[0]) : undefined;
+
+/** Says what went wrong instead of failing silently. */
+export async function attempt(work: () => unknown): Promise<void> {
+  try {
+    await work();
+  } catch (problem) {
+    toast({ text: messageOf(problem), tone: 'problem' });
+  }
+}
+
+/** Deleting a lot at once is easy to do by accident, so it can be taken back right there. */
+export function removeSelection(): void {
+  const ids = board.selection;
+  if (ids.length === 0) return;
+  const before = board.objects.size;
+  board.leave();
+  board.remove(ids);
+  const gone = before - board.objects.size;
+  if (gone < 5) return;
+  const id = toast({
+    text: `Deleted ${gone} things.`,
+    action: { label: 'Undo', run: () => board.undo() }
+  });
+  // after anything else, undo would take back that instead
+  const stop = board.watch((news) => {
+    if (news.k !== 'step' && news.k !== 'open') return;
+    toasts.close(id);
+    stop();
+  });
+}
+
+function nudge(dx: number, dy: number): void {
+  const { selection } = board;
+  if (selection.length === 0) return;
+  const gesture = board.gesture('Move', { joins: 'nudge' });
+  for (const id of new Set([...selection, ...heldBy(selection)])) {
+    const o = board.objects.get(id);
+    if (o && o.type !== 'thread') gesture.update(id, { x: o.x + dx, y: o.y + dy });
+  }
+  gesture.commit();
+}
+
+/** Everything the ideas among these hold, however deep. */
+function heldBy(ids: readonly string[]): string[] {
+  const all: string[] = [];
+  let level = new Set(ids);
+  while (level.size > 0) {
+    const next = [...board.objects.values()].filter((o) => o.idea !== null && level.has(o.idea));
+    all.push(...next.map((o) => o.id));
+    level = new Set(next.map((o) => o.id));
+  }
+  return all;
+}
+
+/** Colours what is selected, and whatever is written or drawn next. */
+export function pickColor(color: Color): void {
+  // an editor may want it for the words that are selected in it
+  const typing = document.activeElement;
+  if (board.inside !== null && typing) {
+    const event = new CustomEvent('boardcolor', { detail: color, bubbles: true, cancelable: true });
+    if (!typing.dispatchEvent(event)) return;
+  }
+  const painted = board.selection
+    .map((id) => board.objects.get(id))
+    .filter((o): o is BoardObject => o !== undefined && 'color' in o && o.color !== color);
+  if (painted.length > 0) {
+    const gesture = board.gesture('Recolour');
+    for (const o of painted) gesture.update(o.id, { color });
+    gesture.commit();
+  }
+  board.pen.color = color;
+}
+
+/** The colour of the selection, or null when there are several. Without one, that of the tool. */
+export function currentColor(): Color | null {
+  const colors = new Set<Color>();
+  for (const id of board.selection) {
+    const o = board.get(id);
+    if (o && 'color' in o) colors.add(o.color);
+  }
+  if (colors.size === 0) return board.pen.color;
+  return colors.size === 1 ? [...colors][0] : null;
+}
+
+/** The widths each tool offers. */
+export const SIZES: Readonly<Record<'pen' | 'marker' | 'shape', readonly number[]>> = {
+  pen: [1.75, 3, 5, 9],
+  marker: [12, 22, 36],
+  shape: [1.5, 2, 4, 7]
+};
+export const NOTE_SIZES: readonly { size: number; label: string }[] = [
+  { size: 16, label: 'Small' },
+  { size: 22, label: 'Normal' },
+  { size: 32, label: 'Large' },
+  { size: 48, label: 'Huge' }
+];
+
+const choose = (tool: ToolName) => () => {
+  board.tool = tool;
+};
+
+const tools: Command[] = [
+  { id: 'tool.select', label: 'Select', keys: 'v', icon: Select, run: choose('select') },
+  { id: 'tool.hand', label: 'Move around', keys: 'h', icon: Hand, run: choose('hand') },
+  { id: 'tool.pen', label: 'Pen', keys: 'p', icon: Pen, run: choose('pen') },
+  { id: 'tool.marker', label: 'Marker', keys: 'y', icon: Marker, run: choose('marker') },
+  { id: 'tool.eraser', label: 'Eraser', keys: 'e', icon: Eraser, run: choose('eraser') },
+  {
+    id: 'tool.text',
+    label: 'Text',
+    keys: 't',
+    icon: Text,
+    run: choose('place:note/text'),
+    when: () => findKind('note')?.create !== undefined
+  },
+  {
+    id: 'tool.math',
+    label: 'Math',
+    keys: 'm',
+    icon: MathIcon,
+    run: choose('place:note/math'),
+    when: () => findKind('note')?.create !== undefined
+  },
+  { id: 'tool.line', label: 'Line', keys: 'l', icon: Line, run: choose('line') },
+  { id: 'tool.arrow', label: 'Arrow', keys: 'a', icon: ArrowIcon, run: choose('arrow') },
+  { id: 'tool.rect', label: 'Rectangle', keys: 'r', icon: Rect, run: choose('rect') },
+  { id: 'tool.ellipse', label: 'Ellipse', keys: 'o', icon: Ellipse, run: choose('ellipse') },
+  {
+    id: 'idea',
+    label: 'Idea',
+    hint: 'frame around the selection',
+    keys: 'i',
+    icon: Frame,
+    // with something selected, the idea goes around it
+    run: () => {
+      if (!any()) {
+        board.tool = 'place:idea';
+        return;
+      }
+      const id = board.wrap(board.selection);
+      if (id) surface()?.now(() => board.enter(id));
+    }
+  },
+  {
+    id: 'wrap',
+    label: 'Wrap in an idea',
+    icon: Frame,
+    keys: 'i',
+    // the shortcut belongs to `idea`, which does the same when something is selected
+    native: true,
+    quiet: true,
+    run: () => void run('idea'),
+    when: any,
+    menu: 'selection' as const
+  },
+  {
+    id: 'picture',
+    label: 'Picture',
+    hint: 'from a file',
+    icon: ImageIcon,
+    run: () => void pickFiles('image/*', true).then((files) => addPictures(files))
+  }
+].map((c) => ({ group: 'Tools', when: present, ...c }));
+
+const edit: Command[] = [
+  { id: 'undo', label: 'Undo', keys: 'mod+z', icon: Undo, run: () => board.undo(), when: () => board.canUndo },
+  {
+    id: 'redo',
+    label: 'Redo',
+    keys: ['mod+shift+z', 'mod+y'],
+    icon: Redo,
+    run: () => board.redo(),
+    when: () => board.canRedo
+  },
+  { id: 'cut', label: 'Cut', keys: 'mod+x', icon: Cut, native: true, run: cut, when: any },
+  { id: 'copy', label: 'Copy', keys: 'mod+c', icon: CopyIcon, native: true, run: copy, when: any },
+  {
+    id: 'paste',
+    label: 'Paste',
+    keys: 'mod+v',
+    icon: Paste,
+    native: true,
+    run: () => void paste(),
+    when: () => present() && canPaste()
+  },
+  { id: 'duplicate', label: 'Duplicate', keys: 'mod+d', icon: Duplicate, run: duplicate, when: any },
+  {
+    id: 'delete',
+    label: 'Delete',
+    keys: 'delete',
+    icon: Trash,
+    danger: true,
+    run: removeSelection,
+    when: any
+  },
+  {
+    id: 'select-all',
+    label: 'Select everything',
+    keys: 'mod+a',
+    icon: SelectAll,
+    run: () => {
+      board.tool = 'select';
+      board.select(board.order.filter((id) => board.objects.get(id)?.type !== 'thread'));
+    },
+    when: () => present() && board.order.length > 0
+  },
+  {
+    id: 'front',
+    label: 'Bring to front',
+    keys: 'mod+]',
+    icon: Front,
+    run: () => board.arrange(board.selection, 'front'),
+    when: any
+  },
+  {
+    id: 'back',
+    label: 'Send to back',
+    keys: 'mod+[',
+    icon: Back,
+    run: () => board.arrange(board.selection, 'back'),
+    when: any
+  },
+  {
+    id: 'unwrap',
+    label: 'Unwrap',
+    hint: 'keep what is in it',
+    icon: Unwrap,
+    run: () => board.unwrap(board.selection[0]),
+    when: () => only()?.type === 'idea',
+    menu: 'selection' as const
+  },
+  {
+    id: 'enter',
+    label: 'Go inside',
+    keys: 'enter',
+    quiet: true,
+    run: () => {
+      const object = only();
+      if (object) surface()?.now(() => board.enter(object.id));
+    },
+    when: () => {
+      const object = only();
+      return board.inside === null && object !== undefined && findKind(object.type)?.inside === true;
+    }
+  },
+  ...(
+    [
+      ['up', 0, -1],
+      ['down', 0, 1],
+      ['left', -1, 0],
+      ['right', 1, 0]
+    ] as const
+  ).flatMap(([key, x, y]) => [
+    { id: `nudge.${key}`, label: `Move ${key}`, keys: key, quiet: true, run: () => nudge(x, y), when: any },
+    {
+      id: `push.${key}`,
+      label: `Move ${key} by ten`,
+      keys: `shift+${key}`,
+      quiet: true,
+      run: () => nudge(x * 10, y * 10),
+      when: any
+    }
+  ])
+].map((c) => ({ group: 'Edit', ...c }));
+
+/** Shows a box, or everything on the board. */
+export function showAll(ids: readonly string[] = board.order): void {
+  const objects = ids.map((id) => board.objects.get(id)).filter((o) => o !== undefined);
+  const box = boundsOf(objects.filter((o) => o.type !== 'thread'));
+  if (box) board.camera.show(box, ids === board.order ? 1 : 2);
+}
+
+const view: Command[] = [
+  {
+    id: 'fit',
+    label: 'Fit everything',
+    keys: 'shift+1',
+    icon: Fit,
+    run: () => showAll(),
+    when: () => board.order.length > 0,
+    menu: 'board' as const
+  },
+  {
+    id: 'fit-selection',
+    label: 'Fit selection',
+    keys: 'shift+2',
+    icon: FitSelection,
+    run: () => showAll(board.selection),
+    when: any
+  },
+  { id: 'zoom-100', label: 'Zoom to 100%', keys: 'mod+0', icon: Hundred, run: () => board.camera.flyZoom(1) },
+  {
+    id: 'zoom-in',
+    label: 'Zoom in',
+    keys: ['mod+=', 'mod++'],
+    icon: ZoomIn,
+    run: () => board.camera.flyZoom(nextZoom(1))
+  },
+  {
+    id: 'zoom-out',
+    label: 'Zoom out',
+    keys: 'mod+-',
+    icon: ZoomOut,
+    run: () => board.camera.flyZoom(nextZoom(-1))
+  },
+  {
+    id: 'theme',
+    label: 'Switch between night and paper',
+    icon: Moon,
+    run: () => theme.toggle()
+  },
+  {
+    id: 'palette',
+    label: 'Find anything',
+    keys: ['/', 'mod+k'],
+    icon: Search,
+    quiet: true,
+    run: () => (shell.palette = true)
+  },
+  {
+    id: 'shortcuts',
+    label: 'Keyboard shortcuts',
+    keys: '?',
+    icon: Keyboard,
+    run: () => (shell.shortcuts = true)
+  }
+].map((c) => ({ group: 'View', ...c }));
+
+const STOPS = [0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 16];
+
+/** The next round zoom in a direction. */
+function nextZoom(direction: 1 | -1): number {
+  const { z } = board.camera;
+  const further = STOPS.filter((s) => (direction > 0 ? s > z * 1.01 : s < z * 0.99));
+  return (direction > 0 ? further[0] : further.at(-1)) ?? z;
+}
+
+/** Opens a file with a board in it and says how that went. */
+export async function openFile(file: Blob): Promise<void> {
+  const { id, name, left } = await importBoard(file);
+  await openBoard(id);
+  shell.boards = false;
+  toast(
+    left > 0
+      ? `Opened "${name}". ${left} ${left === 1 ? 'thing' : 'things'} in it could not be read.`
+      : `Opened "${name}".`
+  );
+}
+
+export async function saveAsFile(id: string): Promise<void> {
+  const { content, name } = await exportBoard(id);
+  download(content, name);
+}
+
+const boards: Command[] = [
+  { id: 'boards', label: 'All boards', icon: Boards, run: () => (shell.boards = true) },
+  {
+    id: 'board.new',
+    label: 'New board',
+    icon: Plus,
+    run: () =>
+      void attempt(async () => {
+        await newBoard();
+        shell.boards = false;
+      })
+  },
+  {
+    id: 'board.rename',
+    label: 'Rename board',
+    icon: Text,
+    run: () => (shell.naming = true)
+  },
+  {
+    id: 'board.duplicate',
+    label: 'Duplicate board',
+    icon: Duplicate,
+    run: () =>
+      void attempt(async () => {
+        const id = await duplicateBoard(board.id);
+        if (id) await openBoard(id);
+      })
+  },
+  {
+    id: 'board.export',
+    label: 'Export board',
+    hint: 'as a file',
+    icon: Download,
+    run: () => void attempt(() => saveAsFile(board.id))
+  },
+  {
+    id: 'board.import',
+    label: 'Import board',
+    hint: 'from a file',
+    icon: Upload,
+    run: () =>
+      void attempt(async () => {
+        const [file] = await pickFiles('.json,application/json');
+        if (file) await openFile(file);
+      })
+  },
+  {
+    id: 'board.delete',
+    label: 'Delete board',
+    icon: Trash,
+    danger: true,
+    run: () => (shell.deleting = { id: board.id, name: board.name })
+  }
+].map((c) => ({ group: 'Board', ...c }));
+
+registerCommand(...tools, ...edit, ...view, ...boards);
+
+/** Kinds with a place of their own in the toolbar; everything else is under the plus. */
+const KNOWN = new Set<ObjectType>(['note', 'idea', 'shape']);
+const KEYS: Partial<Record<ObjectType, string>> = { plane: 'g' };
+
+/** Kinds of objects that other parts of the app bring along become commands as well. */
+export function registerKinds(): void {
+  for (const kind of allKinds()) {
+    if (!kind.create || KNOWN.has(kind.type)) continue;
+    registerCommand({
+      id: `tool.${kind.type}`,
+      label: kind.label,
+      icon: kind.icon,
+      group: 'Tools',
+      keys: KEYS[kind.type],
+      run: choose(`place:${kind.type}`),
+      when: present
+    });
+  }
+}
+
+/** Tools for the plus menu, by the ids of their commands. */
+export const MORE: readonly string[] = [
+  'tool.line',
+  'tool.arrow',
+  'tool.rect',
+  'tool.ellipse',
+  'idea',
+  'picture'
+];
+
+export const isColor = (value: unknown): value is Color => COLORS.includes(value as Color);

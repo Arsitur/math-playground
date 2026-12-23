@@ -1,0 +1,205 @@
+import { describe, expect, test } from 'vitest';
+import type { View } from '../../../src/lib/math/world-types';
+import { PLANE, Sheet } from './sheet';
+
+const kinds = (views: readonly View[]) => views.map((v) => v.k);
+
+describe('what a line shows on a plane', () => {
+  test('a function is a curve', () => {
+    const curve = new Sheet().view('curve', 'f(x) = x^2');
+    expect(curve.along).toBe('x');
+    expect([curve.f(3), curve.f(-1)]).toEqual([9, 1]);
+  });
+
+  test('so is an expression typed on the plane, whatever x is elsewhere', () => {
+    const sheet = new Sheet('x = 0 -> 3', 'dx = 0.5');
+    expect(sheet.view('curve', 'x^2', PLANE).f(10)).toBe(100);
+    expect(sheet.view('curve', 'y = 2x', PLANE).f(10)).toBe(20);
+  });
+
+  test('x = y^2 goes along y, and x = 3 is a vertical line', () => {
+    const sheet = new Sheet();
+    const parabola = sheet.view('curve', 'x = y^2', PLANE);
+    expect([parabola.along, parabola.f(3)]).toEqual(['y', 9]);
+    const line = sheet.view('curve', 'x = 3', PLANE);
+    expect([line.along, line.f(100)]).toEqual(['y', 3]);
+  });
+
+  test('the names of functions draw what they are', () => {
+    const sheet = new Sheet('f(x) = x^3', 'g(x, y) = x y');
+    expect(sheet.view('curve', 'f', PLANE).f(2)).toBe(8);
+    expect(sheet.view('curve', "f'", PLANE).f(2)).toBeCloseTo(12, 8);
+    expect(sheet.view('height', 'g', PLANE).f(2, 5)).toBe(10);
+    expect(sheet.view('field', 'grad g', PLANE).f(2, 5)[0]).toBeCloseTo(5, 8);
+  });
+
+  test('equations and inequalities in x and y', () => {
+    const sheet = new Sheet();
+    const circle = sheet.view('implicit', 'x^2 + y^2 = 4', PLANE);
+    expect(circle.op).toBe('=');
+    expect(circle.f(2, 0)).toBe(0);
+    expect(circle.f(3, 0)).toBeGreaterThan(0);
+    const between = sheet.view('implicit', '1 < x^2 + y^2 < 4', PLANE);
+    expect(between.f(1.5, 0)).toBeLessThan(0);
+    expect(between.f(0, 0)).toBeGreaterThan(0);
+    expect(sheet.view('implicit', 'x^2 + y^2 = 4').f(0, 2)).toBe(0);
+  });
+
+  test('an equation in one unknown shows both sides', () => {
+    const views = new Sheet().views('sin x = x/2');
+    expect(kinds(views)).toEqual(['curve', 'curve']);
+  });
+
+  test('dy/dx = x - y is a slope at every point', () => {
+    const sheet = new Sheet();
+    expect(sheet.view('slopes', 'dy/dx = x - y').f(3, 1)).toBe(2);
+    expect(sheet.view('slopes', "y' = x - y", PLANE).f(3, 1)).toBe(2);
+  });
+
+  test('pieces f(x) dx are strips, values of f are dots', () => {
+    const sheet = new Sheet('x = 0 -> 3', 'dx = 0.5', 'f(x) = x^2');
+    const strips = sheet.view('strips', 'f(x) dx');
+    expect(Array.from(strips.h)).toEqual([0, 0.25, 1, 2.25, 4, 6.25]);
+    expect(strips.axis.step).toBe(0.5);
+    const dots = sheet.view('dots', 'f(x)');
+    expect(Array.from(dots.y)).toEqual([0, 0.25, 1, 2.25, 4, 6.25]);
+    expect(kinds(sheet.views('sum f(x) dx'))).toEqual(['number', 'strips']);
+    expect(kinds(sheet.views('int_0^3 f(x) dx'))).toEqual(['number', 'area', 'curve']);
+  });
+
+  test('pieces typed on the plane itself are strips too', () => {
+    const sheet = new Sheet('x = 0 -> 3', 'dx = 0.5');
+    expect(Array.from(sheet.view('strips', 'x^2 dx', PLANE).h)).toEqual([0, 0.25, 1, 2.25, 4, 6.25]);
+  });
+
+  test('points, arrows and shapes', () => {
+    const sheet = new Sheet('x = 0 -> 3', 'dx = 1');
+    expect(sheet.view('shapes', '(1, 2)').at(0)).toMatchObject({ k: 'point', p: [1, 2] });
+    const points = sheet.view('shapes', '(x, x^2)');
+    expect(points.n).toBe(3);
+    expect(points.at(2)).toMatchObject({ k: 'point', p: [2, 4] });
+    const bars = sheet.view('shapes', 'rect(x, 0, dx, x^2)');
+    expect(bars.at(1)).toMatchObject({ k: 'rect', x: 1, w: 1, h: 1 });
+  });
+
+  test('the path of a point', () => {
+    const trace = new Sheet().view('trace', '(cos t, sin t)');
+    expect(trace.domain).toEqual([0, 2 * Math.PI]);
+    expect(trace.f(0)).toEqual([1, 0]);
+    const short = new Sheet('t = 0 -> 1').view('trace', 'P(t) = (t, t^2)');
+    expect(short.domain).toEqual([0, 1]);
+  });
+
+  test('polar', () => {
+    const trace = new Sheet().view('trace', 'r = 1 + cos theta');
+    const [x, y] = trace.f(Math.PI / 2);
+    expect(x).toBeCloseTo(0, 12);
+    expect(y).toBeCloseTo(1, 12);
+  });
+
+  test('a matrix moves the plane, a product in steps', () => {
+    const sheet = new Sheet('A = [0, -1; 1, 0]', 'B = [2, 0; 0, 1]');
+    const map = sheet.view('map', 'A');
+    expect(map.f(1, 0)).toEqual([0, 1]);
+    expect(sheet.view('map', 'A B').steps!.map((m) => m.d)).toEqual([
+      [2, 0, 0, 1],
+      [0, -1, 1, 0]
+    ]);
+  });
+
+  test('a function of z moves the plane as well', () => {
+    const map = new Sheet().view('map', 'f(z) = z^2');
+    const [x, y] = map.f(1, 1);
+    expect(x).toBeCloseTo(0, 12);
+    expect(y).toBeCloseTo(2, 12);
+  });
+
+  test('a function of two numbers with two answers is a field, or a map if asked', () => {
+    const views = new Sheet().views('F(x, y) = (-y, x)');
+    expect(kinds(views)).toEqual(['field', 'map']);
+    expect(views[1].other).toBe(true);
+  });
+
+  test('one curve for every value of a', () => {
+    const views = new Sheet('a = 1 -> 3', 'da = 1').views('f(x) = a x^2');
+    expect(views).toHaveLength(2);
+    expect(views.map((v) => v.k === 'curve' && v.f(1))).toEqual([1, 2]);
+    expect(views[1].member).toMatchObject({ i: 1, n: 2, at: { a: 2 } });
+  });
+
+  test('sequences are dots, and a list is counted', () => {
+    const sheet = new Sheet('a_n = 1/n');
+    const dots = sheet.view('dots', 'b_n = 2/n');
+    expect(dots.x[0]).toBe(1);
+    expect(dots.y[0]).toBe(2);
+    expect(Array.from(sheet.view('dots', '[5, 7]').y)).toEqual([5, 7]);
+  });
+
+  test('a grid of numbers', () => {
+    const sheet = new Sheet('x = 0 -> 2', 'y = 0 -> 1', 'dx = 1', 'dy = 0.5');
+    const cells = sheet.view('cells', '(x + y) dx dy');
+    expect(cells.solid).toBe(true);
+    expect(Array.from(cells.h)).toEqual([0, 0.5, 1, 1.5]);
+  });
+
+  test('changes with what it depends on', () => {
+    const sheet = new Sheet('a = 2', 'f(x) = a x');
+    const id = 'line1';
+    const [curve] = sheet.world.view(id);
+    expect(curve.k === 'curve' && curve.f(3)).toBe(6);
+    sheet.rewrite('line0', 'a = 5');
+    const [now] = sheet.world.view(id);
+    expect(now.k === 'curve' && now.f(3)).toBe(15);
+  });
+
+  test('nothing that cannot be drawn', () => {
+    const sheet = new Sheet();
+    expect(sheet.views('a = [1, 2] + [1, 2, 3]')).toEqual([]);
+    expect(sheet.views('dx -> 0')).toEqual([]);
+    expect(kinds(sheet.views('2 + 2'))).toEqual(['number']);
+  });
+});
+
+describe('in space', () => {
+  const SPACE = { owner: 'space', coords: ['x', 'y', 'z'] } as const;
+
+  test('surfaces', () => {
+    const sheet = new Sheet();
+    expect(sheet.view('height', 'z = x y', SPACE).f(2, 3)).toBe(6);
+    expect(sheet.view('height', 'x y', SPACE).f(2, 3)).toBe(6);
+    expect(sheet.view('solid', 'x^2 + y^2 + z^2 = 1', SPACE).f(1, 0, 0)).toBe(0);
+    const ball = sheet.view('sheet', 'S(u, v) = (cos u sin v, sin u sin v, cos v)', {}, ['x', 'y', 'z']);
+    expect(ball.f(0, Math.PI / 2)[0]).toBeCloseTo(1, 12);
+  });
+
+  test('a matrix with three columns moves space', () => {
+    const map = new Sheet().view('map', '[1,0,0; 0,2,0; 0,0,3]', SPACE);
+    expect(map.f(1, 1, 1)).toEqual([1, 2, 3]);
+  });
+});
+
+describe('what can be taken by hand', () => {
+  test('a point typed with numbers', () => {
+    const sheet = new Sheet();
+    const id = sheet.write('P = (1, 2)');
+    const [handle] = sheet.world.handles(id);
+    expect(handle).toMatchObject({ at: [1, 2], x: { value: 1 }, y: { value: 2 } });
+  });
+
+  test('a point on a curve slides along it', () => {
+    const sheet = new Sheet('a = 2', 'f(x) = x^2');
+    const [handle] = sheet.world.handles(sheet.write('(a, f(a))'));
+    expect(handle.at).toEqual([2, 4]);
+    expect(handle.x).toMatchObject({ line: 'line0', value: 2 });
+    expect(handle.y).toBeUndefined();
+  });
+
+  test('the columns of a matrix, and the radius of a circle', () => {
+    const sheet = new Sheet('r = 2');
+    const columns = sheet.world.handles(sheet.write('A = [1, 2; 3, 4]'));
+    expect(columns.map((h) => h.at)).toEqual([[1, 3], [2, 4]]);
+    const circle = sheet.world.handles(sheet.write('circle((1, 1), r)'));
+    expect(circle).toHaveLength(2);
+    expect(circle[1]).toMatchObject({ at: [3, 1], x: { line: 'line0', value: 2, zero: 1 } });
+  });
+});

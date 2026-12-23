@@ -145,9 +145,10 @@ export interface Verdict {
    * - `always`: holds for every value of the open names
    * - `sometimes`: holds for some
    * - `never`
+   * - `limit`: false as it stands, and true in the end: the gap closes as the pieces get smaller
    * - `unknown`: could not tell
    */
-  is: 'true' | 'false' | 'always' | 'sometimes' | 'never' | 'unknown';
+  is: 'true' | 'false' | 'always' | 'sometimes' | 'never' | 'limit' | 'unknown';
   /** How sure: both sides reduce to the same formula, or it held at every point tried. */
   by?: 'proof' | 'test' | 'value' | 'rounding';
   /** One short sentence. */
@@ -158,35 +159,110 @@ export interface Verdict {
   counter?: { at: Record<string, number>; left: number; right: number };
 }
 
-/** Something to draw. A line can produce several. */
-export type View =
-  /** y = f(x), or x = f(y) when `along` is 'y'. */
-  | { k: 'curve'; along: 'x' | 'y'; f: (u: number) => number; domain?: [number, number] }
-  | { k: 'trace'; f: (t: number) => readonly number[]; domain: [number, number]; name: string }
-  /** F(x, y) compared with 0. */
-  | { k: 'implicit'; f: (x: number, y: number) => number; op: '=' | '<' | '<=' | '>' | '>=' }
-  /** A number at every point: a map of colours on a plane, a surface in space. */
-  | { k: 'height'; f: (x: number, y: number) => number }
-  | { k: 'field'; f: (x: number, y: number) => readonly number[] }
-  /** dy/dx = F(x, y) */
-  | { k: 'slopes'; f: (x: number, y: number) => number }
-  /** Moves the whole plane. `m` when it is linear. */
-  | { k: 'map'; f: (x: number, y: number) => readonly number[]; m?: Matrix; steps?: Matrix[] }
-  | { k: 'shapes'; n: number; at: (i: number) => Shape; axes: Axis[] }
-  /** Numbers over one running quantity: (x_i, y_i). */
-  | { k: 'dots'; x: Float64Array; y: Float64Array; axis: Axis }
-  /** `f(x) dx`: strips of width `step` standing at `x`, with the given heights. */
-  | { k: 'strips'; x: Float64Array; h: Float64Array; axis: Axis }
-  /** The pieces of a running quantity on its own axis. */
-  | { k: 'ticks'; axis: Axis }
-  | { k: 'number'; value: number }
-  | { k: 'grid'; m: Matrix };
+/** Which one of many: the curve for the third of ten values of `a`. */
+export interface Member {
+  i: number;
+  n: number;
+  /** The values that make it this one. */
+  at: Record<string, number>;
+}
+
+interface Drawn {
+  /** When it is one of a family. */
+  member?: Member;
+  /** Another way to draw the same thing. Only shown when somebody asks for it. */
+  other?: true;
+}
+
+export type Relation = '=' | '<' | '<=' | '>' | '>=';
+
+/**
+ * Something to draw. A line can produce several.
+ *
+ * Every function here takes and gives plain numbers, NaN where it is not defined, and never throws.
+ * It reads the board as it is at that moment: ask for the views again when the line changes.
+ */
+export type View = Drawn &
+  (
+    | /** y = f(x), or x = f(y) when `along` is 'y'. */ {
+        k: 'curve';
+        along: 'x' | 'y';
+        f: (u: number) => number;
+        /** The name of the input. */
+        name: string;
+      }
+    /** What an integral adds up: the space between the curve and the axis. */
+    | {
+        k: 'area';
+        along: 'x' | 'y';
+        f: (u: number) => number;
+        from: number;
+        to: number;
+        name: string;
+      }
+    /** The path of a point. */
+    | {
+        k: 'trace';
+        f: (t: number) => readonly number[];
+        domain: [number, number];
+        name: string;
+      }
+    /** F(x, y) compared with 0. */
+    | { k: 'implicit'; f: (x: number, y: number) => number; op: Relation }
+    /** The same in space: the surface where F(x, y, z) is 0. */
+    | { k: 'solid'; f: (x: number, y: number, z: number) => number; op: Relation }
+    /** A number at every point: a map of colours on a plane, a surface in space. */
+    | { k: 'height'; f: (x: number, y: number) => number }
+    /** A surface drawn by two numbers. */
+    | {
+        k: 'sheet';
+        f: (u: number, v: number) => readonly number[];
+        u: [number, number];
+        v: [number, number];
+        names: [string, string];
+      }
+    /** An arrow at every point. */
+    | { k: 'field'; f: (...at: number[]) => readonly number[] }
+    /** dy/dx = F(x, y) */
+    | { k: 'slopes'; f: (x: number, y: number) => number }
+    /** Moves the whole plane, or all of space. `m` when it is linear. */
+    | {
+        k: 'map';
+        f: (...at: number[]) => readonly number[];
+        m?: Matrix;
+        /** For a product: the matrices, in the order in which they act. */
+        steps?: Matrix[];
+      }
+    | { k: 'shapes'; n: number; at: (i: number) => Shape; axes: Axis[] }
+    /** Numbers over one running quantity: (x_i, y_i). */
+    | { k: 'dots'; along: 'x' | 'y'; x: Float64Array; y: Float64Array; axis: Axis }
+    /** `f(x) dx`: strips of width `step` standing at `x`, with the given heights. */
+    | { k: 'strips'; along: 'x' | 'y'; x: Float64Array; h: Float64Array; axis: Axis }
+    /**
+     * Numbers over two running quantities, second one fastest. `solid` when each is a piece of
+     * something, as in `f(x, y) dx dy`: then `h` is how tall it stands.
+     */
+    | { k: 'cells'; x: Axis; y: Axis; h: Float64Array; solid: boolean }
+    /** The pieces of a running quantity on its own axis. */
+    | { k: 'ticks'; axis: Axis }
+    | { k: 'number'; value: number }
+    | { k: 'grid'; m: Matrix }
+  );
+
+export type ViewOf<K extends View['k']> = Extract<View, { k: K }>;
+
+/** A number that moves together with one coordinate of a point. */
+export interface Grip extends Tune {
+  /** Where on the axis the number is 0. Missing: at 0. */
+  zero?: number;
+}
 
 /** A drawn point (or an edge) that can be dragged, and which numbers move with it. */
 export interface Handle {
   at: readonly number[];
-  x?: Tune;
-  y?: Tune;
+  x?: Grip;
+  y?: Grip;
+  z?: Grip;
 }
 
 /** A name or a number in the source of a line, for colouring and for dragging numbers. */

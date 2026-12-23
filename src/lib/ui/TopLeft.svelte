@@ -1,0 +1,219 @@
+<!-- @component Which board this is: back to all boards, its name, and what can be done with it. -->
+<script lang="ts">
+  import Boards from '@lucide/svelte/icons/layout-grid';
+  import More from '@lucide/svelte/icons/ellipsis';
+  import { tick } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { board, keeper } from '../board/current.svelte';
+  import { findCommand, keysOf, run } from './commands';
+  import IconButton from './IconButton.svelte';
+  import Menu, { type MenuItem } from './Menu.svelte';
+  import { shell } from './shell.svelte';
+  import { tip } from './tip.svelte';
+
+  const narrow = new MediaQuery('max-width: 640px');
+
+  let field = $state<HTMLInputElement>();
+  let button = $state<HTMLElement>();
+  let open = $state(false);
+
+  $effect(() => {
+    if (!shell.naming) return;
+    void tick().then(() => {
+      field?.focus();
+      field?.select();
+    });
+  });
+
+  function rename(name: string) {
+    shell.naming = false;
+    if (name.trim()) board.name = name.trim().slice(0, 120);
+  }
+
+  function key(e: KeyboardEvent) {
+    if (e.isComposing) return;
+    if (e.key === 'Enter') field?.blur();
+    else if (e.key === 'Escape') {
+      if (field) field.value = board.name;
+      field?.blur();
+    } else return;
+    e.stopPropagation();
+  }
+
+  const item = (id: string, label?: string): MenuItem => {
+    const command = findCommand(id)!;
+    return {
+      label: label ?? command.label,
+      icon: command.icon,
+      keys: keysOf(id),
+      danger: command.danger,
+      run: () => run(id)
+    };
+  };
+  const items = $derived<(MenuItem | 'line')[]>([
+    item('board.new'),
+    item('board.import'),
+    'line',
+    item('board.rename'),
+    item('board.duplicate'),
+    item('board.export'),
+    'line',
+    // on a narrow screen there is no room for these elsewhere
+    ...(narrow.current ? [item('fit'), item('theme', 'Night or paper'), 'line' as const] : []),
+    item('palette', 'Find anything'),
+    item('shortcuts'),
+    'line',
+    item('board.delete')
+  ]);
+</script>
+
+<header class="bar floating">
+  <IconButton icon={Boards} label="All boards" onclick={() => run('boards')} />
+  <span class="line"></span>
+  {#if shell.naming}
+    <span class="field">
+      <span class="ghost" aria-hidden="true">{board.name || 'Untitled'}</span>
+      <input
+        bind:this={field}
+        value={board.name}
+        maxlength="120"
+        aria-label="Name of the board"
+        enterkeyhint="done"
+        autocomplete="off"
+        spellcheck="false"
+        oninput={(e) => {
+          const ghost = e.currentTarget.previousElementSibling;
+          if (ghost) ghost.textContent = e.currentTarget.value || 'Untitled';
+        }}
+        onkeydown={key}
+        onblur={(e) => rename(e.currentTarget.value)}
+      />
+    </span>
+  {:else}
+    <button
+      type="button"
+      class="name"
+      onclick={() => (shell.naming = true)}
+      {@attach tip('Rename')}
+    >
+      {board.name || 'Untitled'}
+    </button>
+  {/if}
+  {#if keeper.status === 'failed'}
+    <button
+      type="button"
+      class="failed"
+      onclick={() => void keeper.flush()}
+      {@attach tip(keeper.problem ?? 'Try again')}
+    >
+      Not saved
+    </button>
+  {/if}
+  <span bind:this={button}>
+    <IconButton icon={More} label="Board menu" expanded={open} onclick={() => (open = !open)} />
+  </span>
+</header>
+
+{#if open && button}
+  <Menu {items} anchor={button} align="end" label="Board menu" onclose={() => (open = false)} />
+{/if}
+
+<style>
+  .bar {
+    position: fixed;
+    top: calc(14px + env(safe-area-inset-top));
+    left: calc(14px + env(safe-area-inset-left));
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    max-width: min(380px, calc(100vw - 150px));
+    padding: 4px;
+    user-select: none;
+    -webkit-user-select: none;
+  }
+
+  .line {
+    flex: none;
+    width: 1px;
+    height: 18px;
+    margin: 0 4px;
+    background: var(--line);
+  }
+
+  .name,
+  .field {
+    min-width: 0;
+    height: 32px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: var(--r-m);
+    background: none;
+    font-size: 13.5px;
+    font-weight: 500;
+    line-height: 32px;
+    text-align: left;
+  }
+
+  .name {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  @media (hover: hover) {
+    .name:hover {
+      background: var(--raised);
+    }
+  }
+
+  .field {
+    position: relative;
+    display: inline-block;
+    min-width: 80px;
+    overflow: hidden;
+    background: var(--raised);
+  }
+
+  .ghost {
+    visibility: hidden;
+    white-space: pre;
+  }
+
+  .field input {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    padding: 0 8px;
+    border: 0;
+    outline: none;
+    background: none;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+
+  .failed {
+    flex: none;
+    height: 24px;
+    margin: 0 4px;
+    padding: 0 8px;
+    border: 0;
+    border-radius: 12px;
+    background: color-mix(in srgb, var(--c-red) 18%, var(--surface));
+    color: var(--c-red);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+
+  :focus-visible {
+    outline-offset: -2px;
+  }
+
+  @media (pointer: coarse) {
+    .name,
+    .field {
+      height: 44px;
+      font-size: 15px;
+      line-height: 44px;
+    }
+  }
+</style>

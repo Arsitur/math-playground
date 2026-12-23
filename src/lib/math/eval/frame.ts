@@ -1,0 +1,99 @@
+import type { Span } from '../ast';
+import { MathError } from '../value';
+import type { Line } from '../world-types';
+import type { RunningAxis } from './axis';
+import type { Bound, Entry } from './entry';
+
+/** What compiled code needs from the world around it. */
+export interface Host {
+  /** Who defines `name`, as seen from a line. */
+  lookup(name: string, from: Line): Entry | undefined;
+  /** The given terms of a sequence: `x_0`, `x_1` … */
+  starts(name: string, from: Line): ReadonlyMap<number, Entry>;
+  /** What another entry means. Throws when it does not mean anything (yet). */
+  bind(entry: Entry): Bound;
+  random(): number;
+  /** Counts work done, and stops what would freeze the page. */
+  spend(work: number): void;
+}
+
+/** A mistake, and where it is in the source. */
+export class Trouble extends MathError {
+  constructor(
+    message: string,
+    readonly at?: Span,
+    /** Set when the real problem is on another line. */
+    readonly from?: Entry,
+    /** The name through which it got here. */
+    readonly through?: string
+  ) {
+    super(message);
+  }
+}
+
+/** Where the values of names live while a piece of code runs. */
+export class Frame {
+  size = 0;
+  /** Names nobody has given a value, and the slots where whoever runs this has to put one. */
+  readonly needs = new Map<string, number>();
+
+  slot(): number {
+    return this.size++;
+  }
+
+  need(name: string): number {
+    let slot = this.needs.get(name);
+    if (slot === undefined) this.needs.set(name, (slot = this.slot()));
+    return slot;
+  }
+}
+
+export interface Local {
+  slot: number;
+  /** The level it was bound at. Nudging only moves what was there before the nudge. */
+  base: number;
+  /** Does not reach into the quantities mentioned: they are held fixed, as in `∂s/∂x`. */
+  shallow?: boolean;
+}
+
+/** A running quantity that an enclosing Σ goes through. */
+export interface Folded {
+  axis: RunningAxis;
+  base: number;
+}
+
+/** Everything the meaning of an expression depends on besides the expression. */
+export interface Env {
+  /** Names are looked up from here. */
+  line: Line;
+  frame: Frame;
+  names: ReadonlyMap<string, Local>;
+  /** 0: things as they are. 1: with every nudge applied once. */
+  level: number;
+  folded: ReadonlyMap<Entry, Folded>;
+  /** When set, only this running quantity moves: the step to the next member. */
+  only?: Entry;
+  /** Inside the definition of a sequence: the name under which its earlier terms are kept. */
+  self?: { name: string; known: string; first: number };
+}
+
+export const withName = (env: Env, name: string, slot: number, shallow?: boolean): Env => ({
+  ...env,
+  names: new Map(env.names).set(name, { slot, base: env.level, shallow })
+});
+
+/** The same place, with every nudge taken away. */
+export function atRest(env: Env): Env {
+  if (env.level === 0) return env;
+  const down = <K, T>(all: ReadonlyMap<K, T>) =>
+    new Map([...all].map(([key, x]) => [key, { ...x, base: 0 }]));
+  return { ...env, level: 0, names: down(env.names), folded: down(env.folded) };
+}
+
+/** The view from inside another definition: what is held fixed here does not reach there. */
+export function throughName(env: Env, line: Line): Env {
+  const names = [...env.names].some(([, l]) => l.shallow)
+    ? new Map([...env.names].filter(([, l]) => !l.shallow))
+    : env.names;
+  return { ...env, line, names, self: undefined };
+}

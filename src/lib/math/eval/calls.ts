@@ -1,0 +1,189 @@
+import { flatName, sym, type Bin, type Call, type Fun, type Node } from '../ast';
+import { builtin, type Name } from '../names';
+import { call as callBuiltin, real } from '../num/builtins';
+import { OPS } from '../num/ops';
+import { isFn, MathError, type FnValue, type Value } from '../value';
+import { arithmetic } from './arithmetic';
+import { gradient, gradientHere, prime } from './calculus';
+import { pinned } from './axis';
+import { mix, type Code } from './code';
+import type { Compiler } from './compile';
+import type { Proc } from './entry';
+import { withName, type Env } from './frame';
+import { fold } from './gather';
+import { scan } from './scan';
+import { asProduct, soundsLikeFunction } from './unfold';
+import { howManyInputs, looseVector, plainNumber, spreadOut, textOf, undo } from './values';
+
+/** `f(x)`, whatever `f` turns out to be. */
+export function call(c: Compiler, node: Call, env: Env): Code {
+  const { f, args } = node;
+  if (f.k === 'prime') return apply(c, prime(c, f.a, f.n, env), textOf(f), args, env);
+  if (f.k === 'call' && f.f.k === 'sym' && f.f.name === 'nabla') {
+    return apply(c, gradient(c, f.args[0], env), '∇', args, env);
+  }
+  if (f.k === 'sym' && f.name === 'nabla') return gradientHere(c, args[0], env);
+  if (f.k === 'bin' && f.op === '^') return powered(c, node, f, env);
+  if (f.k === 'fun') return dynamic(c, lambda(c, f, env), node, env);
+
+  const name = flatName(f);
+  if (name === null) return dynamic(c, c.code(f, env), node, env);
+  if (env.names.has(name)) return dynamic(c, c.name(name, env), node, env);
+
+  const entry = c.host.lookup(name, env.line);
+  if (entry) {
+    if (entry.role === 'function') return apply(c, c.procOf(entry, env), name, args, env);
+    if (entry.role === 'number' || entry.role === 'running') {
+      if (node.maybe) return c.code(asProduct(node), env);
+      throw new MathError(`${name} is a number, not a function.`);
+    }
+    return dynamic(c, c.defined(entry, env), node, env);
+  }
+  const known = builtin(name);
+  if (known) return applyBuiltin(c, known, args, env);
+  const terms = c.host.lookup(`${name}_`, env.line);
+  if (terms) return apply(c, c.procOf(terms, env), name, args, env);
+
+  if (name.length > 1 && name.startsWith('d')) {
+    // df(x): what f(x) changes by
+    const inner = c.host.lookup(name.slice(1), env.line);
+    if (inner?.role === 'function' && inner.params.length === args.length) {
+      const whole: Call = { k: 'call', f: sym(name.slice(1)), args };
+      const after = c.code(whole, { ...env, level: env.level + 1 });
+      return arithmetic(c, '-', after, c.code(whole, env));
+    }
+  }
+  if (node.maybe && !soundsLikeFunction(name, args.length)) return c.code(asProduct(node), env);
+  // a function nobody has written yet
+  return mix([c.open(name, env), ...args.map((a) => c.code(a, env))], () => NaN);
+}
+
+export function apply(c: Compiler, proc: Proc, name: string, args: readonly Node[], env: Env): Code {
+  const codes = args.map((a) => c.code(a, env));
+  if (codes.length === proc.arity) return c.invoke(proc, codes, env);
+  // L(w) for L(x, y): the entries of w are the inputs
+  if (codes.length === 1 && proc.arity > 1) {
+    const fn = c.asValue(proc, name, env);
+    return mix([fn, codes[0]], (v) => (fn.run(v) as FnValue).call(codes[0].run(v)));
+  }
+  throw new MathError(howManyInputs(name, proc.arity));
+}
+
+/** Something that may turn out to be a function, a number, a matrix … only when it is run. */
+function dynamic(c: Compiler, f: Code, node: Call, env: Env): Code {
+  const args = node.args.map((a) => c.code(a, env));
+  const runs = args.map((a) => a.run);
+  return mix([f, ...args], (v) => {
+    const g = f.run(v);
+    const inputs = runs.map((r) => r(v));
+    if (isFn(g)) return g.call(...inputs);
+    if (!node.maybe) throw new MathError(`${textOf(node.f)} is not a function.`);
+    return OPS['*'](g, inputs.length === 1 ? inputs[0] : looseVector(inputs, false));
+  });
+}
+
+function applyBuiltin(c: Compiler, info: Name, args: readonly Node[], env: Env): Code {
+  const { name, how, group } = info;
+  if (how === 'fold' && args.length === 1) return fold(c, name, args[0], undefined, env);
+  const [least, most] = info.args;
+  if (args.length < least || args.length > most) {
+    throw new MathError(`Write it as ${info.sig}: ${info.about}.`);
+  }
+  if (how === 'scan') return scan(c, name, args[0], env);
+
+  const codes = args.map((a) => c.code(a, env));
+  const runs = codes.map((a) => a.run);
+  const { ctx } = c;
+  if (group === 'chance' && how === 'whole') c.chancy = true;
+  if (how !== 'each' || ctx.complex) {
+    return mix(codes, (v) => {
+      const xs = runs.map((r) => r(v));
+      return callBuiltin(name, xs, ctx);
+    });
+  }
+
+  const fast = real[name];
+  if (runs.length === 1) return c.each1(codes[0], (x) => callBuiltin(name, [x], ctx), fast);
+  const plain = codes.every((a) => a.js && !a.js.bool);
+  return mix(
+    codes,
+    (v) => {
+      const xs = runs.map((r) => r(v));
+      return xs.every((x) => typeof x === 'number') ? fast(...xs) : callBuiltin(name, xs, ctx);
+    },
+    plain
+      ? {
+          pre: codes.map((a) => a.js!.pre).join(''),
+          out: `${c.w.hold(fast)}(${codes.map((a) => a.js!.out).join()})`
+        }
+      : undefined
+  );
+}
+
+/** `sin` on its own, handed to something that wants a function. */
+export function builtinValue(c: Compiler, { name, args }: Name): FnValue {
+  const { ctx } = c;
+  return {
+    t: 'fn',
+    name,
+    arity: args[0],
+    call: (...inputs) => callBuiltin(name, inputs, ctx)
+  };
+}
+
+/** `f^{-1}(x)` undoes `f`; `f^2(x)` is `f(x)` squared, the way `sin²x` is. */
+function powered(c: Compiler, node: Call, f: Bin, env: Env): Code {
+  const name = flatName(f.a);
+  const local = name !== null && env.names.has(name);
+  const entry = name === null || local ? undefined : c.host.lookup(name, env.line);
+  const isFunction = entry
+    ? entry.role === 'function'
+    : name !== null && !local && (!!builtin(name) || soundsLikeFunction(name, node.args.length));
+  if (!isFunction && node.maybe) return c.code(asProduct(node), env);
+
+  const inverse =
+    (f.b.k === 'num' && f.b.v === -1) || (f.b.k === 'neg' && f.b.a.k === 'num' && f.b.a.v === 1);
+  if (!inverse) return arithmetic(c, '^', c.code({ ...node, f: f.a }, env), c.code(f.b, env));
+
+  if (node.args.length !== 1) throw new MathError(howManyInputs(`${textOf(f.a)}⁻¹`, 1));
+  const fn = c.code(f.a, env);
+  const x = c.code(node.args[0], env);
+  return c.keep(
+    mix([fn, x], (v) => {
+      const g = fn.run(v);
+      if (!isFn(g)) throw new MathError(`${textOf(f.a)} is not a function.`);
+      return undo(g, plainNumber(x.run(v)));
+    }),
+    env.frame
+  );
+}
+
+/** `x ↦ x²`. It may outlive the line it was made in, so it takes its surroundings along. */
+export function lambda(c: Compiler, node: Fun, env: Env): Code {
+  let inside = env;
+  const slots = node.params.map((p) => {
+    const slot = env.frame.slot();
+    inside = withName(inside, p, slot);
+    return slot;
+  });
+  const body = c.without(slots, c.code(node.body, inside));
+  const arity = slots.length;
+  return {
+    ...body,
+    js: undefined,
+    run: (v) => {
+      const outer = v.slice();
+      return {
+        t: 'fn',
+        arity,
+        call: pinned(body.axes, (...inputs: Value[]) => {
+          const args = spreadOut(inputs, arity);
+          if (args.length !== arity) throw new MathError(howManyInputs('This function', arity));
+          const w = outer.slice();
+          slots.forEach((slot, k) => (w[slot] = args[k]));
+          return body.run(w);
+        })
+      };
+    }
+  };
+}

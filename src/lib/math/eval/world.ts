@@ -1,0 +1,711 @@
+import type { Parsed, Statement } from '../ast';
+import { seeded } from '../num/builtins';
+import { definedNames, parse } from '../parse';
+import { MathError, type Value } from '../value';
+import type { Handle, Idea, Line, Reading, Sweep, Token, View } from '../world-types';
+import { probe, sweep } from './ask';
+import { everyMember, layAxis, newAxis } from './axis';
+import { speed, spread } from './code';
+import { Compiler } from './compile';
+import { Entry, type Bound } from './entry';
+import { Trouble, type Host } from './frame';
+import { handlesOf } from './handles';
+import { readingOf } from './reading';
+import { assignRole, literal, makeClaim, sameStatement, slopeAxes, tuneOf, unchain, type Said } from './roles';
+import { Scopes } from './scopes';
+import { tokensOf } from './tokens';
+import { plainNumber } from './values';
+import { viewsOf } from './views';
+
+/** One line, and everything known about it. */
+export interface Info {
+  readonly id: string;
+  line: Line;
+  /** Goes up every time an answer about it may have changed. */
+  rev: number;
+  parsed: Parsed;
+  entries: Entry[];
+  /** Only letters, to see at a glance whether a new word could be in it. */
+  letters: string;
+  /** Multi-letter names it defines. */
+  words: readonly string[];
+  /** Names looked up on its behalf. When one of them gets a new meaning, everything here has to go. */
+  readonly watched: Set<string>;
+  /** Answers worked out since the last change, by question. */
+  readonly answers: Map<string, unknown>;
+}
+
+/** More than this at once would be felt as a frozen page. */
+const MOST_WORK = 6e7;
+
+/** Two or more names that cannot be worked out because each waits for the other. */
+class Circle extends Trouble {
+  constructor(readonly members: ReadonlySet<Entry>) {
+    const names = [...new Set([...members].map((e) => e.name ?? 'this'))];
+    super(
+      names.length === 1
+        ? `${names[0]} is defined by itself. Use another name for the new value.`
+        : `${names.slice(0, -1).join(', ')} and ${names.at(-1)} go round in circles: each needs the other first.`
+    );
+  }
+}
+
+/**
+ * Every line of math on the board, kept consistent.
+ *
+ * Nothing is worked out until somebody asks. A change marks what depends on it as out of date;
+ * the next question about it does the work, once.
+ */
+export class World implements Host {
+  readonly lines = new Map<string, Info>();
+  readonly scopes = new Scopes();
+  private readonly names = new Map<string, Set<Entry>>();
+  /** Numbers k for which somebody wrote `x_k`, by `x`. */
+  private readonly numbered = new Map<string, Set<number>>();
+  private readonly watchers = new Map<string, Set<Info>>();
+  private readonly listeners = new Set<(changed: ReadonlySet<string>) => void>();
+
+  private readonly changed = new Set<string>();
+  private depth = 0;
+  /** On whose behalf things are being looked up. */
+  private current: Info | undefined;
+  private readonly binding: Entry[] = [];
+  private work = 0;
+  private rolls = 0;
+  private dice: () => number = Math.random;
+
+  /**
+   * While something is being dragged: leaves out what takes longer than a frame, such as exact
+   * forms and hints. Setting it back to false brings them for whoever went without.
+   */
+  get quick(): boolean {
+    return this.hurried;
+  }
+  set quick(quick: boolean) {
+    if (quick === this.hurried) return;
+    this.hurried = quick;
+    if (quick) return;
+    this.batch(() => {
+      for (const info of this.lines.values()) if (info.answers.has(QUICK)) this.mark(info);
+    });
+  }
+  private hurried = false;
+
+  // ---------------------------------------------------------------- questions
+
+  /** What the board has to say about a line. */
+  read(id: string): Reading {
+    const info = this.lines.get(id);
+    if (!info) return { id, rev: 0, state: 'empty', parts: [] };
+    const known = info.answers.get(FULL) as Reading | undefined;
+    if (known) return known;
+    const { quick } = this;
+    return this.answer(info, quick ? QUICK : FULL, () => readingOf(this, info, quick), blank(info));
+  }
+
+  /** What there is to see in it, on a drawing whose axes have these names. */
+  view(id: string, names?: readonly string[]): View[] {
+    const info = this.lines.get(id);
+    if (!info) return [];
+    const axes = names ?? info.line.coords ?? ['x', 'y'];
+    return this.answer(info, `view ${axes}`, () => viewsOf(this, info, axes), []);
+  }
+
+  /** The points of its drawing that can be dragged, and the numbers behind them. */
+  handles(id: string): Handle[] {
+    const info = this.lines.get(id);
+    return info ? this.answer(info, 'handles', () => handlesOf(this, info), []) : [];
+  }
+
+  /** The names and numbers in its source. */
+  tokens(id: string): Token[] {
+    const info = this.lines.get(id);
+    return info ? this.answer(info, 'tokens', () => tokensOf(this, info), []) : [];
+  }
+
+  /** Lines it is built on. */
+  sources(id: string): string[] {
+    const info = this.lines.get(id);
+    if (!info) return [];
+    return this.answer(info, 'sources', () => {
+      for (const entry of info.entries) this.settle(entry);
+      return linesOf(info, (entry) => entry.deps);
+    }, []);
+  }
+
+  /** Lines built on it. */
+  users(id: string): string[] {
+    const info = this.lines.get(id);
+    if (!info) return [];
+    for (const { entries } of this.lines.values()) for (const entry of entries) this.tryToBind(entry);
+    return linesOf(info, (entry) => entry.users);
+  }
+
+  /** The value of a line if these names had these values. Null when that says nothing. */
+  probe(id: string, given: Readonly<Record<string, number>>): Value | null {
+    const info = this.lines.get(id);
+    if (!info) return null;
+    return this.answer(info, `probe ${JSON.stringify(given)}`, () => probe(this, info, given), null);
+  }
+
+  /** What a line does as `dx` (or every step in it) goes to zero. */
+  sweep(id: string, nudge?: string): Sweep | null {
+    const info = this.lines.get(id);
+    if (!info) return null;
+    return this.answer(info, `sweep ${nudge ?? ''}`, () => sweep(this, info, nudge), null);
+  }
+
+  /** Worked out once, until something it depends on changes. A mistake of ours is not a crash. */
+  private answer<T>(info: Info, question: string, work: () => T, otherwise: T): T {
+    if (info.answers.has(question)) return info.answers.get(question) as T;
+    let answer = otherwise;
+    try {
+      answer = this.onBehalfOf(info, work);
+    } catch (e) {
+      console.error(e);
+    }
+    info.answers.set(question, answer);
+    return answer;
+  }
+
+  // ---------------------------------------------------------------- what changes
+
+  /** Several changes at once: whoever listens hears about them together. */
+  batch(change: () => void): void {
+    this.depth++;
+    try {
+      change();
+    } finally {
+      if (--this.depth === 0 && this.changed.size) {
+        const all = new Set(this.changed);
+        this.changed.clear();
+        for (const tell of this.listeners) tell(all);
+      }
+    }
+  }
+
+  /** Calls back with the ids of the lines whose answers may be different now. */
+  subscribe(tell: (changed: ReadonlySet<string>) => void): () => void {
+    this.listeners.add(tell);
+    return () => this.listeners.delete(tell);
+  }
+
+  /** Adds a line, or replaces the one with the same id. */
+  set(line: Line): void {
+    this.batch(() => {
+      const info = this.lines.get(line.id);
+      if (!info) return this.add(line);
+      const was = info.line;
+      const elsewhere =
+        was.owner !== line.owner ||
+        was.idea !== line.idea ||
+        was.order !== line.order ||
+        String(was.coords) !== String(line.coords);
+      if (elsewhere) {
+        this.take(info);
+        this.add(line, info.rev + 1);
+        return;
+      }
+      if (was.src !== line.src) this.rewrite(info, line);
+      else {
+        info.line = line;
+        for (const entry of info.entries) entry.line = line;
+      }
+      if (was.at.x !== line.at.x || was.at.y !== line.at.y) this.moved(info);
+      if (was.color !== line.color) this.recolored(info);
+    });
+  }
+
+  /** Every line at once: another board was opened. */
+  clear(): void {
+    this.batch(() => {
+      for (const id of [...this.lines.keys()]) this.delete(id);
+    });
+  }
+
+  delete(id: string): void {
+    const info = this.lines.get(id);
+    if (!info) return;
+    this.batch(() => {
+      this.take(info);
+      this.changed.add(id);
+    });
+  }
+
+  /** Which idea is inside which. Decides what can be seen from where. */
+  setIdeas(ideas: Iterable<Idea>): void {
+    if (!this.scopes.setIdeas(ideas)) return;
+    this.batch(() => {
+      for (const info of [...this.lines.values()]) this.rewrite(info, info.line, true);
+    });
+  }
+
+  /** New random numbers, everywhere. */
+  roll(): void {
+    this.rolls++;
+    this.batch(() => {
+      for (const { entries } of this.lines.values()) {
+        for (const entry of entries) if (entry.bound?.chancy) this.outdate(entry);
+      }
+    });
+  }
+
+  private add(line: Line, rev = 0): void {
+    const info: Info = {
+      id: line.id,
+      line,
+      rev,
+      parsed: { ok: false, why: 'empty', message: '' },
+      entries: [],
+      letters: '',
+      words: [],
+      watched: new Set(),
+      answers: new Map()
+    };
+    this.lines.set(line.id, info);
+    this.rewrite(info, line, true);
+  }
+
+  private take(info: Info): void {
+    for (const entry of info.entries) this.detach(entry);
+    info.entries = [];
+    this.setWords(info, []);
+    this.unwatch(info);
+    this.lines.delete(info.id);
+  }
+
+  /** Reads the source again. What says the same as before keeps everything it has worked out. */
+  private rewrite(info: Info, line: Line, anyway = false): void {
+    const { src } = line;
+    if (info.line.src !== src || anyway) {
+      info.letters = src.replace(/[^\p{L}]/gu, '');
+      this.setWords(info, wordsIn(src));
+    }
+    info.line = line;
+    info.parsed = parse(src, { words: this.scopes.wordsFor(line.idea) });
+    const said = info.parsed.ok ? unchain(info.parsed.parts) : [];
+    const before = info.entries;
+    this.mark(info);
+
+    info.entries = said.map((now, k) => {
+      const old = before[k];
+      if (old && !anyway && this.keeps(old, now, line)) return old;
+      if (old) this.detach(old);
+      return this.attach(new Entry(`${info.id}/${k}`, line, now.st), now.forAll);
+    });
+    for (const gone of before.slice(said.length)) this.detach(gone);
+  }
+
+  /** Whether an entry can stay when its statement is replaced by this one. */
+  private keeps(entry: Entry, { st }: Said, line: Line): boolean {
+    if (sameStatement(entry.st, st)) {
+      entry.st = st;
+      entry.line = line;
+      if (entry.failure) this.unbind(entry);
+      if (entry.role === 'number' && entry.body) entry.tune = tuneOf(line, entry.body);
+      return true;
+    }
+    // a number being dragged: everyone who uses it stays as it is and only gets a new value
+    const isNumber =
+      entry.role === 'number' && st.k === 'define' && !st.params && st.name === entry.name;
+    if (!isNumber || literal(st.body) === undefined) return false;
+    entry.st = st;
+    entry.line = line;
+    assignRole(entry);
+    for (const user of entry.users) this.outdate(user);
+    return true;
+  }
+
+  private attach(entry: Entry, forAll: readonly string[]): Entry {
+    assignRole(entry);
+    entry.forAll = forAll;
+    entry.says = entry.name;
+    if (entry.role === 'running') entry.axis = newAxis(entry, entry.name!);
+    if (entry.says) {
+      const { says } = entry;
+      let all = this.names.get(says);
+      if (!all) this.names.set(says, (all = new Set()));
+      all.add(entry);
+      const [, base, k] = /^(.+)_(\d+)$/.exec(says) ?? [];
+      if (base) {
+        let numbers = this.numbered.get(base);
+        if (!numbers) this.numbered.set(base, (numbers = new Set()));
+        numbers.add(Number(k));
+      }
+      this.regroup(says, entry.line.owner);
+      this.touch(says);
+    }
+    return entry;
+  }
+
+  private detach(entry: Entry): void {
+    this.unbind(entry);
+    const { says } = entry;
+    if (!says) return;
+    this.names.get(says)?.delete(entry);
+    this.regroup(says, entry.line.owner);
+    this.touch(says);
+  }
+
+  /** The first line of a note to define a name wins. The others claim to agree with it. */
+  private regroup(name: string, owner: string): void {
+    const mine = [...(this.names.get(name) ?? [])]
+      .filter((e) => e.line.owner === owner)
+      .sort((a, b) => a.line.order - b.line.order || partOf(a) - partOf(b));
+    const [first] = mine;
+    for (const entry of mine) {
+      const rival = entry === first ? undefined : first;
+      if (entry.rival === rival) continue;
+      this.unbind(entry);
+      entry.rival = undefined;
+      entry.forAll = [];
+      assignRole(entry);
+      if (rival) makeClaim(entry, rival);
+      this.markLine(entry);
+    }
+  }
+
+  /** A name means something else now, or something at all, or nothing any more. */
+  private touch(name: string): void {
+    const numbered = /^(.+)_\d+$/.exec(name);
+    if (numbered) this.touch(`${numbered[1]}_#`);
+    for (const info of [...(this.watchers.get(name) ?? [])]) {
+      for (const entry of info.entries) this.unbind(entry);
+      this.unwatch(info);
+      this.mark(info);
+    }
+  }
+
+  private moved(info: Info): void {
+    const names = [...info.watched, ...info.entries.flatMap((e) => (e.says ? [e.says] : []))];
+    // where something is only matters when there are several to choose from
+    if (!names.some((name) => (this.names.get(name)?.size ?? 0) > 1)) return;
+    for (const entry of info.entries) if (entry.says) this.touch(entry.says);
+    for (const entry of info.entries) this.unbind(entry);
+    this.mark(info);
+  }
+
+  /** Whoever mentions its names shows them in its colour. */
+  private recolored(info: Info): void {
+    this.mark(info);
+    for (const { says } of info.entries) {
+      if (says) for (const other of this.watchers.get(says) ?? []) this.mark(other);
+      if (says) for (const other of this.watchers.get(`d${says}`) ?? []) this.mark(other);
+    }
+  }
+
+  private setWords(info: Info, words: readonly string[]): void {
+    if (String(words) === String(info.words)) return;
+    const { idea } = info.line;
+    const fresh = this.scopes.replaceWords(idea, info.words, words);
+    info.words = words;
+    if (!fresh.length) return;
+    for (const other of this.lines.values()) {
+      if (other === info || !this.scopes.sees(other.line.idea, idea)) continue;
+      if (fresh.some((word) => other.letters.includes(word))) this.rewrite(other, other.line);
+    }
+  }
+
+  // ---------------------------------------------------------------- what is out of date
+
+  private mark(info: Info): void {
+    info.rev++;
+    info.answers.clear();
+    this.changed.add(info.id);
+  }
+
+  private markLine(entry: Entry): void {
+    const info = this.lines.get(entry.line.id);
+    if (info) this.mark(info);
+  }
+
+  /** Its meaning no longer holds, and neither does the meaning of anything built on it. */
+  private unbind(entry: Entry): void {
+    if (!entry.bound && !entry.failure) return;
+    entry.bound = undefined;
+    entry.asking.clear();
+    for (const other of entry.asides.values()) this.unbind(other);
+    entry.asides.clear();
+    entry.failure = undefined;
+    entry.fresh = false;
+    entry.data = undefined;
+    for (const dep of entry.deps) dep.users.delete(entry);
+    entry.deps.clear();
+    const users = [...entry.users];
+    entry.users.clear();
+    this.markLine(entry);
+    for (const user of users) this.unbind(user);
+  }
+
+  /** Its value no longer holds, but what it means still does. */
+  private outdate(entry: Entry): void {
+    if (!entry.fresh) return;
+    entry.fresh = false;
+    for (const kept of entry.bound?.kept ?? []) kept.clear();
+    for (const { kept } of entry.asking.values()) for (const k of kept) k.clear();
+    this.markLine(entry);
+    for (const user of entry.users) this.outdate(user);
+  }
+
+  // ---------------------------------------------------------------- names
+
+  lookup(name: string, from: Line): Entry | undefined {
+    this.watch(name);
+    const all = this.names.get(name);
+    return all && this.scopes.nearest(all, from);
+  }
+
+  starts(name: string, from: Line): ReadonlyMap<number, Entry> {
+    this.watch(`${name}_#`);
+    const found = new Map<number, Entry>();
+    for (const k of this.numbered.get(name) ?? []) {
+      const entry = this.lookup(`${name}_${k}`, from);
+      if (entry) found.set(k, entry);
+    }
+    return found;
+  }
+
+  private watch(name: string): void {
+    const { current } = this;
+    if (!current || current.watched.has(name)) return;
+    current.watched.add(name);
+    let all = this.watchers.get(name);
+    if (!all) this.watchers.set(name, (all = new Set()));
+    all.add(current);
+  }
+
+  private unwatch(info: Info): void {
+    for (const name of info.watched) this.watchers.get(name)?.delete(info);
+    info.watched.clear();
+  }
+
+  /** Runs something on behalf of a line, so that it hears about the names it depends on. */
+  onBehalfOf<T>(info: Info, work: () => T): T {
+    const before = this.current;
+    this.current = info;
+    if (!before) this.work = 0;
+    try {
+      return work();
+    } finally {
+      this.current = before;
+    }
+  }
+
+  // ---------------------------------------------------------------- meaning
+
+  bind(entry: Entry): Bound {
+    if (entry.binding) {
+      throw new Circle(new Set(this.binding.slice(this.binding.indexOf(entry))));
+    }
+    this.tryToBind(entry);
+    if (entry.bound) return entry.bound;
+    const { failure } = entry;
+    if (failure instanceof Circle && this.binding.some((e) => failure.members.has(e))) throw failure;
+    throw this.blame(entry);
+  }
+
+  private tryToBind(entry: Entry): void {
+    if (entry.bound || entry.failure) return;
+    const info = this.lines.get(entry.line.id);
+    if (!info) return;
+    this.onBehalfOf(info, () => {
+      entry.binding = true;
+      this.binding.push(entry);
+      try {
+        this.settleRole(entry);
+        entry.bound = new Compiler(this, entry).bind();
+      } catch (e) {
+        entry.failure = readable(e);
+      } finally {
+        this.binding.pop();
+        entry.binding = false;
+      }
+    });
+  }
+
+  /**
+   * The same statement with some names left open even though they have a value: "what if `dx` were
+   * smaller". Undefined when that does not mean anything.
+   */
+  asking(entry: Entry, names: readonly string[]): Bound | undefined {
+    this.settle(entry);
+    const info = this.lines.get(entry.line.id);
+    if (entry.failure || !info) return undefined;
+    const key = names.join();
+    let bound = entry.asking.get(key);
+    try {
+      bound ??= this.onBehalfOf(info, () => new Compiler(this, entry).bind(names));
+    } catch (e) {
+      if (e instanceof MathError) return undefined;
+      throw e;
+    }
+    entry.asking.set(key, bound);
+    for (const dep of entry.deps) this.settle(dep);
+    bound.check();
+    return bound;
+  }
+
+  /**
+   * A statement nobody wrote, worked out where `entry` is: the pieces of a Σ, the curve above an
+   * integral. Kept until `entry` means something else.
+   */
+  aside(entry: Entry, key: string, st: () => Statement, line = entry.line): Entry {
+    let other = entry.asides.get(key);
+    if (!other) {
+      const { id } = entry;
+      other = new Entry(`${id}#${key}`, line.coords ? { ...line, coords: undefined } : line, st());
+      assignRole(other);
+      entry.asides.set(key, other);
+    }
+    this.settle(other);
+    return other;
+  }
+
+  /** `entry` shows something about `other`, although its own value does not depend on it. */
+  follow(entry: Entry, other: Entry): void {
+    if (entry !== other) other.users.add(entry);
+  }
+
+  /** `dy/dx = x - y` in a note describes a slope at every point, unless `y` is already something. */
+  private settleRole(entry: Entry): void {
+    if (entry.st.k !== 'relate' || entry.line.coords) return;
+    const axes = slopeAxes(entry.st.cmp);
+    const drawn = axes && axes[0] !== axes[1] && !this.lookup(axes[1], entry.line);
+    entry.role = drawn ? 'relation' : 'claim';
+    entry.coords = drawn ? axes : undefined;
+  }
+
+  /** What a line says when something it uses has a problem. */
+  private blame(entry: Entry): Trouble {
+    const why = entry.failure ?? entry.error;
+    const root = why instanceof Trouble && why.from ? why.from : entry;
+    const name = entry.name?.replace(/_$/, '') ?? 'Something here';
+    return new Trouble(`${name} does not work yet.`, undefined, root, name);
+  }
+
+  // ---------------------------------------------------------------- values
+
+  random(): number {
+    return this.dice();
+  }
+
+  /** The same dice for the same question, so that nothing changes until somebody rolls again. */
+  shake(entry: Entry, question = ''): void {
+    this.dice = seeded(`${entry.id}:${this.rolls}:${question}`);
+  }
+
+  /** Forgets how much has been done so far: a new question begins. */
+  rested(): void {
+    this.work = 0;
+  }
+
+  spend(work: number): void {
+    this.work += work;
+    if (this.work > MOST_WORK) {
+      this.work = 0;
+      throw new MathError('That is too much to work out at once. Try a larger step.');
+    }
+  }
+
+  /** Brings an entry up to date, and everything it is built on before it. */
+  settle(entry: Entry): void {
+    if (entry.fresh) return;
+    this.tryToBind(entry);
+    entry.error = entry.failure;
+    entry.fresh = true;
+    if (entry.role !== 'number') entry.value = entry.num = NaN;
+    entry.data = undefined;
+    const { bound } = entry;
+    if (!bound) return;
+    for (const dep of entry.deps) {
+      this.settle(dep);
+      if (dep.error) entry.error ??= this.blame(dep);
+    }
+    if (entry.error) return;
+    try {
+      this.evaluate(entry, bound);
+    } catch (e) {
+      const isOurs = !(e instanceof MathError) && !(e instanceof RangeError);
+      if (isOurs && speed.on && bound.numeric.ok) this.settleSlowly(entry, bound, e);
+      else entry.error = readable(e);
+    }
+  }
+
+  /** A mistake in the compiled version must never stand between someone and an answer. */
+  private settleSlowly(entry: Entry, bound: Bound, mistake: unknown): void {
+    console.error(mistake);
+    speed.on = false;
+    for (const { entries } of this.lines.values()) for (const e of entries) e.bound?.check();
+    for (const kept of bound.kept) kept.clear();
+    try {
+      this.evaluate(entry, bound);
+    } catch (e) {
+      entry.error = readable(e);
+    }
+  }
+
+  private evaluate(entry: Entry, bound: Bound): void {
+    this.work = 0;
+    bound.check();
+    if (bound.needs.size) return;
+    if (bound.chancy) this.shake(entry);
+    const frame = new Array(bound.size);
+    if (bound.interval) {
+      const { from, to, step } = bound.interval;
+      layAxis(
+        entry.axis!,
+        plainNumber(from(frame)),
+        plainNumber(to(frame)),
+        step && plainNumber(step(frame))
+      );
+      return;
+    }
+    const hasValue = entry.role === 'value' || entry.role === 'show' || entry.role === 'drive';
+    if (!hasValue || bound.arity) return;
+    if (bound.axes.length) {
+      const fill = bound.numeric.ok ? bound.fill : undefined;
+      entry.data = spread(bound.axes, bound.run, frame, fill, everyMember);
+      return;
+    }
+    entry.value = bound.run(frame);
+    entry.num = typeof entry.value === 'number' ? entry.value : NaN;
+  }
+}
+
+const FULL = 'reading';
+const QUICK = 'quick reading';
+
+const blank = ({ id, rev }: Info): Reading => ({
+  id,
+  rev,
+  state: 'error',
+  problem: { message: 'This line is too much for the board. Try to write it in another way.' },
+  parts: []
+});
+
+/** The other lines that own these entries, each once. */
+function linesOf({ id, entries }: Info, others: (entry: Entry) => Iterable<Entry>): string[] {
+  const all = new Set<string>();
+  for (const entry of entries) for (const other of others(entry)) all.add(other.line.id);
+  all.delete(id);
+  return [...all];
+}
+
+/** Which statement of its line it is. */
+const partOf = (entry: Entry): number => Number(entry.id.slice(entry.id.lastIndexOf('/') + 1));
+
+/** Names that are whole words. They change how runs of letters are cut on every line that sees them. */
+function wordsIn(src: string): string[] {
+  const words = definedNames(src).map((name) => name.split('_')[0]);
+  return [...new Set(words)].filter((w) => w.length > 1 || w === 'd');
+}
+
+/** Something that can be shown to a person. */
+function readable(e: unknown): Error {
+  if (e instanceof MathError) return e;
+  if (e instanceof RangeError && /call stack/i.test(e.message)) {
+    return new MathError('This keeps calling itself and never gets to an end.');
+  }
+  console.error(e);
+  return new MathError('This is too much for the board. Try to write it in smaller steps.');
+}

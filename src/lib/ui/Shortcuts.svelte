@@ -1,0 +1,135 @@
+<!-- @component All shortcuts, by the headings of their commands, and what fingers can do. -->
+<script lang="ts">
+  import { MediaQuery } from 'svelte/reactivity';
+  import { allCommands } from './commands';
+  import Dialog from './Dialog.svelte';
+  import { shown } from './keys';
+
+  let { onclose }: { onclose: () => void } = $props();
+
+  const coarse = new MediaQuery('any-pointer: coarse');
+
+  interface Row {
+    label: string;
+    keys: string[][];
+  }
+
+  /** Small ones that only differ in direction are told in one line. */
+  const EXTRA: Record<string, Row[]> = {
+    Edit: [
+      { label: 'Move by one', keys: [['arrows']] },
+      { label: 'Move by ten', keys: [[...shown('shift+x').slice(0, 1), 'arrows']] },
+      { label: 'Go inside, come out', keys: [shown('enter'), shown('esc')] }
+    ],
+    View: [
+      { label: 'Pan', keys: [['Space', 'drag'], ['wheel']] },
+      { label: 'Zoom', keys: [[...shown('mod+x').slice(0, 1), 'wheel']] }
+    ]
+  };
+  const TOUCH: Row[] = [
+    { label: 'Undo', keys: [['two-finger tap']] },
+    { label: 'Redo', keys: [['three-finger tap']] },
+    { label: 'Pan and zoom', keys: [['two fingers']] },
+    { label: 'Menu', keys: [['long press']] },
+    { label: 'Clean shape', keys: [['hold still at the end of a stroke']] }
+  ];
+
+  const groups = $derived.by(() => {
+    const map = new Map<string, Row[]>();
+    for (const command of allCommands()) {
+      if (!command.keys || command.quiet) continue;
+      const name = command.group ?? 'Other';
+      const all = typeof command.keys === 'string' ? [command.keys] : command.keys;
+      const rows = map.get(name) ?? [];
+      rows.push({ label: command.label, keys: all.slice(0, 2).map((k) => shown(k)) });
+      map.set(name, rows);
+    }
+    for (const [name, rows] of Object.entries(EXTRA)) map.get(name)?.push(...rows);
+    map.get('View')?.unshift({ label: 'Find anything', keys: [['/'], shown('mod+k')] });
+    if (coarse.current) map.set('Fingers and pencil', TOUCH);
+    return [...map];
+  });
+</script>
+
+<Dialog title="Keyboard shortcuts" width={760} {onclose}>
+  <div class="groups">
+    {#each groups as [name, rows] (name)}
+      <section>
+        <h3>{name}</h3>
+        <dl>
+          {#each rows as row (row.label)}
+            <div>
+              <dt>{row.label}</dt>
+              <dd>
+                {#each row.keys as keys, i (i)}
+                  {#if i > 0}<span class="or">or</span>{/if}
+                  {#each keys as key, k (k)}<kbd>{key}</kbd>{/each}
+                {/each}
+              </dd>
+            </div>
+          {/each}
+        </dl>
+      </section>
+    {/each}
+  </div>
+</Dialog>
+
+<style>
+  .groups {
+    columns: 2 300px;
+    column-gap: 40px;
+  }
+
+  section {
+    margin-bottom: 20px;
+    break-inside: avoid;
+  }
+
+  h3 {
+    margin: 0 0 6px;
+    color: var(--muted);
+    font-size: 13px;
+    font-weight: 500;
+  }
+
+  dl {
+    margin: 0;
+  }
+
+  dl div {
+    display: flex;
+    gap: 16px;
+    align-items: center;
+    justify-content: space-between;
+    min-height: 30px;
+  }
+
+  dt {
+    min-width: 0;
+  }
+
+  dd {
+    display: flex;
+    flex: none;
+    gap: 3px;
+    align-items: center;
+    margin: 0;
+  }
+
+  .or {
+    margin: 0 4px;
+    color: var(--faint);
+    font-size: 12.5px;
+  }
+
+  kbd {
+    min-width: 22px;
+    padding: 0 6px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--raised);
+    color: var(--muted);
+    font: 12px/20px var(--font-ui);
+    text-align: center;
+  }
+</style>

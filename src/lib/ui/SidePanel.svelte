@@ -1,0 +1,110 @@
+<!--
+@component Holds the panel of whatever is selected, when its kind has one: at the right, or as a
+sheet from the bottom on narrow screens.
+-->
+<script lang="ts">
+  import X from '@lucide/svelte/icons/x';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { board } from '../board/current.svelte';
+  import { surface } from '../board/surface';
+  import { findKind } from '../objects/registry';
+  import IconButton from './IconButton.svelte';
+
+  const narrow = new MediaQuery('max-width: 720px');
+
+  /** Closed by hand for this object; it comes back when it is selected again. */
+  let closed = $state<string | null>(null);
+
+  const object = $derived(board.selection.length === 1 ? board.get(board.selection[0]) : undefined);
+  const kind = $derived(object && findKind(object.type));
+  const Panel = $derived(kind?.panel);
+  const id = $derived(object?.id ?? null);
+
+  $effect(() => {
+    if (id !== closed) closed = null;
+  });
+
+  // the sheet would hide half of what is being dragged
+  const aside = $derived(narrow.current && surface()?.dragging === true);
+</script>
+
+{#if object && kind && Panel && closed !== object.id && board.past === null}
+  <aside
+    class={['panel floating', { sheet: narrow.current, aside }]}
+    aria-label={kind.label}
+  >
+    <header>
+      <h2>{kind.label}</h2>
+      <IconButton icon={X} label="Close" small onclick={() => (closed = object.id)} />
+    </header>
+    <div class="body">
+      {#key object.id}<Panel {object} />{/key}
+    </div>
+  </aside>
+{/if}
+
+<style>
+  .panel {
+    position: fixed;
+    top: calc(68px + env(safe-area-inset-top));
+    right: calc(14px + env(safe-area-inset-right));
+    z-index: 18;
+    display: flex;
+    flex-direction: column;
+    width: 320px;
+    max-height: calc(100dvh - 68px - 84px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
+    animation: slide var(--calm);
+  }
+
+  header {
+    display: flex;
+    flex: none;
+    align-items: center;
+    justify-content: space-between;
+    padding: 8px 8px 0 16px;
+  }
+
+  h2 {
+    margin: 0;
+    font-size: 13.5px;
+    font-weight: 600;
+  }
+
+  .body {
+    padding: 8px 16px 16px;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .sheet {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    z-index: 25;
+    width: auto;
+    max-height: 46dvh;
+    padding-bottom: env(safe-area-inset-bottom);
+    border-width: 1px 0 0;
+    border-radius: var(--r-l) var(--r-l) 0 0;
+    transition: translate var(--calm);
+    animation-name: rise;
+  }
+
+  .aside {
+    translate: 0 100%;
+  }
+
+  @keyframes slide {
+    from {
+      opacity: 0;
+      transform: translateX(12px);
+    }
+  }
+
+  @keyframes rise {
+    from {
+      transform: translateY(100%);
+    }
+  }
+</style>
