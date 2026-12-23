@@ -3,6 +3,7 @@ import type { ViewOf } from '../math/world-types';
 import { drawArrow } from './arrows';
 import { on } from './colors';
 import type { Frame } from './frame';
+import { spotsAt, type Spot as NameSpot } from './labels';
 import { type Brush, type Ctx, type Near, type Picture, type Setting } from './picture';
 import { isOn } from './pieces';
 
@@ -15,10 +16,12 @@ const TEXT = '"CMU Serif", KaTeX_Main, Georgia, serif';
 const NAMES = 'KaTeX_Math, "CMU Serif", Georgia, serif';
 
 /** One shape, or many that make up something larger. */
-export function shapes({ n, at, axes }: ViewOf<'shapes'>, { frame }: Setting): Picture {
+export function shapes({ n, at, axes }: ViewOf<'shapes'>, { frame, names, name, as }: Setting): Picture {
   const step = Math.max(1, Math.ceil(n / MOST));
   const all: { shape: Shape; i: number }[] = [];
-  for (let i = 0; i < n; i += step) for (const shape of flat(at(i))) all.push({ shape, i });
+  for (let i = 0; i < n; i += step) {
+    for (const shape of flat(at(i))) all.push({ shape: turned(shape, as), i });
+  }
   const isMany = n > 1;
   const color = (b: Brush, i: number) => (isMany ? on(b.ramp, i / (n - 1)) : b.color);
   const says = (i: number): Near['says'] => {
@@ -62,16 +65,36 @@ export function shapes({ n, at, axes }: ViewOf<'shapes'>, { frame }: Setting): P
         const off = Math.hypot(px - x, py - y);
         if (!(off < (best?.off ?? Infinity))) continue;
         const isPoint = shape.k === 'point' || shape.k === 'arrow';
-        best = { x: px, y: py, off, says: [...says(i), ...(isPoint ? place(p) : [])] };
+        best = { x: px, y: py, off, says: [...says(i), ...(isPoint ? coordinates(p, names) : [])] };
       }
       return best?.says.length ? best : null;
-    }
+    },
+    ...(name !== undefined && all.length === 1 && { spots: spotsOf(all[0].shape, frame) })
   };
 }
 
-const place = ([x, y]: P): Near['says'] => [
-  ['x', x],
-  ['y', y]
+/** Where the name of a point or an arrow can stand: next to its tip. */
+function spotsOf(shape: Shape, frame: Frame): NameSpot[] {
+  if (shape.k !== 'point' && shape.k !== 'arrow') return [];
+  const tip = shape.k === 'point' ? shape.p : shape.b;
+  const from = shape.k === 'point' ? [tip[0] - 1, tip[1] - 1] : shape.a;
+  const [x, y] = [frame.x(tip[0]), frame.y(tip[1])];
+  if (!isOn(frame, x, y, 0)) return [];
+  return spotsAt(x, y, tip[0] - from[0], from[1] - tip[1]);
+}
+
+/** The same vector as an arrow from the origin, or as the point where it ends. */
+function turned(shape: Shape, as: Setting['as']): Shape {
+  if (as === 'arrow' && shape.k === 'point') {
+    return { t: 'shape', k: 'arrow', a: shape.p.map(() => 0), b: shape.p };
+  }
+  const isVector = shape.k === 'arrow' && shape.a.every((u) => u === 0);
+  return as === 'point' && isVector ? { t: 'shape', k: 'point', p: shape.b } : shape;
+}
+
+const coordinates = ([x, y]: P, [first, second]: Setting['names']): Near['says'] => [
+  [first, x],
+  [second, y]
 ];
 
 function flat(shape: Shape): Shape[] {

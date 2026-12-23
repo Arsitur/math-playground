@@ -26,6 +26,7 @@ export class Live {
   /** Where a number is after it was changed: whoever drags it may still know the place it had. */
   readonly #drags = new WeakMap<Tune, { src: string; grip: Grip }>();
   #rest: ReturnType<typeof setTimeout> | undefined;
+  #moving = $state(false);
 
   constructor(readonly store: BoardStore) {
     this.#world.subscribe((lines) => {
@@ -46,6 +47,18 @@ export class Live {
   view(line: string, names?: readonly string[]): View[] {
     this.#follow(line);
     return this.#world.view(line, names);
+  }
+
+  /** Names for the axes of a drawing made for this line alone; three when it needs space. */
+  axes(line: string): readonly string[] {
+    this.#follow(line);
+    return this.#world.axes(line);
+  }
+
+  /** From where to where a name runs, seen from a line. Undefined when it does not run. */
+  runs(line: string, name: string): readonly [from: number, to: number] | undefined {
+    this.#follow(line);
+    return this.#world.runs(line, name);
   }
 
   handles(line: string): Handle[] {
@@ -85,6 +98,11 @@ export class Live {
   probe(line: string, given: Readonly<Record<string, number>>): Value | null {
     this.#follow(line);
     return this.#world.probe(line, given);
+  }
+
+  /** Numbers are being dragged or played. Drawings may be rough until it stops. */
+  get moving(): boolean {
+    return this.#moving;
   }
 
   // ——— changes ———
@@ -136,9 +154,9 @@ export class Live {
 
   /** A number is moving: quick answers now, the rest when it stops. */
   #hurry(): void {
-    this.#world.quick = true;
+    this.#world.quick = this.#moving = true;
     clearTimeout(this.#rest);
-    this.#rest = setTimeout(() => (this.#world.quick = false), AT_REST);
+    this.#rest = setTimeout(() => (this.#world.quick = this.#moving = false), AT_REST);
   }
 
   #readAll(): void {

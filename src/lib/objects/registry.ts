@@ -3,7 +3,7 @@ import type { BoardObject, ObjectOf, ObjectType, Point } from '../board/types';
 import type { Line } from '../math/world-types';
 
 /** The parts of a `Line` an object knows by itself; the board fills in the rest. */
-export type OwnLine = Pick<Line, 'id' | 'src' | 'order'> & Partial<Pick<Line, 'color' | 'coords'>>;
+export type OwnLine = Pick<Line, 'id' | 'src' | 'order'> & Partial<Pick<Line, 'color' | 'coords' | 'ref'>>;
 
 /**
  * Everything the board needs to know about a kind of object. To add a new kind: write its type in

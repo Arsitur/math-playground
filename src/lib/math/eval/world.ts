@@ -13,6 +13,7 @@ import { Entry, type Bound } from './entry';
 import { Trouble, type Host } from './frame';
 import { handlesOf } from './handles';
 import { readingOf } from './reading';
+import { axesOf } from './room';
 import { assignRole, literal, makeClaim, sameStatement, slopeAxes, tuneOf, unchain, type Said } from './roles';
 import { Scopes } from './scopes';
 import { tokensOf } from './tokens';
@@ -66,6 +67,8 @@ export class World implements Host {
   private readonly numbered = new Map<string, Set<number>>();
   private readonly watchers = new Map<string, Set<Info>>();
   private readonly listeners = new Set<(changed: ReadonlySet<string>) => void>();
+  /** Lines that show another line, by the id of that one. */
+  private readonly echoes = new Map<string, Set<string>>();
 
   private readonly changed = new Set<string>();
   private depth = 0;
@@ -97,7 +100,7 @@ export class World implements Host {
 
   /** What the board has to say about a line. */
   read(id: string): Reading {
-    const info = this.lines.get(id);
+    const info = this.shown(id);
     if (!info) return { id, rev: 0, state: 'empty', parts: [] };
     const known = info.answers.get(FULL) as Reading | undefined;
     if (known) return known;
@@ -107,27 +110,47 @@ export class World implements Host {
 
   /** What there is to see in it, on a drawing whose axes have these names. */
   view(id: string, names?: readonly string[]): View[] {
-    const info = this.lines.get(id);
+    const info = this.shown(id);
     if (!info) return [];
-    const axes = names ?? info.line.coords ?? ['x', 'y'];
+    const axes = names ?? this.lines.get(id)!.line.coords ?? ['x', 'y'];
     return this.answer(info, `view ${axes}`, () => viewsOf(this, info, axes), []);
+  }
+
+  /** Names for the axes of a drawing made for this line alone; three when it needs space. */
+  axes(id: string): readonly string[] {
+    const info = this.shown(id);
+    return info ? this.answer(info, 'axes', () => axesOf(this, info), []) : [];
+  }
+
+  /** From where to where a name runs, seen from this line. Undefined when it does not run. */
+  runs(id: string, name: string): readonly [from: number, to: number] | undefined {
+    const info = this.shown(id);
+    if (!info) return undefined;
+    return this.answer(info, `runs ${name}`, () => {
+      const running = this.lookup(name, info.line);
+      if (!running?.axis) return undefined;
+      this.settle(running);
+      const { from, to } = running.axis;
+      if (running.error || !Number.isFinite(to - from) || from === to) return undefined;
+      return [Math.min(from, to), Math.max(from, to)] as const;
+    }, undefined);
   }
 
   /** The points of its drawing that can be dragged, and the numbers behind them. */
   handles(id: string): Handle[] {
-    const info = this.lines.get(id);
+    const info = this.shown(id);
     return info ? this.answer(info, 'handles', () => handlesOf(this, info), []) : [];
   }
 
   /** The names and numbers in its source. */
   tokens(id: string): Token[] {
-    const info = this.lines.get(id);
+    const info = this.shown(id);
     return info ? this.answer(info, 'tokens', () => tokensOf(this, info), []) : [];
   }
 
   /** Lines it is built on. */
   sources(id: string): string[] {
-    const info = this.lines.get(id);
+    const info = this.shown(id);
     if (!info) return [];
     return this.answer(info, 'sources', () => {
       for (const entry of info.entries) this.settle(entry);
@@ -137,7 +160,7 @@ export class World implements Host {
 
   /** Lines built on it. */
   users(id: string): string[] {
-    const info = this.lines.get(id);
+    const info = this.shown(id);
     if (!info) return [];
     for (const { entries } of this.lines.values()) for (const entry of entries) this.tryToBind(entry);
     return linesOf(info, (entry) => entry.users);
@@ -145,16 +168,38 @@ export class World implements Host {
 
   /** The value of a line if these names had these values. Null when that says nothing. */
   probe(id: string, given: Readonly<Record<string, number>>): Value | null {
-    const info = this.lines.get(id);
+    const info = this.shown(id);
     if (!info) return null;
     return this.answer(info, `probe ${JSON.stringify(given)}`, () => probe(this, info, given), null);
   }
 
   /** What a line does as `dx` (or every step in it) goes to zero. */
   sweep(id: string, nudge?: string): Sweep | null {
-    const info = this.lines.get(id);
+    const info = this.shown(id);
     if (!info) return null;
     return this.answer(info, `sweep ${nudge ?? ''}`, () => sweep(this, info, nudge), null);
+  }
+
+  /** The line itself, or the one it shows. */
+  private shown(id: string): Info | undefined {
+    const info = this.lines.get(id);
+    return (info && this.original(info.line)) ?? info;
+  }
+
+  /** Given where it is written or, without that, by a drawing that shows it. */
+  colorOf({ id, color }: Line): string | undefined {
+    if (color) return color;
+    for (const echo of this.echoes.get(id) ?? []) {
+      const drawn = this.lines.get(echo)?.line.color;
+      if (drawn) return drawn;
+    }
+    return undefined;
+  }
+
+  private original({ id, ref }: Line): Info | undefined {
+    const info = ref === undefined || ref === id ? undefined : this.lines.get(ref);
+    // a line that shows a line that shows a line is more than anybody needs
+    return info?.line.ref === undefined ? info : undefined;
   }
 
   /** Worked out once, until something it depends on changes. A mistake of ours is not a crash. */
@@ -181,6 +226,7 @@ export class World implements Host {
       if (--this.depth === 0 && this.changed.size) {
         const all = new Set(this.changed);
         this.changed.clear();
+        for (const id of [...all]) for (const echo of this.echoes.get(id) ?? []) all.add(echo);
         for (const tell of this.listeners) tell(all);
       }
     }
@@ -202,6 +248,7 @@ export class World implements Host {
         was.owner !== line.owner ||
         was.idea !== line.idea ||
         was.order !== line.order ||
+        was.ref !== line.ref ||
         String(was.coords) !== String(line.coords);
       if (elsewhere) {
         this.take(info);
@@ -231,7 +278,16 @@ export class World implements Host {
     this.batch(() => {
       this.take(info);
       this.changed.add(id);
+      this.retell(id);
     });
+  }
+
+  /** Lines that show this one stop speaking for themselves, or begin to. */
+  private retell(id: string): void {
+    for (const echo of this.echoes.get(id) ?? []) {
+      const info = this.lines.get(echo);
+      if (info) this.rewrite(info, info.line, true);
+    }
   }
 
   /** Which idea is inside which. Decides what can be seen from where. */
@@ -265,7 +321,14 @@ export class World implements Host {
       answers: new Map()
     };
     this.lines.set(line.id, info);
+    if (line.ref !== undefined) {
+      let echoes = this.echoes.get(line.ref);
+      if (!echoes) this.echoes.set(line.ref, (echoes = new Set()));
+      echoes.add(line.id);
+    }
     this.rewrite(info, line, true);
+    this.retell(line.id);
+    if (line.ref !== undefined && line.color) this.recolored(info);
   }
 
   private take(info: Info): void {
@@ -274,11 +337,18 @@ export class World implements Host {
     this.setWords(info, []);
     this.unwatch(info);
     this.lines.delete(info.id);
+    const { ref } = info.line;
+    const echoes = ref === undefined ? undefined : this.echoes.get(ref);
+    if (!echoes?.delete(info.id)) return;
+    if (!echoes.size) this.echoes.delete(ref!);
+    const original = this.original(info.line);
+    if (original && info.line.color) this.recolored(original);
   }
 
   /** Reads the source again. What says the same as before keeps everything it has worked out. */
   private rewrite(info: Info, line: Line, anyway = false): void {
-    const { src } = line;
+    // what another line says is said there
+    const src = this.original(line) ? '' : line.src;
     if (info.line.src !== src || anyway) {
       info.letters = src.replace(/[^\p{L}]/gu, '');
       this.setWords(info, wordsIn(src));
@@ -390,6 +460,8 @@ export class World implements Host {
   /** Whoever mentions its names shows them in its colour. */
   private recolored(info: Info): void {
     this.mark(info);
+    const original = this.original(info.line);
+    if (original) this.recolored(original);
     for (const { says } of info.entries) {
       if (says) for (const other of this.watchers.get(says) ?? []) this.mark(other);
       if (says) for (const other of this.watchers.get(`d${says}`) ?? []) this.mark(other);

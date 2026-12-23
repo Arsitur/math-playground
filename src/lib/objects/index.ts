@@ -4,3 +4,4 @@ import './ink';
 import './shape';
 import './image';
 import './idea';
+import './plane';

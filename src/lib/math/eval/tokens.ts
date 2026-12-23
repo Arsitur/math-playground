@@ -54,6 +54,7 @@ function isName(world: World, { line }: Info, word: string): boolean {
 
 function colorOf(world: World, info: Info, word: string): string | undefined {
   const entry = world.lookup(word, info.line) ?? world.lookup(`${word}_`, info.line);
-  if (entry?.line.color) return entry.line.color;
+  const color = entry && world.colorOf(entry.line);
+  if (color) return color;
   return isNudge(word) ? colorOf(world, info, word.slice(1)) : undefined;
 }

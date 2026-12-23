@@ -1,6 +1,7 @@
 import type { ViewOf } from '../math/world-types';
 import { region } from './contour';
 import type { Frame } from './frame';
+import { spotsFor } from './labels';
 import { once, type Brush, type Ctx, type Near, type Picture, type Setting } from './picture';
 import { graph, path, type Path, type Traced } from './sample';
 import { ticksFor } from './ticks';
@@ -22,7 +23,8 @@ export function curve({ f, along, name }: ViewOf<'curve'>, setting: Setting): Pi
       return spot && { ...spot.at, says: [[name, spot.t], [other, f(spot.t)]] };
     },
     ...(along === 'x' && { over: f }),
-    label: lastSeen(traced.paths, frame)
+    spots: spotsFor(traced.paths, frame),
+    paths: traced.paths
   };
 }
 
@@ -52,7 +54,8 @@ export function trace({ f, domain, name }: ViewOf<'trace'>, { frame, names }: Se
       const [u, v] = f(spot.t);
       return { ...spot.at, says: [[name, spot.t], [names[0], u], [names[1], v]] };
     },
-    label: lastSeen(traced.paths, frame)
+    spots: spotsFor(traced.paths, frame),
+    paths: traced.paths
   };
 }
 
@@ -78,7 +81,8 @@ export function implicit({ f, op }: ViewOf<'implicit'>, { frame, names }: Settin
       const { at } = spot;
       return { ...at, says: [[names[0], frame.u(at.x)], [names[1], frame.v(at.y)]] };
     },
-    label: lastSeen(edge, frame)
+    spots: spotsFor(edge, frame),
+    paths: edge
   };
 }
 
@@ -195,20 +199,4 @@ export function nearest(
     }
   });
   return best;
-}
-
-/** Room a name needs around it. */
-const MARGIN = 14;
-
-/** Where the lines are seen last, going from left to right. */
-function lastSeen(paths: readonly Path[], { w, h }: Frame): { x: number; y: number } | undefined {
-  let last: { x: number; y: number } | undefined;
-  for (const p of paths) {
-    for (let k = 0; k < p.length; k += 2) {
-      const [x, y] = [p[k], p[k + 1]];
-      if (x < 0 || x > w || y < MARGIN || y > h - MARGIN) continue;
-      if (!last || x > last.x) last = { x, y };
-    }
-  }
-  return last;
 }

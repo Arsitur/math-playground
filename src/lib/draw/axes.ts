@@ -134,7 +134,8 @@ export function paintNumbers(ctx: Ctx, frame: Frame, look: AxesLook, colors: Col
   if (look.ticks[0] !== 'none') {
     for (const u of across.major) {
       const x = frame.x(u);
-      if ((u === 0 && hasX && hasY) || x < 12 || x > w - (hasX ? 24 : 12)) continue;
+      // the other axis runs right through its zero
+      if ((u === 0 && hasY) || x < 12 || x > w - (hasX ? 24 : 12)) continue;
       paintText(ctx, across.write(u), x, y, muted, { size: NUMBER });
     }
   }
@@ -146,7 +147,7 @@ export function paintNumbers(ctx: Ctx, frame: Frame, look: AxesLook, colors: Col
     const align = isLeft ? 'left' : 'right';
     for (const v of up.major) {
       const at = frame.y(v);
-      if ((v === 0 && hasX && hasY) || at < (hasY ? 22 : 10) || at > h - 10) continue;
+      if ((v === 0 && hasX) || at < (hasY ? 22 : 10) || at > h - 10) continue;
       paintText(ctx, up.write(v), x, at, muted, { size: NUMBER, align });
     }
   }

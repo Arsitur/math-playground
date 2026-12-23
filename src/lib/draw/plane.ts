@@ -1,4 +1,4 @@
-import type { Color } from '../board/types';
+import type { Color, MathRow } from '../board/types';
 import type { View } from '../math/world-types';
 import type { Colors } from '../theme/theme.svelte';
 import { field, slopes } from './arrows';
@@ -49,6 +49,62 @@ export function pictureOf(view: View, setting: Setting): Picture {
     case 'grid':
       return NOTHING;
   }
+}
+
+/** Which of the views of a line are drawn: the obvious ones, or those that somebody asked for. */
+export function chosen(views: readonly View[], as?: MathRow['as']): readonly View[] {
+  const wanted = as === 'map' || as === 'field' ? views.filter(({ k }) => k === as) : [];
+  return wanted.length ? wanted : views.filter(({ other }) => !other);
+}
+
+/** One of the ways in which a row can be drawn. The first is what it does by itself. */
+export interface Look {
+  as: MathRow['as'];
+  label: string;
+}
+
+/** The ways in which these views can be drawn, when there is more than one. */
+export function looksOf(views: readonly View[]): readonly Look[] {
+  const kinds = new Set(views.map(({ k }) => k));
+  if (kinds.has('field') && kinds.has('map')) {
+    return [
+      { as: undefined, label: 'Arrows' },
+      { as: 'map', label: 'Moved grid' }
+    ];
+  }
+  if (kinds.has('height')) {
+    return [
+      { as: undefined, label: 'Both' },
+      { as: 'heat', label: 'Heat' },
+      { as: 'contours', label: 'Lines' }
+    ];
+  }
+  if (kinds.has('dots')) {
+    return [
+      { as: undefined, label: 'Auto' },
+      { as: 'dots', label: 'Dots' },
+      { as: 'line', label: 'Line' },
+      { as: 'bars', label: 'Bars' }
+    ];
+  }
+  if (kinds.has('curve') && !kinds.has('area')) {
+    return [
+      { as: undefined, label: 'Line' },
+      { as: 'fill', label: 'Filled' }
+    ];
+  }
+  const [only] = views;
+  if (views.length === 1 && only.k === 'shapes' && only.n > 0) {
+    const { k } = only.at(0);
+    const at = k === 'point' ? undefined : 'point';
+    if (k === 'point' || k === 'arrow') {
+      return [
+        { as: at, label: 'Point' },
+        { as: k === 'arrow' ? undefined : 'arrow', label: 'Arrow' }
+      ];
+    }
+  }
+  return [];
 }
 
 const WIDTH = 2.5;

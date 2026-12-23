@@ -2,6 +2,8 @@ import type { MathRow } from '../board/types';
 import type { Colors } from '../theme/theme.svelte';
 import type { Ramp } from './colors';
 import type { Frame } from './frame';
+import type { Spot } from './labels';
+import type { Path } from './sample';
 
 export type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
 
@@ -55,8 +57,10 @@ export interface Picture {
   over?(u: number): number;
   /** The line that passes through a place, for fields. */
   through?(x: number, y: number): Path2D;
-  /** Where its name can stand. */
-  label?: { x: number; y: number };
+  /** Where its name can stand, the best place first. */
+  spots?: readonly Spot[];
+  /** Its lines, for names that keep clear of them. */
+  paths?: readonly Path[];
 }
 
 /** Works something out the first time it is needed. */

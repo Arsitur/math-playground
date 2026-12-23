@@ -93,9 +93,22 @@ const row = fields<MathRow>({
   src: source,
   ref: maybe(id),
   color: maybe(color),
+  chosen: maybe(flag),
   hidden: maybe(flag),
   as: maybe(
-    oneOf('line', 'dots', 'strips', 'bars', 'fill', 'arrow', 'point', 'heat', 'contours')
+    oneOf(
+      'line',
+      'dots',
+      'strips',
+      'bars',
+      'fill',
+      'arrow',
+      'point',
+      'heat',
+      'contours',
+      'field',
+      'map'
+    )
   ),
   width: maybe(number(0, 200)),
   opacity: maybe(number(0, 1))
@@ -159,6 +172,7 @@ const CHECKS: { [T in ObjectType]: Check<Own<T>> } = {
     axes: flag,
     even: flag,
     ticks: pair(oneOf('plain', 'pi', 'none'), oneOf('plain', 'pi', 'none')),
+    bare: maybe(flag),
     tie: maybe(fields({ x: maybe(name), y: maybe(name), scale: maybe(name) }))
   }),
   space: fields<Own<'space'>>({

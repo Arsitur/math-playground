@@ -59,9 +59,25 @@ export interface MathRow {
    */
   ref?: string;
   color?: Color;
+  /**
+   * Somebody picked that colour. Otherwise it is only a suggestion: a line that has a colour where
+   * it was written keeps it, and fields and heat maps use a scale of their own.
+   */
+  chosen?: boolean;
   hidden?: boolean;
   /** How to draw it, when the default guess is not what the person wants. */
-  as?: 'line' | 'dots' | 'strips' | 'bars' | 'fill' | 'arrow' | 'point' | 'heat' | 'contours';
+  as?:
+    | 'line'
+    | 'dots'
+    | 'strips'
+    | 'bars'
+    | 'fill'
+    | 'arrow'
+    | 'point'
+    | 'heat'
+    | 'contours'
+    | 'field'
+    | 'map';
   width?: number;
   opacity?: number;
 }
@@ -102,6 +118,8 @@ export interface PlaneObject extends Base {
   even: boolean;
   /** Numbers along the axis: plain, or in multiples of π. */
   ticks: ['plain' | 'pi' | 'none', 'plain' | 'pi' | 'none'];
+  /** Curves without their names next to them. */
+  bare?: boolean;
   /** Planes that share a tie move together. `x`/`y`: same range. `scale`: same unit length. */
   tie?: { x?: string; y?: string; scale?: string };
 }

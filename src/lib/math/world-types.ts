@@ -28,6 +28,11 @@ export interface Line {
    * curve, not a definition of `y`.
    */
   coords?: readonly string[];
+  /**
+   * Shows the line with this id: for as long as there is one, this is only another place to look at
+   * it, and `src` is a copy. When the original is gone, this becomes a line like any other.
+   */
+  ref?: string;
 }
 
 /** Someone's idea, nested or not. `parent` is the idea around it. */

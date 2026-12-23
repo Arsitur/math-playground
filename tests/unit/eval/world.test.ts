@@ -1,4 +1,5 @@
 import { describe, expect, test, vi } from 'vitest';
+import type { ViewOf } from '../../../src/lib/math/world-types';
 import { Sheet } from './sheet';
 
 /** What happens when things change. */
@@ -228,5 +229,116 @@ describe('while something is dragged', () => {
     sheet.world.quick = false;
     expect(heard).toHaveBeenCalledWith([id]);
     expect(sheet.read(id).parts[0].exact).toBe('\\frac{8}{3}');
+  });
+});
+
+describe('lines that show another line', () => {
+  const AT = { owner: 'plane', idea: null, at: { x: 0, y: 0 }, order: 0 };
+  const echo = (sheet: Sheet, id: string, ref: string, coords?: string[], src = '') =>
+    sheet.world.set({ ...AT, id, src, ref, coords });
+  const curveOf = (sheet: Sheet, id: string) => (sheet.world.view(id)[0] as ViewOf<'curve'>).f;
+
+  test('say what the original says, and hear when it changes', () => {
+    const sheet = new Sheet('a = 2', 'f(x) = a x');
+    echo(sheet, 'row', 'line1', ['x', 'y']);
+    const heard: string[] = [];
+    sheet.world.subscribe((lines) => heard.push(...lines));
+    expect(curveOf(sheet, 'row')(3)).toBe(6);
+    // showing it does not define f a second time
+    expect(sheet.world.read('line1').parts[0].kind).toBe('function');
+    sheet.rewrite('line0', 'a = 5');
+    expect(heard).toContain('row');
+    expect(curveOf(sheet, 'row')(3)).toBe(15);
+    sheet.rewrite('line1', 'f(x) = x^2');
+    expect(curveOf(sheet, 'row')(3)).toBe(9);
+  });
+
+  test('speak for themselves once it is gone, and stop when it is back', () => {
+    const sheet = new Sheet('f(x) = x^2');
+    const { line } = sheet.world.lines.get('line0')!;
+    echo(sheet, 'row', 'line0', ['x', 'y'], 'f(x)=x^3');
+    expect(curveOf(sheet, 'row')(2)).toBe(4);
+    sheet.world.delete('line0');
+    expect(sheet.read('row').parts[0].name).toBe('f');
+    expect(curveOf(sheet, 'row')(2)).toBe(8);
+    // now it is a definition, so everybody else can use it
+    expect(sheet.number('f(2)')).toBe(8);
+    sheet.world.set(line);
+    expect(sheet.number('f(2)')).toBe(4);
+    expect(curveOf(sheet, 'row')(2)).toBe(4);
+  });
+
+  test('may come before the line they show', () => {
+    const sheet = new Sheet();
+    echo(sheet, 'row', 'later');
+    expect(sheet.world.read('row').state).toBe('empty');
+    sheet.world.set({ ...AT, id: 'later', owner: 'note', src: '2+3' });
+    expect(sheet.world.read('row').parts[0].value).toBe(5);
+  });
+
+  test('give the name the colour it is drawn in, unless it has one of its own', () => {
+    const sheet = new Sheet('f(x) = x^2');
+    const user = sheet.write('sum_{x=0}^{3} f(x)');
+    const color = () => sheet.world.tokens(user).find(({ ref }) => ref === 'line0')?.color;
+    expect(color()).toBeUndefined();
+    const heard: string[] = [];
+    sheet.world.subscribe((lines) => heard.push(...lines));
+    sheet.world.set({ ...AT, id: 'row', ref: 'line0', src: '', color: 'blue' });
+    expect(heard).toContain(user);
+    expect(color()).toBe('blue');
+    sheet.world.set({ ...AT, id: 'row', ref: 'line0', src: '', color: 'green' });
+    expect(color()).toBe('green');
+    const { line } = sheet.world.lines.get('line0')!;
+    sheet.world.set({ ...line, color: 'red' });
+    expect(color()).toBe('red');
+    sheet.world.set(line);
+    expect(color()).toBe('green');
+    sheet.world.delete('row');
+    expect(color()).toBeUndefined();
+  });
+});
+
+describe('the axes a line would choose for itself', () => {
+  const axes = (...lines: string[]) => {
+    const sheet = new Sheet(...lines);
+    return sheet.world.axes(`line${lines.length - 1}`).join(' ');
+  };
+
+  test.each([
+    ['f(x) = x^2', 'x y'],
+    ['v(t) = t(8 - t)', 't y'],
+    ['g(y) = y^2', 'x y'],
+    ['t^2 + 1', 't y'],
+    ['r(theta) = 1 + cos(theta)', 'x y'],
+    ['x^2 + y^2 = 4', 'x y'],
+    ['u^2 + v^2 = 4', 'u v'],
+    ['f(x, y) = x y', 'x y'],
+    ['g(u, v) = u v', 'u v'],
+    ['P = (1, 2)', 'x y'],
+    ['P = (1, 2, 3)', 'x y z'],
+    ['p(t) = (cos t, sin t)', 'x y'],
+    ['p(t) = (cos t, sin t, t)', 'x y z'],
+    ['s(u, v) = (u, v, u v)', 'x y z'],
+    ['x^2 + y^2 + z^2 = 9', 'x y z'],
+    ['M = [1, 1; 0, 1]', 'x y'],
+    ['dy/dx = x - y', 'x y'],
+    ['x = 0 -> 3', 'x y'],
+    ['t = 0 -> 3', 't y'],
+    ['a = 2', ''],
+    ['2 + 3', '']
+  ])('%s', (line, names) => expect(axes(line)).toBe(names));
+
+  test('of what is made of pieces', () => {
+    expect(axes('t = 0 -> 3', 'dt = 0.5', 't^2 dt')).toBe('t y');
+    expect(axes('t = 0 -> 3', 'dt = 0.5', 'sum t^2 dt')).toBe('t y');
+    expect(axes('r = 0 -> 3', 'dr = 0.5', 'ring((0,0), r, dr)')).toBe('x y');
+  });
+
+  test('and where a name runs, seen from a line', () => {
+    const sheet = new Sheet('x = 0 -> 3', 'f(x) = x^2');
+    expect(sheet.world.runs('line1', 'x')).toEqual([0, 3]);
+    expect(sheet.world.runs('line1', 't')).toBeUndefined();
+    sheet.rewrite('line0', 'x = 5 -> 1');
+    expect(sheet.world.runs('line1', 'x')).toEqual([1, 5]);
   });
 });
