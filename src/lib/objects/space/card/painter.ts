@@ -1,0 +1,454 @@
+import {
+  BufferAttribute,
+  BufferGeometry,
+  Camera,
+  DoubleSide,
+  DynamicDrawUsage,
+  GLSL3,
+  InstancedBufferAttribute,
+  InstancedBufferGeometry,
+  Matrix4,
+  Mesh,
+  RawShaderMaterial,
+  Scene,
+  Vector2,
+  Vector3,
+  Vector4,
+  WebGLRenderer,
+  type IUniform
+} from 'three';
+import type { FloorGrid } from '../axes';
+import { plus, unit, type Lens, type Part, type V3 } from '../lens';
+import { backToFront, type Blocks, type Dots, type Piece, type Strokes } from '../model';
+import * as shaders from './shaders';
+
+/** More pixels than this are not worth what they cost: the picture is stretched a little instead. */
+const MOST = 7e6;
+/** After this long the card gives back what a very large picture needed (ms). */
+const PATIENCE = 6000;
+
+/** What one picture of a space looks like, apart from what is in it. */
+export interface Shot {
+  lens: Lens;
+  /** Which part of the picture, and on how many pixels. */
+  part: Part;
+  width: number;
+  height: number;
+  /** Lines on the floor with their colours, from 0 to 1, or no lines. */
+  floor: { grid: FloorGrid; strong: Ink; weak: Ink } | null;
+  paper: Ink;
+  /** The thin lines on surfaces. */
+  thread: Ink;
+}
+export type Ink = readonly [r: number, g: number, b: number, a: number];
+
+const uniforms = {
+  lens: { value: new Matrix4() },
+  size: { value: new Vector3() },
+  light: { value: new Vector3() },
+  back: { value: new Vector3() },
+  thread: { value: new Vector3() },
+  paper: { value: new Vector3() },
+  pixels: { value: new Vector2() },
+  fine: { value: 1 },
+  level: { value: 0 },
+  strong: { value: new Vector4() },
+  weak: { value: new Vector4() },
+  strongInk: { value: new Vector4() },
+  weakInk: { value: new Vector4() }
+} satisfies Record<string, IUniform>;
+
+type Shader = keyof typeof shaders;
+function material(name: Shader, more: Partial<RawShaderMaterial> = {}): RawShaderMaterial {
+  const { vertex, fragment } = shaders[name];
+  return new RawShaderMaterial({
+    glslVersion: GLSL3,
+    vertexShader: vertex,
+    fragmentShader: fragment,
+    uniforms,
+    transparent: true,
+    side: DoubleSide,
+    ...more
+  });
+}
+
+/** The one renderer that all spaces share. Throws when the browser has no WebGL. */
+export class Painter {
+  readonly #renderer: WebGLRenderer;
+  readonly #camera = new Camera();
+  #largest = 0;
+  #timer: ReturnType<typeof setTimeout> | undefined;
+  isLost = false;
+
+  readonly materials = {
+    skin: material('skin'),
+    stroke: material('stroke'),
+    tip: material('tip'),
+    dot: material('dot'),
+    block: material('block'),
+    // only how far away they are, so that one sees through columns but not into them
+    hull: material('block', { colorWrite: false }),
+    floor: material('floor', { depthWrite: false })
+  };
+
+  /** `onchange` is called when everything has to be painted again. */
+  constructor(onchange: () => void) {
+    const canvas = document.createElement('canvas');
+    this.#renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true });
+    this.#renderer.setPixelRatio(1);
+    this.#renderer.setClearColor(0x000000, 0);
+    this.#renderer.setScissorTest(true);
+    canvas.addEventListener('webglcontextlost', () => (this.isLost = true));
+    canvas.addEventListener('webglcontextrestored', () => {
+      this.isLost = false;
+      onchange();
+    });
+  }
+
+  /** What the card holds for one space. */
+  open(): Bundle {
+    return new Bundle(this);
+  }
+
+  /** Paints a space, and puts it onto a canvas whose units are those of the picture. */
+  paint(to: CanvasRenderingContext2D, scene: Scene, shot: Shot): void {
+    if (this.isLost) return;
+    const { lens, part, floor, paper, thread } = shot;
+    const much = Math.min(1, Math.sqrt(MOST / (shot.width * shot.height)));
+    const width = Math.max(1, Math.round(shot.width * much));
+    const height = Math.max(1, Math.round(shot.height * much));
+    this.#makeRoom(width, height);
+
+    const { right, up, back } = lens;
+    const light = unit(plus(plus(back, right, -0.62), up, 0.78));
+    uniforms.lens.value.fromArray(lens.matrix(part));
+    uniforms.size.value.set(...lens.room.size);
+    uniforms.light.value.set(...light);
+    uniforms.back.value.set(...back);
+    uniforms.pixels.value.set(width, height);
+    uniforms.fine.value = width / part.w;
+    uniforms.paper.value.set(paper[0], paper[1], paper[2]);
+    uniforms.thread.value.set(thread[0], thread[1], thread[2]);
+    uniforms.level.value = lens.room.base[2];
+    if (floor) {
+      uniforms.strong.value.set(...floor.grid.strong);
+      uniforms.weak.value.set(...floor.grid.fine);
+      uniforms.strongInk.value.set(...floor.strong);
+      uniforms.weakInk.value.set(...floor.weak);
+    }
+
+    const renderer = this.#renderer;
+    renderer.setViewport(0, 0, width, height);
+    renderer.setScissor(0, 0, width, height);
+    renderer.render(scene, this.#camera);
+    const { domElement: from } = renderer;
+    to.drawImage(from, 0, from.height - height, width, height, part.x, part.y, part.w, part.h);
+  }
+
+  /** Only grows, because spaces of different sizes take turns. When it stays too large, it shrinks. */
+  #makeRoom(width: number, height: number): void {
+    const { domElement: canvas } = this.#renderer;
+    if (width > canvas.width || height > canvas.height) {
+      this.#renderer.setSize(Math.max(width, canvas.width), Math.max(height, canvas.height), false);
+    }
+    this.#largest = Math.max(this.#largest, width, height);
+    this.#timer ??= setTimeout(() => {
+      this.#timer = undefined;
+      const side = this.#largest;
+      this.#largest = 0;
+      if (side * 1.5 < Math.max(canvas.width, canvas.height)) this.#renderer.setSize(side, side, false);
+    }, PATIENCE);
+  }
+}
+
+type Layout = Readonly<Record<string, number>>;
+
+/** Numbers on the card, so many for each thing. There is room for more than are used. */
+class Table {
+  readonly #on: readonly BufferGeometry[];
+  readonly #layout: Layout;
+  #room = 0;
+
+  constructor(on: readonly BufferGeometry[], layout: Layout) {
+    this.#on = on;
+    this.#layout = layout;
+  }
+
+  /** Makes room for `n`. What was there is gone. */
+  open(n: number): void {
+    if (n <= this.#room && this.#room < 4 * n + 4096) return;
+    this.#room = Math.ceil(n * 1.25) + 64;
+    // the old ones are given back before new ones take their place
+    for (const geometry of this.#on) geometry.dispose();
+    for (const [name, size] of Object.entries(this.#layout)) {
+      const isInk = name === 'ink';
+      const array = isInk ? new Uint8Array(4 * this.#room) : new Float32Array(size * this.#room);
+      const isInstanced = this.#on[0] instanceof InstancedBufferGeometry;
+      const attribute = new (isInstanced ? InstancedBufferAttribute : BufferAttribute)(array, size, isInk);
+      attribute.setUsage(DynamicDrawUsage);
+      for (const geometry of this.#on) geometry.setAttribute(name, attribute);
+    }
+  }
+
+  numbers(name: string): Float32Array {
+    return this.#attribute(name).array as Float32Array;
+  }
+  get ink(): Uint32Array {
+    return new Uint32Array(this.#attribute('ink').array.buffer);
+  }
+
+  /** The first `n` are new. */
+  close(n: number): void {
+    for (const name of Object.keys(this.#layout)) {
+      const attribute = this.#attribute(name);
+      attribute.clearUpdateRanges();
+      attribute.addUpdateRange(0, n * attribute.itemSize);
+      attribute.needsUpdate = true;
+    }
+  }
+
+  #attribute(name: string): BufferAttribute {
+    return this.#on[0].getAttribute(name) as BufferAttribute;
+  }
+}
+
+/** The same little form many times, with a few numbers for each of them. */
+class Many {
+  readonly geometries: readonly InstancedBufferGeometry[];
+  readonly #table: Table;
+
+  constructor(forms: readonly Form[], layout: Layout) {
+    this.geometries = forms.map(({ index, ...attributes }) => {
+      const geometry = new InstancedBufferGeometry();
+      for (const [name, { size, numbers }] of Object.entries(attributes as Record<string, Column>)) {
+        geometry.setAttribute(name, new BufferAttribute(Float32Array.from(numbers), size));
+      }
+      geometry.setIndex([...index]);
+      geometry.instanceCount = 0;
+      return geometry;
+    });
+    this.#table = new Table(this.geometries, layout);
+  }
+
+  /** Puts all of these one after the other. */
+  fill<T extends { n: number; ink: Uint32Array }>(all: readonly T[], names: Readonly<Record<string, keyof T>>): void {
+    const n = all.reduce((sum, one) => sum + one.n, 0);
+    for (const geometry of this.geometries) geometry.instanceCount = n;
+    if (!n) return;
+    this.#table.open(n);
+    let at = 0;
+    const ink = this.#table.ink;
+    for (const one of all) {
+      ink.set(one.ink, at);
+      for (const [name, from] of Object.entries(names)) {
+        const numbers = one[from] as Float32Array;
+        this.#table.numbers(name).set(numbers, (at * numbers.length) / one.n);
+      }
+      at += one.n;
+    }
+    this.#table.close(n);
+  }
+
+  free(): void {
+    for (const geometry of this.geometries) geometry.dispose();
+  }
+}
+
+interface Column {
+  size: number;
+  numbers: readonly number[];
+}
+type Form = { index: readonly number[] } & Readonly<Record<string, Column | readonly number[]>>;
+
+const QUAD = [0, 1, 2, 0, 2, 3];
+const STROKE: Form = { corner: { size: 2, numbers: [0, -1, 1, -1, 1, 1, 0, 1] }, index: QUAD };
+const TIP: Form = { corner: { size: 2, numbers: [0, 0, 1, 1, 1, -1] }, index: [0, 1, 2] };
+
+const ROUND = 26;
+const DOT: Form = {
+  corner: {
+    size: 2,
+    numbers: Array.from({ length: ROUND }, (_, k) => {
+      const turn = (2 * Math.PI * k) / ROUND;
+      return [Math.cos(turn), Math.sin(turn)];
+    }).flat()
+  },
+  index: Array.from({ length: ROUND - 2 }, (_, k) => [0, k + 1, k + 2]).flat()
+};
+
+/** A cube from 0 to 1 whose sides each have their own corners. */
+const BLOCK: Form = (() => {
+  const [corner, side, face, index]: [number[], number[], number[], number[]] = [[], [], [], []];
+  for (let axis = 0; axis < 3; axis++) {
+    for (const end of [0, 1]) {
+      const first = corner.length / 3;
+      for (const [s, t] of [[0, 0], [1, 0], [1, 1], [0, 1]]) {
+        const at = [0, 0, 0];
+        at[axis] = end;
+        at[(axis + 1) % 3] = s;
+        at[(axis + 2) % 3] = t;
+        corner.push(...at);
+        side.push(...[0, 1, 2].map((k) => (k === axis ? 2 * end - 1 : 0)));
+        face.push(s, t);
+      }
+      index.push(...QUAD.map((k) => first + k));
+    }
+  }
+  return {
+    corner: { size: 3, numbers: corner },
+    side: { size: 3, numbers: side },
+    face: { size: 2, numbers: face },
+    index
+  };
+})();
+
+/** In which order things are painted: what one cannot see through first. */
+const ORDER = { hull: 0, block: 1, stroke: 2, tip: 3, dot: 4, behind: 5, floor: 6, before: 7 };
+
+/** What the card holds for one space. */
+export class Bundle {
+  readonly #scene = new Scene();
+  readonly #blocks = new Many([BLOCK], { start: 3, far: 3, ink: 4 });
+  readonly #strokes = new Many([STROKE, TIP], { a: 3, b: 3, form: 2, ink: 4 });
+  readonly #dots = new Many([DOT], { at: 3, wide: 1, ink: 4 });
+  readonly #floor: Mesh;
+  readonly #hull: Mesh;
+
+  /** Surfaces: all of them are one, or they could not be sorted from back to front. */
+  readonly #behind = new BufferGeometry();
+  readonly #before = new BufferGeometry();
+  readonly #skins = new Table([this.#behind, this.#before], { at: 3, normal: 3, net: 3, bold: 1, ink: 4 });
+  #index = new Uint32Array(0);
+  #triangles = 0;
+  /** From where they were sorted. */
+  #sorted: readonly [V3, number] | null = null;
+  #shown: readonly Piece[] | null = null;
+  readonly #painter: Painter;
+
+  constructor(painter: Painter) {
+    this.#painter = painter;
+    const { materials } = painter;
+    const add = (geometry: BufferGeometry, name: keyof typeof materials, order: number): Mesh => {
+      const mesh = new Mesh(geometry, materials[name]);
+      mesh.renderOrder = order;
+      mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
+      this.#scene.add(mesh);
+      return mesh;
+    };
+    this.#hull = add(this.#blocks.geometries[0], 'hull', ORDER.hull);
+    add(this.#blocks.geometries[0], 'block', ORDER.block);
+    add(this.#strokes.geometries[0], 'stroke', ORDER.stroke);
+    add(this.#strokes.geometries[1], 'tip', ORDER.tip);
+    add(this.#dots.geometries[0], 'dot', ORDER.dot);
+    add(this.#behind, 'skin', ORDER.behind);
+    add(this.#before, 'skin', ORDER.before);
+    const quad = new BufferGeometry();
+    quad.setAttribute('corner', new BufferAttribute(Float32Array.of(-1, -1, 1, -1, 1, 1, -1, 1), 2));
+    quad.setIndex(QUAD);
+    this.#floor = add(quad, 'floor', ORDER.floor);
+  }
+
+  /** Gives the card what it needs for these. The same list again costs nothing. */
+  hold(pieces: readonly Piece[]): void {
+    if (pieces === this.#shown) return;
+    const before = this.#shown;
+    this.#shown = pieces;
+    const of = <K extends keyof Piece>(all: readonly Piece[] | null, kind: K) =>
+      (all ?? []).flatMap((piece) => (piece[kind] ? [piece[kind]] : [])) as NonNullable<Piece[K]>[];
+    /** Only what is not the same as last time. */
+    const has = <K extends keyof Piece>(kind: K, use: (now: NonNullable<Piece[K]>[]) => void) => {
+      const [was, now] = [of(before, kind), of(pieces, kind)];
+      if (before && was.length === now.length && was.every((one, k) => one === now[k])) return;
+      use(now);
+    };
+    has('blocks', (all) => {
+      this.#blocks.fill<Blocks>(all, { start: 'from', far: 'size' });
+      this.#hull.visible = all.some(({ ink }) => ink.some((c) => c >>> 24 < 255));
+    });
+    has('strokes', (all) => this.#fillStrokes(all));
+    has('dots', (all) => this.#dots.fill<Dots>(all, { at: 'at', wide: 'size' }));
+    has('skins', (all) => this.#fillSkins(all.flat()));
+  }
+
+  /** Paints what it holds. */
+  paint(to: CanvasRenderingContext2D, shot: Shot): void {
+    const { back } = shot.lens.scaled;
+    const floor = shot.lens.room.base[2];
+    const known = this.#sorted;
+    if (this.#triangles && !(known && known[1] === floor && known[0].every((x, k) => x === back[k]))) {
+      const index = this.#behind.index!;
+      const at = this.#skins.numbers('at');
+      const behind = backToFront(at, this.#index, this.#triangles, back, floor, index.array as Uint32Array);
+      this.#behind.setDrawRange(0, 3 * behind);
+      this.#before.setDrawRange(3 * behind, 3 * (this.#triangles - behind));
+      index.clearUpdateRanges();
+      index.addUpdateRange(0, 3 * this.#triangles);
+      index.needsUpdate = true;
+      this.#sorted = [back, floor];
+    }
+    this.#floor.visible = shot.floor !== null;
+    this.#painter.paint(to, this.#scene, shot);
+  }
+
+  free(): void {
+    for (const many of [this.#blocks, this.#strokes, this.#dots]) many.free();
+    for (const geometry of [this.#behind, this.#before, this.#floor.geometry]) geometry.dispose();
+    this.#scene.clear();
+  }
+
+  #fillStrokes(all: readonly Strokes[]): void {
+    // from where to where, as two columns
+    const split = all.map(({ n, ends, form, ink }) => {
+      const [a, b] = [new Float32Array(3 * n), new Float32Array(3 * n)];
+      for (let i = 0; i < 3 * n; i += 3) {
+        for (let k = 0; k < 3; k++) {
+          a[i + k] = ends[2 * i + k];
+          b[i + k] = ends[2 * i + 3 + k];
+        }
+      }
+      return { n, a, b, form, ink };
+    });
+    this.#strokes.fill(split, { a: 'a', b: 'b', form: 'form' });
+  }
+
+  #fillSkins(all: NonNullable<Piece['skins']>): void {
+    let [corners, triangles] = [0, 0];
+    for (const { skin } of all) {
+      corners += skin.at.length / 3;
+      triangles += skin.index.length / 3;
+    }
+    this.#triangles = triangles;
+    this.#sorted = null;
+    this.#behind.setDrawRange(0, 0);
+    this.#before.setDrawRange(0, 0);
+    if (!triangles) return;
+    this.#skins.open(corners);
+    if (3 * triangles > this.#index.length || !this.#behind.index) {
+      this.#index = new Uint32Array(Math.ceil(3.6 * triangles) + 192);
+      this.#behind.dispose();
+      this.#before.dispose();
+      const index = new BufferAttribute(new Uint32Array(this.#index.length), 1);
+      index.setUsage(DynamicDrawUsage);
+      this.#behind.setIndex(index);
+      this.#before.setIndex(index);
+    }
+    const [at, normal, net] = ['at', 'normal', 'net'].map((name) => this.#skins.numbers(name));
+    const bold = this.#skins.numbers('bold');
+    const ink = this.#skins.ink;
+    let [corner, used] = [0, 0];
+    for (const { skin, ink: own, net: strength } of all) {
+      const n = skin.at.length / 3;
+      at.set(skin.at, 3 * corner);
+      normal.set(skin.normal, 3 * corner);
+      net.set(skin.net, 3 * corner);
+      ink.set(own, corner);
+      bold.fill(strength, corner, corner + n);
+      const { index } = skin;
+      for (let i = 0; i < index.length; i++) this.#index[used + i] = index[i] + corner;
+      used += index.length;
+      corner += n;
+    }
+    this.#skins.close(corners);
+  }
+}
