@@ -1,14 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
-import {
-  Axis,
-  beside,
-  layoutOf,
-  packed,
-  zoomOf,
-  type Look,
-  type Tag
-} from '../../../src/lib/objects/maps/layout';
+import { Axis, layoutOf, zoomOf, type Look } from '../../../src/lib/objects/maps/layout';
 
 const look = (init: Partial<Look> = {}): Look => ({
   w: 580,
@@ -89,49 +81,5 @@ describe('small steps, magnified', () => {
   it('are nothing without a step', () => {
     expect(zoomOf([0, 0], 0, strip)).toBeNull();
     expect(zoomOf([NaN, NaN], NaN, strip)).toBeNull();
-  });
-});
-
-describe('words over a line', () => {
-  it('stand before and after their place', () => {
-    const tags: Tag[] = [
-      { x: 100, w: 40, side: -1 },
-      { x: 110, w: 60, side: 1 }
-    ];
-    expect(packed(tags, 0, 300)).toEqual([50, 120]);
-  });
-
-  it('change sides where there is no room', () => {
-    const tags: Tag[] = [
-      { x: 10, w: 40, side: -1 },
-      { x: 14, w: 60, side: 1 }
-    ];
-    const [first, second] = packed(tags, 0, 300);
-    expect(first).toBeGreaterThanOrEqual(10);
-    expect(second).toBeGreaterThanOrEqual(first + 40);
-  });
-
-  it('never cover each other, and stay on the line when there is room for all', async () => {
-    const tag = fc.record({
-      x: fc.integer({ min: 0, max: 400 }),
-      w: fc.integer({ min: 10, max: 120 }),
-      side: fc.constantFrom<Tag['side']>(-1, 0, 1)
-    });
-    await fc.assert(
-      fc.property(tag, tag, (a, b) => {
-        const lefts = packed([a, b], 0, 400);
-        expect(lefts[1]).toBeGreaterThanOrEqual(lefts[0] + a.w);
-        expect(lefts[0]).toBeGreaterThanOrEqual(-1e-9);
-        expect(lefts[1] + b.w).toBeLessThanOrEqual(400 + 1e-9);
-      })
-    );
-  });
-
-  it('stand inside a wide step and beside a short one', () => {
-    const strip = { left: 0, right: 200 };
-    expect(beside(20, 180, 80, strip)).toMatchObject({ side: 0, x: 100 });
-    expect(beside(20, 40, 80, strip)).toMatchObject({ side: 1, x: 40 });
-    expect(beside(60, 40, 80, strip)).toMatchObject({ side: 1, x: 60 });
-    expect(beside(150, 130, 80, strip)).toMatchObject({ side: -1, x: 130 });
   });
 });

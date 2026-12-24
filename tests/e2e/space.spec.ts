@@ -1,5 +1,4 @@
-import type { CDPSession } from '@playwright/test';
-import { expect, test, type At } from './desk';
+import { expect, fingers, test, type At } from './desk';
 
 /** Spaces: a surface one can turn in the hand, point at, and drag points in. */
 
@@ -149,9 +148,6 @@ test('without a graphics card it says so, and everything else goes on', async ({
 
 test.describe('with fingers', () => {
   test.use({ hasTouch: true, viewport: { width: 834, height: 1112 } });
-
-  const fingers = (cdp: CDPSession, type: 'touchStart' | 'touchMove' | 'touchEnd', at: At[]) =>
-    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at.map(([x, y], id) => ({ x, y, id })) });
 
   test('one turns it, two come closer, and a tap says what is there', async ({ page, context, desk }) => {
     const id = await desk.make('space', { ...BOX, rows: ['z=x^2+y^2'] });

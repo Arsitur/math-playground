@@ -19,17 +19,18 @@ const usualHeight = (rows: readonly MathRow[], mode: MapsObject['mode']): number
   return heightFor(lines, underneath(mode, lines), gapFor(lines));
 };
 
-/** Number lines with nothing on them but the first. */
-export const empty = (): Maps => ({
+/** Number lines as high as it takes for these rows, and otherwise as usual. */
+export const usual = ({ rows = [], mode = 'neighbours', ...more }: Partial<Maps> = {}): Maps => ({
   type: 'maps',
   w: WIDTH,
-  h: usualHeight([], 'neighbours'),
+  h: usualHeight(rows, mode),
   name: 'x',
   range: [0, 5],
-  rows: [],
+  rows,
   ranges: {},
   at: 2,
-  mode: 'neighbours'
+  mode,
+  ...more
 });
 
 /** As much larger or smaller as the usual height becomes: what somebody made of it stays. */

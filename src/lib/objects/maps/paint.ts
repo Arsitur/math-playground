@@ -4,6 +4,7 @@ import { paintText } from '../../draw/shapes';
 import type { Ticks } from '../../draw/ticks';
 import type { Colors } from '../../theme/theme.svelte';
 import { AIR, type Axis, type Strip } from './layout';
+import { along, curve } from './way';
 
 /** Everything that is painted on number lines. Words over the lines are not: those are typeset. */
 
@@ -12,8 +13,6 @@ export const DOT = 5.5;
 const STEP = 5;
 /** How far the end of a step reaches up and down. */
 const END = 6.5;
-
-type Spot = readonly [x: number, y: number];
 
 /** A line without numbers. */
 export function paintLine(ctx: Ctx, { left, right }: Strip, y: number, colors: Colors): void {
@@ -51,21 +50,6 @@ export function paintNumbers(ctx: Ctx, axis: Axis, ticks: Ticks, y: number, colo
   for (const u of ticks.major) {
     if (axis.has(axis.x(u))) paintText(ctx, ticks.write(u), axis.x(u), y + 15, muted, { size: NUMBER });
   }
-}
-
-/** From a place on one line to a place on another: straight down from the one, straight into the other. */
-export function curve(path: Path2D, [x0, y0]: Spot, [x1, y1]: Spot): void {
-  const bend = (y1 - y0) * 0.48;
-  path.bezierCurveTo(x0, y0 + bend, x1, y1 - bend, x1, y1);
-}
-
-/** Where such a curve is after a part of its way. */
-export function along([x0, y0]: Spot, [x1, y1]: Spot, part: number): Spot {
-  const bend = (y1 - y0) * 0.48;
-  const q = 1 - part;
-  const at = (a: number, b: number, c: number, d: number) =>
-    q * q * q * a + 3 * q * q * part * b + 3 * q * part * part * c + part * part * part * d;
-  return [at(x0, x0, x1, x1), at(y0, y0 + bend, y1 - bend, y1)];
 }
 
 /** What becomes of a step on its way from one line to the next. */

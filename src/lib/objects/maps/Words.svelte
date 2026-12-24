@@ -7,9 +7,11 @@ how long its step is, and by how much it was stretched on the way.
   import { cssColor } from '../../theme/theme.svelte';
   import { numberText } from '../../ui/math/numbers';
   import { markup } from '../../ui/math/render';
-  import { AIR, beside, EDGE, packed, type Strip, type Tag } from './layout';
+  import { AIR, EDGE, type Strip } from './layout';
+  import { wordsOver, type Word } from './over';
   import { changeLatex, closerText, digitsFor, factor, lengthOf, stretch } from './say';
   import type { Line, Scene } from './scene.svelte';
+  import { between, type Span } from './way';
 
   let { scene }: { scene: Scene } = $props();
 
@@ -57,17 +59,16 @@ how long its step is, and by how much it was stretched on the way.
 
   // ——— over the lines ———
 
-  interface Word {
+  interface Says extends Omit<Word, 'w'> {
     key: string;
     name: string | null;
     text: string;
-    x: number;
-    y: number;
-    side: Tag['side'];
   }
 
   /** How wide each of the words is. */
   let widths = $state<Record<string, number>>({});
+  /** From where to where words are, over their line. */
+  const HEIGHTS = [24, 8] as const;
 
   const digits = $derived(
     steps && lines.length > 1
@@ -75,52 +76,64 @@ how long its step is, and by how much it was stretched on the way.
       : 4
   );
 
-  const words = $derived.by((): (Word & { left: number })[] => {
-    const { axes, step, chosen, many } = scene;
+  /** What passes the words over a line, when the lines are reached at these places. */
+  function passing(i: number, places: readonly (readonly number[])[]): Span[] {
+    const { ys } = layout;
+    const [top, bottom] = HEIGHTS.map((up) => ys[i] - up);
+    const all = lines.flatMap(({ from }, k) => {
+      if (from < 0 || from >= i || k < i) return [];
+      return places.map((xs) => between([xs[from], ys[from]], [xs[k], ys[k]], top, bottom));
+    });
+    return all.filter((span) => span !== null);
+  }
+
+  const words = $derived.by((): (Says & { left: number; y: number })[] => {
+    const { axes, step, chosen, many, zoom } = scene;
     if (scene.mode === 'all' && chosen === null) return [];
     const at = chosen === null ? scene.here : many.map((us) => us[chosen]);
+    const starts = at.map((u, i) => axes[i].x(u));
+    const d = lines.map((_, i) => (i ? scene.steps[i] : step));
+    const ends = starts.map((x, i) => x + d[i] * axes[i].k);
+
     return lines.flatMap((line, i) => {
       if (line.problem || !Number.isFinite(at[i])) return [];
-      const y = layout.ys[i];
-      const axis = axes[i];
-      const x = Math.min(Math.max(axis.x(at[i]), axis.left), axis.right);
-      const d = i ? scene.steps[i] : step;
-      const back = steps && d < 0;
-      const value: Word = {
+      const placed = (all: Says[], { left, right }: Strip, places: readonly (readonly number[])[]) => {
+        const sized = all.map((says) => ({ ...says, w: widths[says.key] ?? 40 + 7 * says.text.length }));
+        const lefts = wordsOver(sized, passing(i, places), [left - AIR, right + AIR]);
+        return all.map((says, k) => ({ ...says, left: lefts[k], y: layout.ys[i] }));
+      };
+      const { left, right } = axes[i];
+      const x = Math.min(Math.max(starts[i], left), right);
+      const back = steps && d[i] < 0;
+      const value: Says = {
         key: `${line.id} value`,
         name: line.value && inColor(line, line.value),
         text: `${line.value ? '= ' : ''}${numberText(at[i], 5)}`,
-        x,
-        y,
+        of: [x, x],
         side: back ? 1 : -1
       };
-      if (!steps || !Number.isFinite(d)) return placed([value], layout.main);
-      const says: Word = {
-        ...value,
+      if (!steps || !Number.isFinite(d[i])) return placed([value], layout.main, [starts]);
+      const says: Says = {
         key: `${line.id} step`,
         name: change(line),
-        text: `${change(line) ? '= ' : ''}${numberText(d, i ? digits : 4)}`
+        text: `${change(line) ? '= ' : ''}${numberText(d[i], i ? digits : 4)}`,
+        of: [x, x],
+        side: 0
       };
-      if (lens && scene.zoom) {
-        const { zero, k } = scene.zoom;
-        const end = zero + d * k;
-        const w = widthOf(says);
-        // nothing comes down to the first line
-        const { x, side } = i ? beside(zero, end, w, lens) : { x: (zero + end) / 2, side: 0 as const };
-        return [...placed([value], layout.main), ...placed([{ ...says, x, side }], lens)];
+      if (lens && zoom) {
+        const { zero, k } = zoom;
+        const away = d.map((u) => zero + u * k);
+        const of: Span = [Math.min(zero, away[i]), Math.max(zero, away[i])];
+        return [
+          ...placed([value], layout.main, [starts]),
+          ...placed([{ ...says, of }], lens, [d.map(() => zero), away])
+        ];
       }
-      const after: Word = { ...says, x: x + d * axis.k, side: back ? -1 : 1 };
-      return placed(back ? [after, value] : [value, after], layout.main);
+      const end = Math.min(Math.max(ends[i], left), right);
+      const after: Says = { ...says, of: [end, end], side: back ? -1 : 1 };
+      return placed(back ? [after, value] : [value, after], layout.main, [starts, ends]);
     });
   });
-
-  const widthOf = ({ key, text }: Word) => widths[key] ?? 40 + 7 * text.length;
-
-  function placed(all: Word[], { left, right }: Strip): (Word & { left: number })[] {
-    const tags = all.map((word) => ({ x: word.x, side: word.side, w: widthOf(word) }));
-    const lefts = packed(tags, left - AIR, right + AIR);
-    return all.map((word, k) => ({ ...word, left: lefts[k] }));
-  }
 
   const measure = (text: string) => (element: HTMLElement) => {
     const { offsetWidth: w } = element;

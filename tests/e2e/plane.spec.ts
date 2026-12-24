@@ -1,5 +1,4 @@
-import type { CDPSession } from '@playwright/test';
-import { expect, test, type At } from './desk';
+import { expect, fingers, test, type At } from './desk';
 
 /** Planes, as somebody meets them who has written a line and wants to see it. */
 
@@ -147,9 +146,6 @@ test('a circle around a plane does not come between the plane and the pointer', 
 
 test.describe('with fingers', () => {
   test.use({ hasTouch: true, viewport: { width: 1180, height: 820 } });
-
-  const fingers = (cdp: CDPSession, type: 'touchStart' | 'touchMove' | 'touchEnd', at: At[]) =>
-    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at.map(([x, y], id) => ({ x, y, id })) });
 
   test('gone into with two taps, a plane has all fingers to itself', async ({ page, context, desk }) => {
     const id = await desk.make('plane', { x: -250, y: -200, w: 500, h: 360, rows: ['y=x^2'] });

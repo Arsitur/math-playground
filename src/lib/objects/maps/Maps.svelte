@@ -163,6 +163,7 @@ and zoomed.
 <!-- svelte-ignore a11y_no_static_element_interactions, a11y_click_events_have_key_events -->
 <div
   class="maps"
+  data-fingers={inside ? 'all' : undefined}
   bind:this={root}
   style:cursor={inside ? (taken ? 'grabbing' : 'grab') : undefined}
   onpointerenter={(e) => (over = e.pointerType !== 'touch')}

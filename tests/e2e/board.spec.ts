@@ -1,7 +1,6 @@
 import { readFile } from 'node:fs/promises';
-import type { CDPSession } from '@playwright/test';
 import type { Kind } from '../../src/lib/objects/registry';
-import { expect, test, type At } from './desk';
+import { expect, fingers, test, type At } from './desk';
 
 test('draws, selects, moves, resizes, undoes, and finds it all after a reload', async ({ page, desk }) => {
   await expect(page.getByText('Double-click anywhere and write')).toBeVisible();
@@ -299,9 +298,6 @@ test('zooms around the pointer and never past its limits', async ({ page, desk }
 
 test.describe('with fingers', () => {
   test.use({ hasTouch: true, viewport: { width: 1180, height: 820 } });
-
-  const fingers = (cdp: CDPSession, type: 'touchStart' | 'touchMove' | 'touchEnd', at: At[]) =>
-    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at.map(([x, y], id) => ({ x, y, id })) });
 
   test('draws with one, pinches with two, undoes with a tap of two', async ({ page, context, desk }) => {
     const cdp = await context.newCDPSession(page);

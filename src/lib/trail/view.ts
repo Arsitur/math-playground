@@ -1,4 +1,4 @@
-import { ROOM, type Room } from '../board/camera.svelte';
+import type { Room } from '../board/camera.svelte';
 import { board } from '../board/current.svelte';
 import { boundsOf, clamp, encloses } from '../board/geometry';
 import type { BoardObject, Box, Camera } from '../board/types';
@@ -25,9 +25,9 @@ export const boxesOf = (ids: readonly string[]): Box[] =>
 /** Room for the board next to a panel at the left, or above the sheet that it is on a phone. */
 export function roomBeside(): Room {
   if (matchMedia(`(${SHEETS})`).matches) {
-    return { ...ROOM, right: 20, left: 20, bottom: board.camera.screen.h * 0.46 + 20 };
+    return { ...board.camera.room, right: 20, left: 20, bottom: board.camera.screen.h * 0.46 + 20 };
   }
-  return { ...ROOM, left: PANEL + 34 };
+  return { ...board.camera.room, left: PANEL + 34 };
 }
 
 /** Shows all of it, however small that makes it. */

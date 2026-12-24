@@ -5,15 +5,17 @@ import { ticksFor } from '../../draw/ticks';
 import { walk, flatName } from '../../math/ast';
 import { parse } from '../../math/parse';
 import { rangeFor } from '../../ui/math/numbers';
-import { freePlace, makeRoom, neighbours } from '../beside';
+import { fitting, freePlace, makeRoom, neighbours } from '../beside';
 import { freshColor } from '../rows/rows';
 import { madeFrom, reveal, viewThread, written } from '../show';
-import { empty, withRows } from './changes';
+import { usual, withRows } from './changes';
 import { byUse, inputsOf, isVaried, mainPart, type Input } from './inputs';
 import type { Range } from './ranges';
 
 /** Showing a line of math on number lines, together with what it is built on. */
 
+/** Narrower than this, a new one could hardly be read. */
+const LEAST = { w: 300, h: 90 };
 /** More lines than this under one another say nothing any more. */
 const MOST = 7;
 /** Numbers that a line is tried with: whether it gives numbers, and whether they are different. */
@@ -139,19 +141,19 @@ export function showLine(line: string): void {
   }
 
   const range = rangeOf(input, line);
-  const blank: Omit<MapsObject, 'id' | 'idea' | 'born' | 'x' | 'y'> = {
-    ...empty(),
+  const object = usual({
     name,
     range: [range[0], range[1]],
-    at: input.value ?? placeIn(range)
-  };
-  const object = { ...blank, ...withRows(blank, added([])) };
-  const size = { w: object.w, h: object.h };
-  const at = freePlace(owner, size, neighbours(owner));
+    at: input.value ?? placeIn(range),
+    rows: added([])
+  });
+  const { span } = board.camera;
+  const size = fitting(object, span, LEAST, true);
+  const at = freePlace(owner, size, neighbours(owner), span);
   const gesture = board.gesture(label);
   makeRoom(gesture, owner, { ...at, ...size });
-  const id = gesture.add({ ...object, ...at });
+  const id = gesture.add({ ...object, ...size, ...at });
   gesture.add(viewThread(owner.id, id));
   gesture.commit();
-  reveal(id);
+  reveal(id, owner);
 }

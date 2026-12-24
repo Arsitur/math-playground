@@ -1,4 +1,4 @@
-import { expect, test as base, type Page } from '@playwright/test';
+import { expect, test as base, type CDPSession, type Page } from '@playwright/test';
 import type { Draft } from '../../src/lib/board/store.svelte';
 import type { BoardObject, MathRow, ObjectOf, ObjectType } from '../../src/lib/board/types';
 import type { playground } from '../../src/lib/dev';
@@ -169,6 +169,10 @@ export class Desk {
     return this.page.locator(`[data-line="${id}"]`).first();
   }
 }
+
+/** What fingers do on the screen: where all of them are now. */
+export const fingers = (cdp: CDPSession, type: 'touchStart' | 'touchMove' | 'touchEnd', at: At[]) =>
+  cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at.map(([x, y], id) => ({ x, y, id })) });
 
 /** An empty board. Whatever the page complains about during a test is a mistake. */
 export const test = base.extend<{ desk: Desk }>({

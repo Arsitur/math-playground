@@ -1,8 +1,9 @@
 import { board, live } from '../board/current.svelte';
+import { boundsOf } from '../board/geometry';
 import { newId } from '../board/ids';
 import type { Draft } from '../board/store.svelte';
-import type { BoardObject, MathRow, ObjectOf, ThreadObject } from '../board/types';
-import { freePlace, makeRoom, neighbours } from './beside';
+import type { BoardObject, Box, MathRow, ObjectOf, ThreadObject } from '../board/types';
+import { fitting, freePlace, makeRoom, neighbours } from './beside';
 import { findKind, type OwnLine } from './registry';
 import { freshColor } from './rows/rows';
 
@@ -64,14 +65,15 @@ export function showIn<O extends RowObject>(line: string, how: How<O>): string |
   }
 
   const object = how.make();
-  const size = { w: object.w, h: object.h };
-  const at = freePlace(owner, size, neighbours(owner));
+  const { span } = board.camera;
+  const size = fitting(object, span, findKind(how.type)?.min ?? { w: 80, h: 80 });
+  const at = freePlace(owner, size, neighbours(owner), span);
   const gesture = board.gesture(label);
   makeRoom(gesture, owner, { ...at, ...size });
-  const id = gesture.add({ ...object, ...at, rows: [row([])] } as unknown as Draft);
+  const id = gesture.add({ ...object, ...size, ...at, rows: [row([])] } as unknown as Draft);
   gesture.add(viewThread(owner.id, id));
   gesture.commit();
-  reveal(id);
+  reveal(id, owner);
   return id;
 }
 
@@ -99,8 +101,17 @@ export function madeFrom(id: string): BoardObject[] {
   return all.sort((a, b) => a.born - b.born);
 }
 
-/** Moves the camera, no more than needed, until an object can be seen. */
-export function reveal(id: string): void {
+/**
+ * Moves the camera, no more than needed, until all of an object can be seen, and what it was made
+ * from as well when there is room for both.
+ */
+export function reveal(id: string, from?: BoardObject): void {
+  const { camera } = board;
   const object = board.objects.get(id);
-  if (object) board.camera.reveal(object);
+  if (!object) return;
+  const fits = (box: Box) => camera.framing(box, camera.z).z >= camera.z * 0.999;
+  const both = from && boundsOf([from, object]);
+  if (both && fits(both)) camera.reveal(both);
+  else if (fits(object)) camera.reveal(object);
+  else camera.show(object, camera.z);
 }

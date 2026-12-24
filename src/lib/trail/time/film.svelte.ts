@@ -1,4 +1,4 @@
-import { ROOM, type Room } from '../../board/camera.svelte';
+import type { Room } from '../../board/camera.svelte';
 import { board, live, openBoard } from '../../board/current.svelte';
 import { boundsOf, clamp, overlaps } from '../../board/geometry';
 import { startFrom } from '../../board/library';
@@ -164,7 +164,7 @@ class Film {
   }
 
   #room(): Room {
-    return { ...ROOM, bottom: STRIP };
+    return { ...board.camera.room, bottom: STRIP };
   }
 }
 

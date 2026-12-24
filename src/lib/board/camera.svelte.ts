@@ -22,7 +22,10 @@ export interface Room {
 }
 
 /** Leaves the chrome uncovered when something is brought into view. */
-export const ROOM: Room = { top: 72, right: 48, bottom: 96, left: 48 };
+const ROOM: Room = { top: 72, right: 48, bottom: 96, left: 48 };
+/** Up to this width of the screen, there is none to spare at the sides. */
+const NARROW = 720;
+const SIDES = { right: 12, left: 12 };
 
 /**
  * Where the person is looking. `x`, `y` are the board coordinates of the top-left corner of the
@@ -129,8 +132,21 @@ export class CameraState implements Camera {
     this.fly(this.#zoomed(z, at), 180);
   }
 
+  /** What stays free at the edges when something is brought into view. */
+  get room(): Room {
+    return this.#screen.get().w > NARROW ? ROOM : { ...ROOM, ...SIDES };
+  }
+
+  /** The part of the board that can be seen at once, without what lies under the chrome. */
+  get span(): Size {
+    const { w, h } = this.#screen.get();
+    const { top, right, bottom, left } = this.room;
+    const { z } = this.#at.get();
+    return { w: Math.max(1, w - left - right) / z, h: Math.max(1, h - top - bottom) / z };
+  }
+
   /** The camera that shows all of `box`, centred, not closer than `closest`. */
-  framing(box: Box, closest = 1, room: Room = ROOM): Camera {
+  framing(box: Box, closest = 1, room: Room = this.room): Camera {
     const { w, h } = this.#screen.get();
     const free = {
       w: Math.max(w - room.left - room.right, w / 3),
@@ -151,12 +167,12 @@ export class CameraState implements Camera {
   }
 
   /** Brings `box` into view. */
-  show(box: Box, closest = 1, room: Room = ROOM): void {
+  show(box: Box, closest = 1, room: Room = this.room): void {
     this.fly(this.framing(box, closest, room));
   }
 
   /** Moves only as much as needed to have `box` on screen, without changing the zoom. */
-  reveal(box: Box, room: Room = ROOM): void {
+  reveal(box: Box, room: Room = this.room): void {
     const { x, y, z } = this.#at.get();
     const { w, h } = this.#screen.get();
     const s = this.boxToScreen(box);

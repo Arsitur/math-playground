@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { CameraState, ROOM, ZOOM_MAX, ZOOM_MIN } from '../../../src/lib/board/camera.svelte';
+import { CameraState, ZOOM_MAX, ZOOM_MIN } from '../../../src/lib/board/camera.svelte';
 import { dotsAt, GRID } from '../../../src/lib/board/paper';
 
 let camera: CameraState;
@@ -47,12 +47,24 @@ describe('the camera', () => {
     const box = { x: 100, y: 100, w: 2000, h: 300 };
     camera.show(box);
     const s = camera.boxToScreen(box);
-    expect(s.x).toBeCloseTo(ROOM.left, 6);
-    expect(s.w).toBeCloseTo(1000 - ROOM.left - ROOM.right, 6);
-    const middle = ROOM.top + (800 - ROOM.top - ROOM.bottom) / 2;
+    expect(s.x).toBeCloseTo(camera.room.left, 6);
+    expect(s.w).toBeCloseTo(1000 - camera.room.left - camera.room.right, 6);
+    const middle = camera.room.top + (800 - camera.room.top - camera.room.bottom) / 2;
     expect(s.y + s.h / 2).toBeCloseTo(middle, 6);
     camera.show({ x: 0, y: 0, w: 10, h: 10 });
     expect(camera.z).toBe(1);
+  });
+
+  it('gives everything it has to what is shown on a narrow screen', () => {
+    const { left } = camera.room;
+    camera.screen = { w: 390, h: 844 };
+    expect(camera.room.left).toBeLessThan(left / 2);
+    camera.zoomTo(2);
+    expect(camera.span.w).toBeCloseTo((390 - 2 * camera.room.left) / 2, 6);
+    const box = { x: 7, y: 9, ...camera.span };
+    camera.show(box, 2);
+    expect(camera.z).toBeCloseTo(2, 6);
+    expect(camera.boxToScreen(box).x).toBeCloseTo(camera.room.left, 6);
   });
 
   it('still frames something on a very small screen', () => {
@@ -68,7 +80,7 @@ describe('the camera', () => {
     expect(camera.now).toEqual({ x: 0, y: 0, z: 1 });
     camera.reveal({ x: 1200, y: 300, w: 100, h: 100 });
     expect(camera.y).toBe(0);
-    expect(camera.toScreen({ x: 1300, y: 0 }).x).toBeCloseTo(1000 - ROOM.right, 6);
+    expect(camera.toScreen({ x: 1300, y: 0 }).x).toBeCloseTo(1000 - camera.room.right, 6);
   });
 
   it('says when it moves and when it has come to rest', () => {

@@ -3,7 +3,7 @@ import { register } from '../registry';
 import { renamed, withRow, wordsOf } from '../rows/rows';
 import { registerWay } from '../see';
 import Bar from './Bar.svelte';
-import { empty } from './changes';
+import { usual } from './changes';
 import Maps from './Maps.svelte';
 import Panel from './Panel.svelte';
 import { ownLines } from './scene.svelte';
@@ -19,7 +19,7 @@ register<'maps'>({
   resize: 'free',
   min: { w: 200, h: 90 },
   inside: true,
-  create: (at, init) => ({ ...empty(), x: at.x, y: at.y, ...init }),
+  create: (at, init) => ({ ...usual(init), x: at.x, y: at.y }),
   lines: ownLines,
   setLine: ({ rows }, line, src) => ({ rows: withRow(rows, line, { src }) }),
   rename: (maps, fresh) => ({
