@@ -1,4 +1,5 @@
 import {
+  callBelow,
   COUNTING,
   flatName,
   isAtPlace,
@@ -97,7 +98,7 @@ class TextPrinter extends Printer {
 
   /** On one line a fraction is a product like any other, and a bar belongs to all of one. */
   protected override levelOf(node: Node): number {
-    const isLoose = isDivision(node) || isAtPlace(node) || isSlopeAt(node);
+    const isLoose = isDivision(node) || isAtPlace(node) || isSlopeAt(callBelow(node) ?? node);
     return isLoose ? LEVEL.product : super.levelOf(node);
   }
 
@@ -110,15 +111,15 @@ class TextPrinter extends Printer {
       case 'str':
         return `"${node.s.replace(/["\u201c\u201d\u201e]/g, "'")}"`;
       case 'index':
-        return `${this.base(node.of, 'sub')}_${this.subscript(node.sub)}`;
+        return `${this.base(node.of, 'sub', node.maybe)}_${this.subscript(node.sub)}`;
       case 'bin':
         return this.bin(node, follows);
       case 'call':
         return this.call(node);
       case 'prime':
-        return this.base(node.a, 'prime') + primes(node.n, node.a);
+        return this.base(node.a, 'prime', node.maybe) + primes(node.n, node.a);
       case 'fact':
-        return `${this.base(node.a, 'post')}!`;
+        return `${this.base(node.a, 'post', node.maybe)}!`;
       case 'bars':
         return this.bars(node.a, node.double ? '||' : '|');
       case 'vec':
@@ -152,9 +153,16 @@ class TextPrinter extends Printer {
     }
   }
 
-  /** Something that carries a script, a prime or a `!`. */
-  private base(node: Node, place: 'sub' | 'sup' | 'prime' | 'post'): string {
-    return this.carries(node, place) ? this.print(node, true) : this.round(this.print(node, false));
+  /**
+   * Something that carries a script, a prime or a `!`. `loose`: that may belong to the last
+   * brackets only.
+   */
+  private base(node: Node, place: 'sub' | 'sup' | 'prime' | 'post', loose = false): string {
+    const isBare = callBelow(node) ? loose : this.carries(node, place);
+    if (!isBare) return this.round(this.print(node, false));
+    // f(x)^2! would be f(x)^(2!)
+    if (node.k === 'bin') return `${this.base(node.a, 'sup', node.maybe)}^{${this.inside(node.b)}}`;
+    return this.print(node, true);
   }
 
   private carries(node: Node, place: 'sub' | 'sup' | 'prime' | 'post'): boolean {
@@ -198,7 +206,7 @@ class TextPrinter extends Printer {
     const { op, a, b } = node;
     const unit = unitOf(node);
     if (unit) return this.base(a, 'post') + unit;
-    if (op === '^') return `${this.base(a, 'sup')}^${this.exponent(b)}`;
+    if (op === '^') return `${this.base(a, 'sup', node.maybe)}^${this.exponent(b)}`;
 
     const over = this.put(a, LEVEL.product, true);
     const right = this.put(b, LEVEL.factor, follows);

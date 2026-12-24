@@ -1,4 +1,5 @@
 import {
+  callBelow,
   COUNTING,
   flatName,
   isAtPlace,
@@ -103,15 +104,15 @@ export class LatexPrinter extends Printer {
       case 'str':
         return textLatex(node.s);
       case 'index':
-        return `${this.base(node.of, 'sub')}_{${this.subscript(node.sub)}}`;
+        return `${this.base(node.of, 'sub', node.maybe)}_{${this.subscript(node.sub)}}`;
       case 'bin':
         return this.bin(node, follows);
       case 'call':
         return this.call(node);
       case 'prime':
-        return this.base(node.a, 'prime') + primes(node.n, node.a);
+        return this.base(node.a, 'prime', node.maybe) + primes(node.n, node.a);
       case 'fact':
-        return `${this.base(node.a, 'post')}!`;
+        return `${this.base(node.a, 'post', node.maybe)}!`;
       case 'bars':
         return this.bars(node.a, node.double);
       case 'vec':
@@ -145,8 +146,10 @@ export class LatexPrinter extends Printer {
     return this.fresh(() => sub.map((item) => this.put(item, LEVEL.whole)).join(','), true);
   }
 
-  private base(node: Node, place: Place): string {
-    return this.carries(node, place) ? this.print(node, true) : this.round(this.print(node, false));
+  /** `loose`: what stands behind it may belong to the last brackets only. */
+  private base(node: Node, place: Place, loose = false): string {
+    const isBare = callBelow(node) ? loose : this.carries(node, place);
+    return isBare ? this.print(node, true) : this.round(this.print(node, false));
   }
 
   private carries(node: Node, place: Place): boolean {
@@ -178,7 +181,7 @@ export class LatexPrinter extends Printer {
     if (unit === '°') return `${this.base(a, 'sup')}^{\\circ}`;
     if (unit === '%') return `${this.base(a, 'post')}\\%`;
     if (op === '/') return this.fraction(a, b);
-    if (op === '^') return this.power(a, b);
+    if (op === '^') return this.power(node);
     return this.product(node, follows);
   }
 
@@ -188,13 +191,13 @@ export class LatexPrinter extends Printer {
     return `\\frac{${isSafe ? over : this.round(over)}}{${this.inside(b)}}`;
   }
 
-  private power(a: Node, b: Node): string {
+  private power({ a, b, maybe }: Bin): string {
     const to = `^{${this.inside(b)}}`;
     const isTrig = a.k === 'call' && a.f.k === 'sym' && TRIG.has(a.f.name) && !a.maybe;
     if (isTrig && b.k === 'num' && Number.isInteger(b.v) && b.v > 1) {
       return `${this.func(a.f)}${to}${this.round(this.items(a.args))}`;
     }
-    return this.base(a, 'sup') + to;
+    return this.base(a, 'sup', maybe) + to;
   }
 
   /** Factors from left to right. */

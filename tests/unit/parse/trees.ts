@@ -1,5 +1,5 @@
 import * as fc from 'fast-check';
-import { walk, type CmpOp, type Node } from '../../../src/lib/math/ast';
+import { behind, walk, type CmpOp, type Node } from '../../../src/lib/math/ast';
 import { builtin } from '../../../src/lib/math/names';
 
 /** Words that are known on the board the trees belong to. */
@@ -133,6 +133,19 @@ export const { tree: trees } = fc.letrec<{
           tie('tree')
         )
         .map(([op, a, b]) => ({ k: 'bin', op, a, b }) as Node)
+    },
+    {
+      // f(x)^2, x(8 - x)^2, n(n - 1)!
+      weight: 2,
+      arbitrary: fc
+        .tuple(tie('func'), list(tie('tree'), 1, 2), fc.constantFrom('^', '!', '_', '^^'), tie('leaf'))
+        .map(([f, args, mark, b]): Node => {
+          const made: Node = { k: 'call', f, args, maybe: true };
+          if (mark === '!') return behind({ k: 'fact', a: made });
+          if (mark === '_') return behind({ k: 'index', of: made, sub: [num(1)] });
+          const once: Node = behind({ k: 'bin', op: '^', a: made, b });
+          return mark === '^' ? once : behind({ k: 'fact', a: once });
+        })
     },
     {
       weight: 4,

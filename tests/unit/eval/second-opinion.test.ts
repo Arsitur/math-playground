@@ -17,6 +17,8 @@ type E =
   | { k: 'name'; name: string }
   | { k: 'op'; op: '+' | '-' | '*' | '/'; a: E; b: E }
   | { k: 'fn'; fn: 'sin' | 'cos' | 'square'; a: E }
+  /** `x^2 (3 - x)`: a name and brackets side by side, either of them squared. */
+  | { k: 'beside'; name: string; twice: boolean; a: E; again: boolean }
   | { k: 'call'; f: 'f' | 'g'; a: E }
   | { k: 'prime'; f: 'f' | 'g'; a: E }
   | { k: 'ratio'; f: 'f' | 'g'; a: E }
@@ -50,7 +52,10 @@ function written(e: E): string {
       return `(${a} ${e.op} (${b}))`;
     }
     case 'fn':
-      return e.fn === 'square' ? `(${written(e.a)})^2` : `${e.fn}(${written(e.a)})`;
+      if (e.fn !== 'square') return `${e.fn}(${written(e.a)})`;
+      return e.a.k === 'call' ? `(${written(e.a)}^2)` : `(${written(e.a)})^2`;
+    case 'beside':
+      return `(${e.name}${e.twice ? '^2' : ''} (${written(e.a)})${e.again ? '^2' : ''})`;
     case 'call':
       return `${e.f}(${written(e.a)})`;
     case 'prime':
@@ -106,6 +111,10 @@ class Opinion {
         const x = go(e.a);
         return e.fn === 'square' ? x * x : Math[e.fn](x);
       }
+      case 'beside': {
+        const [x, y] = [go({ k: 'name', name: e.name }), go(e.a)];
+        return (e.twice ? x * x : x) * (e.again ? y * y : y);
+      }
       case 'call':
         return this.at(e.f, go(e.a), env);
       case 'prime':
@@ -146,20 +155,24 @@ class Opinion {
 
 function mentions(e: E, name: string): boolean {
   if (e.k === 'name') return e.name === name;
+  if (e.k === 'beside' && e.name === name) return true;
   return Object.values(e).some((part) => typeof part === 'object' && mentions(part as E, name));
 }
 
 let inside = 0;
 
-/** A slope of a slope of a slope is mostly noise when it is worked out like this. */
+/**
+ * A slope, or nothing when smaller steps give another answer. A slope of a slope of a slope is
+ * mostly noise when it is worked out like this.
+ */
 function slope(f: (x: number) => number, x: number): number {
   if (inside === 2) return NaN;
   inside++;
-  const h = 2e-3;
   const by = (h: number) => (f(x + h) - f(x - h)) / (2 * h);
-  const found = (4 * by(h) - by(2 * h)) / 3;
+  const [far, near, nearest] = [by(4e-3), by(2e-3), by(1e-3)];
   inside--;
-  return found;
+  const [rough, fine] = [(4 * near - far) / 3, (4 * nearest - near) / 3];
+  return Math.abs(rough - fine) < 1e-4 * Math.max(1, Math.abs(fine)) ? fine : NaN;
 }
 
 /** The area, or nothing when finer pieces give another answer. */
@@ -217,6 +230,12 @@ function expressions(names: readonly string[], fns: readonly ('f' | 'g')[], calc
       arbitrary: fc
         .tuple(fc.constantFrom('sin', 'cos', 'square'), next)
         .map(([fn, a]) => ({ k: 'fn', fn, a }) as E)
+    },
+    {
+      weight: 2,
+      arbitrary: fc
+        .tuple(fc.constantFrom(...names), fc.boolean(), next, fc.boolean())
+        .map(([name, twice, a, again]): E => ({ k: 'beside', name, twice, a, again }))
     }
   ];
   if (fns.length) {

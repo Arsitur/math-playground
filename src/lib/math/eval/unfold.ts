@@ -1,12 +1,15 @@
 import {
   add,
+  asProduct,
   bin,
   call,
+  callBelow,
   children,
   flatName,
   isAtPlace,
   mapChildren,
   mul,
+  onTheWhole,
   pow,
   sub,
   sym,
@@ -15,11 +18,12 @@ import {
   type Call,
   type Deriv,
   type Fun,
+  type Hanging,
   type Integral,
   type Node
 } from '../ast';
 import { antiderivative, differentiate, freeNames, substitute } from '../cas';
-import { builtin, CONSTANTS, isNudge } from '../names';
+import { builtin, CONSTANTS, isNudge, soundsLikeFunction } from '../names';
 import { MathError } from '../value';
 import type { Line } from '../world-types';
 import type { Entry } from './entry';
@@ -33,12 +37,22 @@ export interface Names {
 /** Not a mistake: this expression simply has no formula of its own. */
 export class NoFormula extends Error {}
 
-/**
- * An unknown name followed by parentheses: `f(x)` is most likely a function nobody has written
- * yet, `a(b + c)` a product.
- */
-export const soundsLikeFunction = (name: string, args: number): boolean =>
-  args !== 1 || name.length > 1 || /^[fghFGHN]$/.test(name);
+/** Whether a name in front of brackets is a function here: `sin(x)`, but not `x(6 - x)`. */
+export function isCalled(
+  f: Node,
+  args: number,
+  isLocal: (name: string) => boolean,
+  known: (name: string) => Entry | undefined
+): boolean {
+  const name = flatName(f);
+  if (name === null || isLocal(name)) return false;
+  const entry = known(name);
+  if (entry) return entry.role === 'function';
+  if (builtin(name) || known(`${name}_`)) return true;
+  // df(x) is what f(x) changes by, and dx(3 + x) a product
+  const of = isNudge(name) ? known(name.slice(1)) : undefined;
+  return of ? of.role === 'function' : soundsLikeFunction(name, args);
+}
 
 /** `f` where a quantity is expected means `f(x)`, at whatever `x` is. */
 export function applied(node: Node, line: Line, names: Names): Node {
@@ -46,10 +60,6 @@ export function applied(node: Node, line: Line, names: Names): Node {
   const entry = name === null ? undefined : names.lookup(name, line);
   return entry?.role === 'function' ? call(node, ...entry.params.map(sym)) : node;
 }
-
-/** The product or the point that `a(b)` or `a(1, 2)` turns out to be when `a` is no function. */
-export const asProduct = (node: Call): Node =>
-  mul(node.f, node.args.length === 1 ? node.args[0] : { k: 'vec', items: node.args });
 
 interface Scope {
   /** Names are looked up from here. */
@@ -249,6 +259,11 @@ class Unfolder {
 
   run(node: Node, s: Scope): Node {
     if (--this.left < 0) throw new NoFormula('too long');
+    const call = callBelow(node);
+    if (call) {
+      if (this.isProduct(call, s)) return this.run(asProduct(node), s);
+      if (node !== call) return this.run(onTheWhole(node as Hanging), s);
+    }
     switch (node.k) {
       case 'num':
         return node;
@@ -419,9 +434,11 @@ class Unfolder {
     if (f.k === 'fun') return this.within(f, args, s);
     if (f.k === 'deriv' || (f.k === 'bin' && f.op === '/')) {
       const slope = slopeFunction(f, this.seenFrom(s));
-      return slope ? this.within(slope, args, s) : this.run(asProduct(node), s);
+      if (!slope) throw new NoFormula('call');
+      return this.within(slope, args, s);
     }
-    if (f.k === 'bin' && f.op === '^' && f.b.k === 'num' && f.b.v > 0) {
+    if (f.k === 'bin' && f.op === '^') {
+      if (f.b.k !== 'num' || f.b.v <= 0) throw new NoFormula('inverse');
       return pow(this.call({ ...node, f: f.a }, s), f.b);
     }
     const name = flatName(f);
@@ -439,13 +456,24 @@ class Unfolder {
           }
           return { ...node, args: args.map((a) => this.run(a, s)) };
         }
-        if (!node.maybe || soundsLikeFunction(name, args.length)) {
-          return { ...node, args: args.map((a) => this.run(a, s)) };
-        }
+        if (this.known(`${name}_`, s)) throw new NoFormula('sequence');
+        return { ...node, args: args.map((a) => this.run(a, s)) };
       }
     }
-    if (!node.maybe) throw new NoFormula('call');
-    return this.run(asProduct(node), s);
+    throw new NoFormula('call');
+  }
+
+  /** Whether `a(b)` is a product here. */
+  private isProduct(node: Call, s: Scope): boolean {
+    const { f, args } = node;
+    if (f.k === 'prime' || f.k === 'fun' || isAtPlace(node)) return false;
+    if (f.k === 'deriv' || (f.k === 'bin' && f.op === '/')) return !slopeFunction(f, this.seenFrom(s));
+    const isLocal = (name: string) => s.bound.has(name) || this.free.has(name);
+    const known = (name: string) => this.names.lookup(name, s.line);
+    // sin²(x) is a call, and x²(6 - x) is a product
+    if (f.k === 'bin' && f.op === '^') return !isCalled(f.a, args.length, isLocal, known);
+    if (flatName(f) === null || (isChangeOf(node) && !s.bound.has('d') && !this.known('d', s))) return false;
+    return !isCalled(f, args.length, isLocal, known);
   }
 
   private seenFrom(s: Scope): Lookup {

@@ -1,6 +1,6 @@
 /** From algebra back to a tree, laid out the way a person would write it. */
 
-import { bin, call, div, mapChildren, mul, neg, num, pow, sym, type Node } from '../ast';
+import { behind, bin, call, div, mapChildren, mul, neg, num, pow, sym, type Node } from '../ast';
 import { negate, prodOf, scale } from './algebra';
 import {
   HALF,
@@ -165,7 +165,7 @@ export class Writer {
       return call('root', whole(b.n ** e.n), whole(e.d));
     }
     const even = isQ(e) && e.d === 1n && e.n % 2n === 0n;
-    return pow(this.write(even ? this.upright(b) : b), this.write(e));
+    return behind(pow(this.write(even ? this.upright(b) : b), this.write(e)));
   }
 
   /** Where the sign makes no difference, the way round that reads better: (x - 1)^2, |a - b|. */
@@ -195,7 +195,7 @@ export class Writer {
       case 'abs':
         return { k: 'bars', double: false, a: args[0] };
       case 'fact':
-        return { k: 'fact', a: args[0] };
+        return behind({ k: 'fact', a: args[0] });
       case 'mod':
         return bin('mod', args[0], args[1]);
       case 'log':

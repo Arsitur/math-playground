@@ -140,8 +140,9 @@ export abstract class Printer {
 
   /** -a mod b is (-a) mod b. */
   private hasMod(node: Node): boolean {
-    if (node.k !== 'bin' || this.levelOf(node) !== LEVEL.product) return false;
-    return node.op === 'mod' || this.hasMod(node.a);
+    if (this.levelOf(node) !== LEVEL.product) return false;
+    if (isAtPlace(node)) return this.hasMod(node.f.body);
+    return node.k === 'bin' && (node.op === 'mod' || this.hasMod(node.a));
   }
 
   /** The right side of a relation. */

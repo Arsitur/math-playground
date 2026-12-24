@@ -1,4 +1,15 @@
-import { flatName, isAtPlace, sym, type Bin, type Call, type Fun, type Node } from '../ast';
+import {
+  asProduct,
+  flatName,
+  isAtPlace,
+  onTheWhole,
+  sym,
+  type Bin,
+  type Call,
+  type Fun,
+  type Hanging,
+  type Node
+} from '../ast';
 import { builtin, isNudge, type Name } from '../names';
 import { call as callBuiltin, real } from '../num/builtins';
 import { OPS } from '../num/ops';
@@ -9,16 +20,45 @@ import { pinned } from './axis';
 import { mix, type Code } from './code';
 import { changedBy, changeOf } from './change';
 import type { Compiler } from './compile';
-import type { Proc } from './entry';
+import type { Proc, Run } from './entry';
 import { withName, type Env } from './frame';
 import { fold } from './gather';
 import { scan } from './scan';
-import { asProduct, atBar, slopeFunction, soundsLikeFunction } from './unfold';
+import { atBar, isCalled, slopeFunction } from './unfold';
 import { howManyInputs, looseVector, plainNumber, spreadOut, textOf, undo } from './values';
+
+/** What `a(b)` is: a call, a product, or something that shows only when it is run. */
+function natureOf(c: Compiler, { f, args }: Call, env: Env): 'call' | 'product' | 'later' {
+  const isLocal = (name: string) => env.names.has(name);
+  const known = (name: string) => c.host.lookup(name, env.line);
+  if (f.k === 'bin' && f.op === '^') return isCalled(f.a, args.length, isLocal, known) ? 'call' : 'product';
+  if (f.k === 'deriv' || (f.k === 'bin' && f.op === '/')) {
+    return slopeFunction(f, seenFrom(c, env)) ? 'call' : 'product';
+  }
+  if (f.k !== 'sym' && f.k !== 'index') return 'call';
+  const name = flatName(f);
+  if (name === null || isLocal(name)) return 'later';
+  if (known(name)?.role === 'value') return 'later';
+  if (name === 'nabla' || changedBy(c, { k: 'call', f, args }, env)) return 'call';
+  return isCalled(f, args.length, isLocal, known) ? 'call' : 'product';
+}
+
+/** `x(8 - x)^2`: the square of the brackets when `x` is a number, and of all of it when it is a function. */
+export function hanging(c: Compiler, node: Hanging, below: Call, env: Env): Code {
+  const nature = natureOf(c, below, env);
+  if (nature === 'call') return c.code(onTheWhole(node), env);
+  const product = c.code(asProduct(node), env);
+  if (nature === 'product') return product;
+  const f = c.code(below.f, env);
+  const whole = c.code(onTheWhole(node), env);
+  const run: Run = (v) => (isFn(f.run(v)) ? whole : product).run(v);
+  return mix([f, whole, product], run, f.js && product.js);
+}
 
 /** `f(x)`, whatever `f` turns out to be. */
 export function call(c: Compiler, node: Call, env: Env): Code {
   const { f, args } = node;
+  if (node.maybe && natureOf(c, node, env) === 'product') return c.code(asProduct(node), env);
   if (f.k === 'prime') return apply(c, prime(c, f.a, f.n, env), textOf(f), args, env);
   if (f.k === 'call' && f.f.k === 'sym' && f.f.name === 'nabla') {
     return apply(c, gradient(c, f.args[0], env), '∇', args, env);
@@ -33,8 +73,7 @@ export function call(c: Compiler, node: Call, env: Env): Code {
   if (f.k === 'deriv' || (f.k === 'bin' && f.op === '/')) {
     const slope = slopeFunction(f, seenFrom(c, env));
     if (slope) return apply(c, onTheSpot(c, slope, env), 'This slope', args, env);
-    if (!node.maybe) throw new MathError('Say which name gets which value: |_{x=1, y=2}.');
-    return c.code(asProduct(node), env);
+    throw new MathError('Say which name gets which value: |_{x=1, y=2}.');
   }
 
   const name = flatName(f);
@@ -45,7 +84,6 @@ export function call(c: Compiler, node: Call, env: Env): Code {
   if (entry) {
     if (entry.role === 'function') return apply(c, c.procOf(entry, env), name, args, env);
     if (entry.role === 'number' || entry.role === 'running') {
-      if (node.maybe) return c.code(asProduct(node), env);
       throw new MathError(`${name} is a number, not a function.`);
     }
     return dynamic(c, c.defined(entry, env), node, env);
@@ -66,7 +104,6 @@ export function call(c: Compiler, node: Call, env: Env): Code {
       return arithmetic(c, '-', after, c.code(whole, env));
     }
   }
-  if (node.maybe && !soundsLikeFunction(name, args.length)) return c.code(asProduct(node), env);
   // a function nobody has written yet
   return mix([c.open(name, env), ...args.map((a) => c.code(a, env))], () => NaN);
 }
@@ -86,13 +123,19 @@ export function apply(c: Compiler, proc: Proc, name: string, args: readonly Node
 function dynamic(c: Compiler, f: Code, node: Call, env: Env): Code {
   const args = node.args.map((a) => c.code(a, env));
   const runs = args.map((a) => a.run);
-  return mix([f, ...args], (v) => {
-    const g = f.run(v);
-    const inputs = runs.map((r) => r(v));
-    if (isFn(g)) return g.call(...inputs);
-    if (!node.maybe) throw new MathError(`${textOf(node.f)} is not a function.`);
-    return OPS['*'](g, inputs.length === 1 ? inputs[0] : looseVector(inputs, false));
-  });
+  // what is known to be a number cannot be called
+  const product = node.maybe && f.js && args.length === 1 ? arithmetic(c, '*', f, args[0]).js : undefined;
+  return mix(
+    [f, ...args],
+    (v) => {
+      const g = f.run(v);
+      const inputs = runs.map((r) => r(v));
+      if (isFn(g)) return g.call(...inputs);
+      if (!node.maybe) throw new MathError(`${textOf(node.f)} is not a function.`);
+      return OPS['*'](g, inputs.length === 1 ? inputs[0] : looseVector(inputs, false));
+    },
+    product
+  );
 }
 
 function applyBuiltin(c: Compiler, info: Name, args: readonly Node[], env: Env): Code {
@@ -146,14 +189,6 @@ export function builtinValue(c: Compiler, { name, args }: Name): FnValue {
 
 /** `f^{-1}(x)` undoes `f`; `f^2(x)` is `f(x)` squared, the way `sin²x` is. */
 function powered(c: Compiler, node: Call, f: Bin, env: Env): Code {
-  const name = flatName(f.a);
-  const local = name !== null && env.names.has(name);
-  const entry = name === null || local ? undefined : c.host.lookup(name, env.line);
-  const isFunction = entry
-    ? entry.role === 'function'
-    : name !== null && !local && (!!builtin(name) || soundsLikeFunction(name, node.args.length));
-  if (!isFunction && node.maybe) return c.code(asProduct(node), env);
-
   const inverse =
     (f.b.k === 'num' && f.b.v === -1) || (f.b.k === 'neg' && f.b.a.k === 'num' && f.b.a.v === 1);
   if (!inverse) return arithmetic(c, '^', c.code({ ...node, f: f.a }, env), c.code(f.b, env));

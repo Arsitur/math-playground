@@ -77,7 +77,7 @@ describe('everything that is typed in docs/LANGUAGE.md', () => {
       ['∂f/∂x (1, 2)', 'partial{x}(f)?(1, 2)'],
       ['∂_x f(1, 2)', 'partial{x}(f?(1, 2))'],
       ['dg/dt(2)', '(dg / dt)?(2)'],
-      ['3 dg/dt(2)^2', '(3 * ((dg / dt)?(2) ^ 2))'],
+      ['3 dg/dt(2)^2', '(3 * ((dg / dt)?(2) ^? 2))'],
       ['dg/dt|_{t=2}', 'bar{t}<(dg / dt)>(2)'],
       ['dg/dt|_2', 'bar{}<(dg / dt)>(2)'],
       ['d/dx x^2|_{x=3}', 'bar{x}<slope{x}((x ^ 2))>(3)'],

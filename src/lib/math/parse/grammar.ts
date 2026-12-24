@@ -1,10 +1,14 @@
 import {
+  behind,
+  callBelow,
   children,
   COUNTING,
   flatName,
+  rehung,
   type Bin,
   type Bound,
   type Call,
+  type Hanging,
   type Node,
   type Span
 } from '../ast';
@@ -405,15 +409,14 @@ export class Grammar {
   /** `df/dx(2)` typed on one line: the brackets are those of the whole slope, and not of `dx`. */
   private slopeAt(a: Node, b: Node): Node | null {
     if (!splitsSlope(a, b)) return null;
-    // df/dx(2)^2
-    if (b.k === 'bin') return raisedLast(this.slopeAt(a, b.a)!, b);
-    const { f: below, args } = b as Call;
+    const call = callBelow(b)!;
     const above = lastFactor(a);
-    const [from] = above.at!;
-    const [, end] = b.at!;
-    const f: Bin = { k: 'bin', op: '/', a: above, b: below, at: [from, below.at![1]] };
-    const slope: Call = { k: 'call', f, args, maybe: true, at: [from, end] };
-    return above === a ? slope : { ...(a as Bin), b: slope, at: [a.at![0], end] };
+    const from = above.at![0];
+    const reaching = ({ at }: Node): Span => [from, at![1]];
+    const f: Bin = { k: 'bin', op: '/', a: above, b: call.f, at: reaching(call.f) };
+    // df/dx(2)^2
+    const slope = rehung(b, call, { ...call, f, at: reaching(call) }, (n) => ({ ...n, at: reaching(n) }));
+    return above === a ? slope : { ...(a as Bin), b: slope, at: [a.at![0], b.at![1]] };
   }
 
   /** The bar of `x^2|_{x=3}`, which looks back: nothing starts with a script. */
@@ -672,9 +675,16 @@ export class Grammar {
 
   private primed(a: Node, n: number, start: number): Node {
     if (a.k === 'prime' && this.toks[this.i - 2].t !== 'close') {
-      return this.place({ k: 'prime', a: a.a, n: a.n + n }, start);
+      return this.hung({ k: 'prime', a: a.a, n: a.n + n }, start);
     }
-    return this.place({ k: 'prime', a, n }, start);
+    return this.hung({ k: 'prime', a, n }, start);
+  }
+
+  /** Something behind brackets, which may be those of a product: `x(8 - x)^2`, not `(x(8 - x))^2`. */
+  private hung(node: Hanging, start: number): Node {
+    const { at } = this.place(node, start);
+    const below = node.k === 'index' ? node.of : node.a;
+    return below.at && below.at[0] === at![0] ? behind(node) : node;
   }
 
   private marked(a: Node, mark: '!' | '%' | 'deg', start: number): Node {
@@ -683,7 +693,7 @@ export class Grammar {
         const message = 'I only know one !. Write (n!)! with brackets.';
         throw new Problem('syntax', message, this.span(this.i - 1));
       }
-      return this.place({ k: 'fact', a }, start);
+      return this.hung({ k: 'fact', a }, start);
     }
     if (mark === '%') {
       return this.place({ k: 'bin', op: '/', a, b: { k: 'num', v: 100 } }, start);
@@ -709,7 +719,7 @@ export class Grammar {
     const order = orderOf(list);
     const name = a.k === 'prime' ? null : flatName(a);
     if (order && name !== null && soundsLikeFunction(name)) return this.primed(a, order, start);
-    return this.place({ k: 'bin', op: '^', a, b: this.read(list) }, start);
+    return this.hung({ k: 'bin', op: '^', a, b: this.read(list) }, start);
   }
 
   private twice(): never {
@@ -733,7 +743,7 @@ export class Grammar {
         return below ? this.place({ k: 'index', of: marked, sub: below }, start) : marked;
       }
     }
-    return this.place({ k: 'index', of, sub }, start);
+    return this.hung({ k: 'index', of, sub }, start);
   }
 
   /** What stands in a subscript: labels, or places in a table. */
@@ -875,19 +885,10 @@ const isNudged = (node: Node): boolean => node.k === 'sym' && isNudge(node.name)
 
 const lastFactor = (node: Node): Node => (isProduct(node) ? node.b : node);
 
-/** `x s` with the exponent of `power` on `s`. */
-function raisedLast(node: Node, power: Bin): Node {
-  const s = lastFactor(node);
-  const at: Span = [s.at![0], power.at![1]];
-  const raised: Bin = { ...power, a: s, at };
-  return s === node ? raised : { ...(node as Bin), b: raised, at: [node.at![0], at[1]] };
-}
-
 /** Whether `a/b` on one line, with `b` the call `dx(2)`, is the slope `df/dx` at 2. */
 export function splitsSlope(a: Node, b: Node): boolean {
-  if (b.k === 'bin' && b.op === '^') return splitsSlope(a, b.a);
-  if (b.k !== 'call' || !b.maybe) return false;
-  return isSlope({ k: 'bin', op: '/', a: lastFactor(a), b: b.f });
+  const call = callBelow(b);
+  return !!call && isSlope({ k: 'bin', op: '/', a: lastFactor(a), b: call.f });
 }
 
 /** `f'(x)`, `\frac{\partial f}{\partial x}`, `\nabla f` */

@@ -1,4 +1,4 @@
-import { call, flatName, sym, type Node } from '../ast';
+import { asProduct, call, flatName, sym, type Node } from '../ast';
 import { builtin } from '../names';
 import { MathError } from '../value';
 import type { Line } from '../world-types';
@@ -44,11 +44,14 @@ export function hasPlace(node: Node, line: Line, names: Names, depth = 0): boole
     }
     case 'call': {
       const name = flatName(node.f);
-      if (name === null) return (node.f.k === 'call' || node.f.k === 'prime') && inside(node.f);
+      if (name === null) {
+        if (node.f.k === 'bin') return node.maybe === true && inside(asProduct(node));
+        return (node.f.k === 'call' || node.f.k === 'prime') && inside(node.f);
+      }
       if (name === 'nabla') return true;
       const entry = names.lookup(name, line);
       if (entry?.role === 'function') return defined(entry);
-      if (entry) return node.maybe === true && (inside(node.f) || node.args.some(inside));
+      if (entry) return node.maybe === true && inside(asProduct(node));
       const known = builtin(name);
       if (!known) return false;
       return known.group === 'shapes' || (known.group === 'moves' && !MEASURES.has(name));

@@ -1,7 +1,9 @@
 /** From the tree of a line to algebra. */
 
 import {
+  asProduct,
   bin,
+  callBelow,
   children,
   flatName,
   mapChildren,
@@ -11,7 +13,7 @@ import {
   type Node,
   type Num
 } from '../ast';
-import { builtin, CONSTANTS } from '../names';
+import { builtin, CONSTANTS, soundsLikeFunction } from '../names';
 import { crossOf, detOf, dotOf, isMat, isVec, lengthOf, timesOf, traceOf, transposeOf } from './arrays';
 import { div, mul, negate, pow, prodOf, scale, sumOf } from './algebra';
 import {
@@ -63,6 +65,8 @@ export class Reader {
   readonly looks = new Map<string, Node>();
   /** Names used as quantities somewhere. `x(8 - x)` is a product because `x` is one of them. */
   private readonly plain = new Set<string>();
+  /** Names with a prime: `f'` says that `f(x)` is no product either. */
+  private readonly functions = new Set<string>();
 
   /** `trees`: everything that will be read, so that a name means the same in all of it. */
   constructor(trees: readonly Node[], variable?: string) {
@@ -81,8 +85,13 @@ export class Reader {
         this.collect(n.a);
         return false;
       }
-      if (n.k !== 'call' || flatName(n.f) === null) return true;
+      if (n.k === 'prime' && flatName(n.a) !== null) {
+        this.functions.add(flatName(n.a)!);
+        return false;
+      }
+      if (n.k !== 'call' || calledIn(n) === null) return true;
       n.args.forEach((a) => this.collect(a));
+      if (n.f.k === 'bin') this.collect(n.f.b);
       return false;
     });
   }
@@ -99,18 +108,18 @@ export class Reader {
     return mapChildren(n, (c) => this.settle(c, inside));
   }
 
-  /** The two factors of a product that looks like a call: `a(b + c)`, `a(b + c)^2`. */
+  /** The two factors of a product that looks like a call: `a(b + c)`, `a^2(b + c)`, `a(b + c)^2`. */
   private factorsOf(n: Node, scope: Scope): [Node, Node] | null {
-    if (n.k === 'bin' && n.op === '^' && holdsBack(n)) {
-      const inside = this.factorsOf(n.a, scope);
-      return inside && [inside[0], { ...n, a: inside[1] }];
-    }
-    const name = n.k === 'call' ? flatName(n.f) : null;
-    if (n.k !== 'call' || name === null || !n.maybe || !this.isProduct(n, name, scope)) return null;
-    return [n.f, n.args.length === 1 ? n.args[0] : { k: 'vec', items: n.args }];
+    const call = callBelow(n);
+    const name = call && calledIn(call);
+    if (!call || name === null || !this.isProduct(call, name, scope)) return null;
+    const { a, b } = asProduct(n);
+    return [a, b];
   }
 
   read(n: Node, scope: Scope = new Map()): Ex {
+    const factors = n.k === 'call' ? null : this.factorsOf(n, scope);
+    if (factors) return mul(this.read(factors[0], scope), this.read(factors[1], scope));
     switch (n.k) {
       case 'num':
         return fromNum(n);
@@ -255,8 +264,6 @@ export class Reader {
   }
 
   private raised(n: Extract<Node, { k: 'bin' }>, scope: Scope): Ex {
-    const factors = this.factorsOf(n, scope);
-    if (factors) return mul(this.read(factors[0], scope), this.read(factors[1], scope));
     const b = this.read(n.a, scope);
     // unless T is a quantity in this line as well, A^T is A turned over
     if (isTurned(n) && !this.plain.has('T') && !scope.has('T') && b.t !== 'q' && !equal(b, E)) {
@@ -288,17 +295,17 @@ export class Reader {
       const u = freshName();
       return replace(differentiateTimes(this.builtIn(name, [s(u)], n), u, f.n), s(u), args[0]);
     }
-    if (f.k === 'bin' && f.op === '^') {
-      const name = flatName(f.a);
-      if (name !== null && builtin(name) && f.b.k === 'num' && f.b.v > 0) {
-        return pow(this.builtIn(name, args, n), fromNum(f.b));
-      }
-    }
-    const name = flatName(f);
+    const name = calledIn(n);
     if (name === null) return box(n, [this.read(f, scope), ...args], false);
-    if (!scope.has(name) && builtin(name)) return this.builtIn(name, args, n);
-    const factors = scope.has(name) ? [f, null] : this.factorsOf(n, scope);
-    if (!factors) return this.unknown(name, f, args, 0);
+    // sin²(x) is the square of a call, and x²(6 - x) a product
+    const raised = f.k === 'bin' ? f : undefined;
+    const isKnown = !scope.has(name) && builtin(name) !== undefined;
+    if (isKnown || (!scope.has(name) && !this.factorsOf(n, scope))) {
+      const one = isKnown ? this.builtIn(name, args, n) : this.unknown(name, raised ? raised.a : f, args, 0);
+      if (!raised) return one;
+      if (raised.b.k === 'num' && raised.b.v > 0) return pow(one, fromNum(raised.b));
+      return box(n, [this.read(f, scope), ...args], false);
+    }
     const inside = args.length === 1 ? args[0] : box({ k: 'vec', items: n.args }, args, false);
     return mul(this.read(f, scope), inside);
   }
@@ -313,8 +320,8 @@ export class Reader {
     if (scope.has(name)) return true;
     if (!n.maybe) return false;
     if (this.plain.has(name) || CONSTANTS.has(name)) return true;
-    if (n.args.length !== 1 || flatName(n.args[0]) !== null) return false;
-    return name.length === 1 && !/[fghFGHN]/.test(name);
+    if (this.functions.has(name)) return false;
+    return flatName(n.args[0]) === null && !soundsLikeFunction(name, n.args.length);
   }
 
   private builtIn(name: string, args: readonly Ex[], n: Node): Ex {
@@ -365,13 +372,6 @@ export class Reader {
   }
 }
 
-/**
- * In `x(8 - x)^2` the power belongs to the parentheses when `x` is a number, in `(x(8 - x))^2` to
- * all of it. Both give the same tree; only where they start in the source tells them apart.
- */
-const holdsBack = (n: Extract<Node, { k: 'bin' }>): boolean =>
-  n.at !== undefined && n.a.at !== undefined && n.at[0] === n.a.at[0];
-
 /** Sums, integrals and limits have a letter of their own. */
 const bindsLetter = (n: Node): n is Extract<Node, { k: 'big' | 'int' | 'lim' }> =>
   (n.k === 'big' && n.v !== undefined) || (n.k === 'int' && !!n.from) || n.k === 'lim';
@@ -387,3 +387,6 @@ const asCall = (n: Node, name: string, count: number): Node =>
   n.k === 'call' && n.args.length === count && n.f.k === 'sym'
     ? n
     : { k: 'call', f: { k: 'sym', name }, args: Array.from({ length: count }, () => num(0)) };
+
+/** The name in front of the brackets: `f` in `f(x)`, and in `f^2(x)`. */
+const calledIn = ({ f }: Call): string | null => flatName(f.k === 'bin' && f.op === '^' ? f.a : f);

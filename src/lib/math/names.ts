@@ -191,3 +191,23 @@ export const builtin = (name: string): Name | undefined => byName.get(name);
 
 /** Built-in quantities. `e` and `i` give way to a definition on the board; `pi` does not. */
 export const CONSTANTS: ReadonlySet<string> = new Set(['pi', 'e', 'i', 'tau', 'infinity']);
+
+/** Letters that have to be spelled out. */
+export const GREEK: ReadonlySet<string> = new Set(
+  (
+    'alpha beta gamma delta epsilon varepsilon zeta eta theta vartheta iota kappa lambda mu nu xi ' +
+    'omicron pi rho sigma tau upsilon phi varphi chi psi omega'
+  ).split(' ')
+);
+
+/**
+ * What a name nobody has defined is when brackets follow: `f(x)` and `loss(x)` are most likely
+ * functions somebody will still write, `a(b + c)`, `x_1(b + c)` and `alpha(b + c)` are products.
+ */
+export function soundsLikeFunction(name: string, args: number): boolean {
+  if (args !== 1) return true;
+  const [letter] = name.split('_');
+  if (letter.length === 1) return /^[fghFGHN]$/.test(letter);
+  if (GREEK.has(letter.toLowerCase())) return false;
+  return isNudge(letter) ? soundsLikeFunction(letter.slice(1), args) : true;
+}

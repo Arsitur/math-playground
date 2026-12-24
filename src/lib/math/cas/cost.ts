@@ -1,20 +1,15 @@
 /** How much there is to read: about one for every sign on the paper. */
 
 import { walk, type Node } from '../ast';
-import { builtin, CONSTANTS } from '../names';
+import { builtin, CONSTANTS, GREEK } from '../names';
 
 /** Something still to be worked out. Any actual answer is better, however long. */
 const UNWORKED = 1000;
 
 const isSum = (n: Node): boolean => (n.k === 'bin' && (n.op === '+' || n.op === '-')) || n.k === 'neg';
 
-const GREEK = new Set(
-  (
-    'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau ' +
-    'upsilon phi chi psi omega infinity'
-  ).split(' ')
-);
-const isGreek = (name: string): boolean => GREEK.has(name.toLowerCase());
+/** Written as a single sign. */
+const isGreek = (name: string): boolean => GREEK.has(name.toLowerCase()) || name === 'infinity';
 
 function nameCost(name: string): number {
   return name

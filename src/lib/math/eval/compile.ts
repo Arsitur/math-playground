@@ -1,4 +1,4 @@
-import { children, flatName, sym, walk, type CmpOp, type Node } from '../ast';
+import { callBelow, children, flatName, sym, walk, type CmpOp, type Hanging, type Node } from '../ast';
 import { builtin, isNudge } from '../names';
 import type { Ctx } from '../num/builtins';
 import { factorial, length, size } from '../num/ops';
@@ -7,7 +7,7 @@ import { arithmetic, binary, cases, compare, dots, logic, mat, negative, side, v
 import { everyMember, isBorrowed, pinned, placeIn } from './axis';
 import { derivative, integral, limit, prime, quantityPrime } from './calculus';
 import { change } from './change';
-import { builtinValue, call, lambda } from './calls';
+import { builtinValue, call, hanging, lambda } from './calls';
 import { constant, mix, speed, spread, Writer, type Code, type Js } from './code';
 import type { Bound, Entry, Kept, Locals, Proc, Run } from './entry';
 import {
@@ -321,6 +321,8 @@ export class Compiler {
   }
 
   private translate(node: Node, env: Env): Code {
+    const below = node.k === 'call' ? null : callBelow(node);
+    if (below) return hanging(this, node as Hanging, below, env);
     switch (node.k) {
       case 'num':
         return this.number(node.v);

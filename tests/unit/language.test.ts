@@ -551,6 +551,15 @@ describe('9. Everything else', () => {
     ['e^(i pi)', -1]
   ])('%s', (line, value) => near(new Sheet().number(line), value));
 
+  test('brackets after a number multiply, after a function they call it', () => {
+    const sheet = new Sheet('x = 2', 'f(t) = t + 1');
+    expect(sheet.value('x^2 (6 - x)')).toBe(16);
+    expect(sheet.value('x (6 - x)^2')).toBe(32);
+    expect(sheet.value('(x (6 - x))^2')).toBe(64);
+    expect(sheet.value('[f^2(x), f(x)^2]')).toEqual([9, 9]);
+    near(sheet.number('sin^2 x'), Math.sin(2) ** 2);
+  });
+
   test('random numbers stay put until they are rolled again', () => {
     const sheet = new Sheet();
     const id = sheet.write('random()');

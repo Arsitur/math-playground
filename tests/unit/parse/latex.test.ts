@@ -452,7 +452,7 @@ describe('derivatives', () => {
     ['\\frac{d\\theta}{dt}^2', '((dtheta / dt) ^ 2)'],
     ['\\frac{dg}{dt}\\left(2\\right)', '(dg / dt)?(2)'],
     ['3\\frac{dg}{dt}\\left(2\\right)+1', '((3 * (dg / dt)?(2)) + 1)'],
-    ['\\frac{dg}{dt}\\left(2\\right)^2', '((dg / dt)?(2) ^ 2)'],
+    ['\\frac{dg}{dt}\\left(2\\right)^2', '((dg / dt)?(2) ^? 2)'],
     ['\\frac{dg}{dt}\\frac{dt}{dx}', '((dg / dt) * (dt / dx))'],
     ['\\frac{a}{b}\\left(2\\right)', '((a / b) * 2)'],
     ['\\frac{d^2g}{dt^2}\\left(2\\right)', 'slope{t 2}(g)?(2)']

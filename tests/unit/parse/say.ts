@@ -5,7 +5,8 @@ import { parse } from '../../../src/lib/math/parse';
  * A tree on one line, so that a test can say what something means: `((x ^ 2) + 1)`. Shows all that
  * counts, and leaves out what only says how it was written: `at`, `raw`, `run`, `quiet`.
  *
- * A call that could also be a product has a question mark: `f?(x)`.
+ * A call that could also be a product has a question mark: `f?(x)`. So does what stands right
+ * behind its brackets: `(x?((8 - x)) ^? 2)`.
  */
 export function brief(node: Node | undefined): string {
   if (!node) return '';
@@ -18,17 +19,17 @@ export function brief(node: Node | undefined): string {
     case 'str':
       return JSON.stringify(node.s);
     case 'index':
-      return `${brief(node.of)}[${all(node.sub)}]`;
+      return `${brief(node.of)}${node.maybe ? '?' : ''}[${all(node.sub)}]`;
     case 'neg':
       return `-(${brief(node.a)})`;
     case 'bin':
-      return `(${brief(node.a)} ${node.op} ${brief(node.b)})`;
+      return `(${brief(node.a)} ${node.op}${node.maybe ? '?' : ''} ${brief(node.b)})`;
     case 'call':
       return `${brief(node.f)}${node.maybe ? '?' : ''}(${all(node.args)})`;
     case 'prime':
-      return brief(node.a) + "'".repeat(node.n);
+      return brief(node.a) + (node.maybe ? '?' : '') + "'".repeat(node.n);
     case 'fact':
-      return `${brief(node.a)}!`;
+      return `${brief(node.a)}${node.maybe ? '?' : ''}!`;
     case 'bars':
       return `${node.double ? 'norm' : 'size'}<${brief(node.a)}>`;
     case 'vec':

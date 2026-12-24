@@ -75,6 +75,7 @@ export interface Index extends Placed {
   k: 'index';
   of: Node;
   sub: Node[];
+  maybe?: boolean;
 }
 
 export interface Neg extends Placed {
@@ -95,6 +96,8 @@ export interface Bin extends Placed {
   a: Node;
   b: Node;
   quiet?: boolean;
+  /** Of a power: see `Hanging`. */
+  maybe?: boolean;
 }
 
 /**
@@ -115,12 +118,22 @@ export interface Prime extends Placed {
   k: 'prime';
   a: Node;
   n: number;
+  maybe?: boolean;
 }
 
 export interface Factorial extends Placed {
   k: 'fact';
   a: Node;
+  maybe?: boolean;
 }
+
+/**
+ * What can stand right behind brackets. When those may be the brackets of a product, it has the
+ * mark `maybe` like the call below it: `x(8 - x)^2` is `x · (8 - x)^2` when `x` is a number, and
+ * `f(x)^2` is the square of `f(x)`. The same goes for `n(n - 1)!`. Without the mark it belongs to
+ * all that is below it: `(x(8 - x))^2`.
+ */
+export type Hanging = Bin | Factorial | Index | Prime;
 
 /** `|x|` is single, `\|v\|` is double. */
 export interface Bars extends Placed {
@@ -460,6 +473,51 @@ export function mapChildren(node: Node, f: (n: Node) => Node): Node {
     case 'logic':
       return { ...node, items: node.items.map(f) };
   }
+}
+
+const isHanging = (node: Node): node is Hanging =>
+  node.k === 'bin' || node.k === 'fact' || node.k === 'index' || node.k === 'prime';
+
+/**
+ * The call that may be a product: the node itself, or what is under everything that hangs on its
+ * brackets. Null when nothing is left to be found out.
+ */
+export function callBelow(node: Node): Call | null {
+  if (node.k === 'call') return node.maybe ? node : null;
+  if (!isHanging(node) || !node.maybe) return null;
+  return callBelow(node.k === 'index' ? node.of : node.a);
+}
+
+/** What hangs on the brackets of `below`, `change`d and hung on something else. */
+export function rehung(node: Node, below: Call, other: Node, change: (n: Hanging) => Hanging): Node {
+  if (node === below) return other;
+  const n = change(node as Hanging);
+  if (n.k === 'index') return { ...n, of: rehung(n.of, below, other, change) };
+  return { ...n, a: rehung(n.a, below, other, change) };
+}
+
+/** The same node for all of what is below it, now that this is known to be a call. */
+export function onTheWhole<T extends Hanging>(node: T): T {
+  const { maybe: _, ...rest } = node;
+  return rest as T;
+}
+
+/** The product or the point that `a(b)`, `a(b)^2` or `a(1, 2)` turns out to be when `a` is no function. */
+export function asProduct(node: Node): Bin {
+  const below = callBelow(node) ?? (node as Call);
+  const { f, args } = below;
+  const inside: Node = args.length === 1 ? args[0] : { k: 'vec', items: args };
+  return mul(f, rehung(node, below, inside, onTheWhole));
+}
+
+/**
+ * A power or something like it that can be written right behind the brackets of a call: `f(x)^2`.
+ * A second power cannot: `(f(x)^2)^3`.
+ */
+export function behind<T extends Hanging>(node: T): T {
+  const below = node.k === 'index' ? node.of : node.a;
+  const isSecond = node.k === 'bin' && below.k === 'bin';
+  return callBelow(below) && !isSecond ? { ...node, maybe: true } : node;
 }
 
 /** Short constructors for code that builds trees (the CAS, tests, examples). */
