@@ -184,7 +184,10 @@ export class Compiler {
         const axes = beside(coords, line, host);
         let inside = env;
         for (const name of axes.names) inside = withName(inside, name, frame.slot());
-        return this.done(frame, coords.length, this.code(axes.read(over), inside));
+        const code = this.code(axes.read(over), inside);
+        // t² dt has nothing to do with these axes when t runs on the board: it stands on its own
+        if (code.axes.length && !code.reads.length) return this.done(frame, 0, this.code(body, env));
+        return this.done(frame, coords.length, code);
       }
     }
   }
@@ -515,7 +518,8 @@ export class Compiler {
     if (name === 'tau') return this.number(2 * Math.PI);
     if (name === 'i') return constant(complex(0, 1));
 
-    const sequence = this.host.lookup(`${name}_`, env.line);
+    // on an axis called x, an x of its own is that axis, also when there is an x_n
+    const sequence = env.line.coords?.includes(name) ? undefined : this.host.lookup(`${name}_`, env.line);
     if (sequence) return this.asValue(this.procOf(sequence, env), name, env);
     const known = builtin(name);
     if (known) return constant(builtinValue(this, known));

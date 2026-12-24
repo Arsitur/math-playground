@@ -3,15 +3,20 @@ import type { P, Shape, ShapeKind } from '../math/value';
 import type { ViewOf } from '../math/world-types';
 import { drawArrow } from './arrows';
 import { on } from './colors';
+import { bandsOf, courseOf, isClose, MOST_PLACES } from './course';
 import type { Frame } from './frame';
 import { spotsAt, type Spot as NameSpot } from './labels';
-import { type Brush, type Ctx, type Near, type Picture, type Setting } from './picture';
+import { stroke, toPath2D } from './lines';
+import { once, type Brush, type Ctx, type Near, type Picture, type Setting } from './picture';
 import { isOn } from './pieces';
+import type { Path } from './sample';
 
 /** Drawing more of them than this takes too long, and nobody could count them. */
 const MOST = 700;
 /** Pieces thinner than this many pixels run together. */
 const APART = 3.5;
+/** Points closer than this to the next one are drawn as a line. */
+const CLOSE = 5;
 /** The font of the board, and the one its formulas are set in for the Greek letters it lacks. */
 const TEXT = '"CMU Serif", KaTeX_Main, Georgia, serif';
 const NAMES = 'KaTeX_Math, "CMU Serif", Georgia, serif';
@@ -26,7 +31,14 @@ export function labelOf(text: string): { text: string; italic: boolean } {
 }
 
 /** One shape, or many that make up something larger. */
-export function shapes({ n, at, axes }: ViewOf<'shapes'>, { frame, names, name, as }: Setting): Picture {
+export function shapes(view: ViewOf<'shapes'>, setting: Setting): Picture {
+  const { frame, names, name, as } = setting;
+  const { n, at, axes } = view;
+  const course = as === undefined || as === 'line' ? courseOf(view) : null;
+  if (course) {
+    const places = course.map(([x, y]) => [frame.x(x), frame.y(y)]);
+    if (as === 'line' || isClose(places, CLOSE)) return joined(view, course, places, setting);
+  }
   const step = Math.max(1, Math.ceil(n / MOST));
   const all: { shape: Shape; i: number }[] = [];
   for (let i = 0; i < n; i += step) {
@@ -34,11 +46,7 @@ export function shapes({ n, at, axes }: ViewOf<'shapes'>, { frame, names, name, 
   }
   const isMany = n > 1;
   const color = (b: Brush, i: number) => (isMany ? on(b.ramp, i / (n - 1)) : b.color);
-  const says = (i: number): Near['says'] => {
-    const last = axes.at(-1);
-    if (axes.length !== 1 || !last || i >= last.values.length) return [];
-    return [[last.name, last.values[i]]];
-  };
+  const says = memberOf(axes);
   return {
     fill(ctx, b) {
       for (const { shape, i } of all) {
@@ -80,6 +88,55 @@ export function shapes({ n, at, axes }: ViewOf<'shapes'>, { frame, names, name, 
       return best?.says.length ? best : null;
     },
     ...(name !== undefined && all.length === 1 && { spots: spotsOf(all[0].shape, frame) })
+  };
+}
+
+/** Which one of many it is: `n = 12`. */
+const memberOf =
+  (axes: ViewOf<'shapes'>['axes']) =>
+  (i: number): Near['says'] => {
+    const last = axes.at(-1);
+    if (axes.length !== 1 || !last || i >= last.values.length) return [];
+    return [[last.name, last.values[i]]];
+  };
+
+/** Points that come one after the other, as the way that leads through them. */
+function joined(
+  { axes }: ViewOf<'shapes'>,
+  course: readonly P[],
+  places: readonly (readonly number[])[],
+  { names }: Setting
+): Picture {
+  const n = places.length;
+  const step = Math.max(1, Math.ceil(n / MOST_PLACES));
+  const says = memberOf(axes);
+  const bands = once(() =>
+    bandsOf(n).map(({ from, to, share }) => {
+      const paths: Path[] = [];
+      let path: Path | null = null;
+      for (let i = from; i <= to; i = i < to ? Math.min(to, i + step) : i + 1) {
+        const [x, y] = places[i];
+        if (!Number.isFinite(x + y)) path = null;
+        else if (path) path.push(x, y);
+        else paths.push((path = [x, y]));
+      }
+      return { line: toPath2D(paths), share };
+    })
+  );
+  return {
+    line(ctx, b) {
+      for (const { line, share } of bands()) stroke(ctx, line, { ...b, color: on(b.ramp, share) });
+    },
+    near(x, y) {
+      let [best, off] = [-1, Infinity];
+      places.forEach(([px, py], i) => {
+        const far = Math.hypot(px - x, py - y);
+        if (far < off) [best, off] = [i, far];
+      });
+      if (best < 0) return null;
+      const [px, py] = places[best];
+      return { x: px, y: py, off, says: [...says(best), ...coordinates(course[best], names)] };
+    }
   };
 }
 

@@ -23,6 +23,16 @@ const apart = (node: Node): Node => {
   return now.k === 'bin' && now.a.k === 'bin' ? { ...now, a: { ...now.a, apart: true } } : now;
 };
 
+/** A dot is written before a digit even where the product had no sign: `2π · 3t`. */
+const dotted = (node: Node): Node => {
+  const now = mapChildren(node, dotted);
+  if (now.k !== 'bin' || now.op !== '*' || !now.quiet) return now;
+  const beside: Node = { k: 'bin', op: '*', a: { k: 'sym', name: 'x' }, b: now.b, quiet: true };
+  if (!toLatex(beside).startsWith('x\\cdot')) return now;
+  const { quiet: _, ...rest } = now;
+  return { ...rest, op: 'dot' };
+};
+
 /** Names and numbers, the things that get painted. */
 function atoms(tree: Node): Node[] {
   const found: Node[] = [];
@@ -37,7 +47,7 @@ describe('whatever is printed reads back as the same thing', () => {
     await fc.assert(
       fc.property(trees, fc.boolean(), (tree, isApart) => {
         const src = toLatex(inside(isApart ? apart(tree) : tree));
-        expect(brief(readLatex(src)), src).toBe(brief(inside(tree)));
+        expect(brief(readLatex(src)), src).toBe(brief(inside(dotted(tree))));
       }),
       { numRuns }
     );
@@ -65,7 +75,7 @@ test('painting never changes what a line means', async () => {
       const all = atoms(readLatex(src));
       const marks = picks.map(([i, look]): Mark => ({ at: all[i % all.length].at!, ...look }));
       const out = paint(src, marks);
-      expect(brief(readLatex(out)), out).toBe(brief(inside(tree)));
+      expect(brief(readLatex(out)), out).toBe(brief(inside(dotted(tree))));
       for (const { id } of marks) if (id) expect(out).toContain(`mark=${id}`);
     }),
     { numRuns }

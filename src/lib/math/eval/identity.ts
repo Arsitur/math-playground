@@ -34,7 +34,7 @@ function isMultipleOfI(node: Node, kind: KindOf): boolean {
   const { op, a, b } = node;
   if (op === '/') return isMultipleOfI(a, kind);
   if (op !== '*' && op !== 'dot') return false;
-  const isNumber = (side: Node) => (kind(side) ?? 'number') === 'number';
+  const isNumber = (side: Node) => ['number', 'complex'].includes(kind(side) ?? 'number');
   return (isMultipleOfI(a, kind) && isNumber(b)) || (isNumber(a) && isMultipleOfI(b, kind));
 }
 

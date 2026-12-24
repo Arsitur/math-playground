@@ -15,11 +15,13 @@ import {
 import type { Axis, Relation, View } from '../world-types';
 import { snapshot, type RunningAxis } from './axis';
 import type { Bound, Entry, Proc } from './entry';
+import { kindOf } from './kinds';
 import { hasFactor } from './place';
 import {
   asNumber,
   asPlace,
   eachMember,
+  inPlane,
   placeOr,
   plotted,
   sampleOf,
@@ -27,7 +29,7 @@ import {
   type One,
   type Plotted
 } from './plot';
-import { firstTerm } from './sequence';
+import { countedFrom, firstTerm } from './sequence';
 import type { Info, World } from './world';
 
 /**
@@ -112,6 +114,9 @@ class Painter {
     if (inputs.every(({ name }) => names.includes(name))) {
       inputs.sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name));
     }
+    const [{ name, slot }] = inputs;
+    const start = inputs.length === 1 ? countedFrom(entry, name, this.world) : undefined;
+    if (start !== undefined) return this.terms(entry, bound, name, start, start + TERMS - 1, slot);
     const f = plotted(this.world, entry, bound, inputs.map(({ slot }) => slot));
     return this.eachPlot(entry, bound.axes, inputs.map(({ name }) => name), f);
   }
@@ -136,7 +141,7 @@ class Painter {
     if (inputs.length === 1) {
       if (first === 'z' && !names.includes('z')) return this.complexMap(f);
       const known = this.interval(entry, first);
-      const out = sampleOf(f, 1, known);
+      const out = this.sample(entry, f, 1, known);
       if (typeof out === 'number') {
         const g = (u: number) => asNumber(f(u));
         if (this.isPolar(entry, first)) {
@@ -152,7 +157,7 @@ class Painter {
       return [{ k: 'trace', f: (t) => placeOr(f(t)), domain: known ?? wide, name: first }];
     }
 
-    const out = sampleOf(f, inputs.length);
+    const out = this.sample(entry, f, inputs.length);
     const place = (...at: number[]) => placeOr(f(...at));
     if (inputs.length === 2) {
       if (typeof out === 'number') return [{ k: 'height', f: (x, y) => asNumber(f(x, y)) }];
@@ -168,6 +173,12 @@ class Painter {
       return [{ k: 'field', f: place }, { k: 'map', f: place, other: true }];
     }
     return [];
+  }
+
+  /** Whether a plain number that comes out is only a complex one that happens to be real. */
+  private isComplex({ body, line, params }: Entry): boolean {
+    const inputs = { has: (name: string) => params.includes(name) };
+    return !!body && kindOf(body, line, this.world, inputs) === 'complex';
   }
 
   /** `f(z) = z²` moves every point of the plane. */
@@ -272,9 +283,15 @@ class Painter {
 
   // ---------------------------------------------------------------- values
 
+  /** What kind of thing comes out. */
+  private sample(entry: Entry, f: Plotted, inputs: number, near?: readonly [number, number]): Value {
+    const out = sampleOf(f, inputs, near);
+    return typeof out === 'number' && this.isComplex(entry) ? complex(out, 0) : out;
+  }
+
   /** Many values at once: one for each member of whatever runs. */
   private family(entry: Entry, { axes }: Bound): View[] {
-    const data = entry.data!;
+    const data = this.isComplex(entry) ? inPlane([...entry.data!], true) : entry.data!;
     const kept = axes.map(snapshot);
     const [ax, ay] = kept;
     if (!(data instanceof Float64Array)) {
@@ -302,6 +319,7 @@ class Painter {
   }
 
   private single(entry: Entry, value: Value): View[] {
+    if (typeof value === 'number' && Number.isFinite(value) && this.isComplex(entry)) value = complex(value, 0);
     if (typeof value === 'number') return this.number(entry, value);
     if (isMatrix(value)) return this.matrix(entry, value);
     if (isFn(value)) return this.plot(entry, this.names.slice(0, value.arity), value.call);
@@ -402,7 +420,7 @@ class Painter {
     if (cols && rows.every((r) => r.length === cols && r.every((x) => typeof x === 'number'))) {
       return [{ k: 'grid', m: matrix(rows.length, cols, rows.flat() as number[]) }];
     }
-    const shapes = items.flatMap(shapesIn);
+    const shapes = inPlane(items).flatMap(shapesIn);
     return shapes.length ? [{ k: 'shapes', n: shapes.length, at: (i) => shapes[i], axes: [] }] : [];
   }
 
@@ -424,15 +442,15 @@ class Painter {
   }
 
   /** The values of something for `n = first … last`. */
-  private terms(entry: Entry, bound: Bound, index: string, first: number, last: number): View[] {
+  private terms(entry: Entry, bound: Bound, index: string, first: number, last: number, slot = 0): View[] {
     if (bound.axes.length || !(last >= first)) return [];
     const axis = counted(entry, index, first, last);
-    const f = plotted(this.world, entry, bound, [0]);
+    const f = plotted(this.world, entry, bound, [slot]);
     const values = Array.from(axis.values, (n) => f(n));
     if (values.every((x) => typeof x === 'number')) {
       return [{ k: 'dots', along: 'x', x: axis.values, y: Float64Array.from(values), axis }];
     }
-    const places = values.map(asPlace);
+    const places = inPlane(values).map(asPlace);
     if (places.every((p) => p !== undefined)) {
       const path: Shape = { t: 'shape', k: 'path', pts: places };
       const at = (i: number): Shape => ({ t: 'shape', k: 'point', p: places[i] });

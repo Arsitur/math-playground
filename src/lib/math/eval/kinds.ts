@@ -10,7 +10,7 @@ import { isChangeOf, reread } from './reread';
  * out, and it is enough to tell that `AB` is no product when A and B are points, or that a formula
  * must not take M for a number.
  */
-export type Kind = 'number' | 'vector' | 'matrix' | 'shape' | 'list' | 'function' | 'other';
+export type Kind = 'number' | 'complex' | 'vector' | 'matrix' | 'shape' | 'list' | 'function' | 'other';
 
 interface Names {
   lookup(name: string, from: Line): Entry | undefined;
@@ -40,6 +40,16 @@ const RESULTS: readonly (readonly [Kind, string])[] = [
   ['list', 'sort reverse cumsum diff hist shuffle eigenvalues kernel']
 ];
 const RESULT = new Map(RESULTS.flatMap(([kind, names]) => names.split(' ').map((n) => [n, kind])));
+
+/** What makes a plain number out of a complex one. */
+const PARTS = new Set(['re', 'im', 'arg', 'abs']);
+
+/** What comes out when two numbers are put together, of which some may be complex. */
+function scalar(a: Kind | undefined, b: Kind | undefined): Kind | undefined {
+  const isNumber = (kind: Kind | undefined) => kind === 'number' || kind === 'complex';
+  if (!isNumber(a) || !isNumber(b)) return undefined;
+  return a === 'complex' ? a : b;
+}
 
 /** Undefined when it cannot be told. */
 export function kindOf(
@@ -76,7 +86,7 @@ export function kindOf(
     case 'num':
       return 'number';
     case 'sym':
-      if (node.name === 'i') return 'other';
+      if (node.name === 'i') return 'complex';
       if (CONSTANTS.has(node.name)) return 'number';
       if (isNudge(node.name)) return valueOf(sym(node.name.slice(1)));
       if (builtin(node.name)) return 'function';
@@ -143,11 +153,11 @@ export function kindOf(
         case '+':
         case '-':
           if (a === b) return a;
-          return [a, b].find((kind) => kind === 'vector' || kind === 'matrix');
+          return scalar(a, b) ?? [a, b].find((kind) => kind === 'vector' || kind === 'matrix');
         case '^':
-          return a === 'matrix' || (a === 'number' && b === 'number') ? a : undefined;
+          return a === 'matrix' ? a : scalar(a, b);
         case '/':
-          return b === 'number' ? a : undefined;
+          return b === 'number' ? a : scalar(a, b);
         case 'dot':
           return a === 'vector' && b === 'vector' ? 'number' : times(a, b);
         case 'cross':
@@ -174,8 +184,12 @@ export function kindOf(
       if (!known) return undefined;
       if (RESULT.has(called)) return RESULT.get(called);
       const [first] = args;
+      if (first === 'complex' && PARTS.has(called)) return 'number';
       if (known.how === 'each') return args.find((kind) => kind !== 'number') ?? (args.includes(undefined) ? undefined : 'number');
-      if (known.how === 'fold') return args.length > 1 || first === 'number' ? 'number' : undefined;
+      if (known.how === 'fold') {
+        if (args.length === 1) return first === 'number' || first === 'complex' ? first : undefined;
+        return args.includes('complex') ? 'complex' : 'number';
+      }
       if (known.group === 'shapes') return 'shape';
       return known.group === 'moves' ? (first === 'vector' ? 'vector' : 'shape') : undefined;
     }
@@ -276,6 +290,7 @@ const turnedIn = (node: Node): Node | undefined =>
 function times(a: Kind | undefined, b: Kind | undefined): Kind | undefined {
   if (a === 'number') return b;
   if (b === 'number') return a;
+  if (a === 'complex' && b === 'complex') return a;
   if (a === 'vector' && b === 'matrix') return b;
   if (a !== 'matrix') return undefined;
   return b === 'vector' || b === 'matrix' || b === 'shape' ? b : undefined;

@@ -72,6 +72,16 @@ describe('what a line shows on a plane', () => {
     expect(Array.from(sheet.view('strips', 'x^2 dx', PLANE).h)).toEqual([0, 0.25, 1, 2.25, 4, 6.25]);
   });
 
+  test('and so are pieces of something else that runs, typed on a plane of x and y', () => {
+    const sheet = new Sheet('t = 0 -> 3', 'dt = 0.5', 'k = 1 -> 3', 'a_n = 1/n', 'n = 2 -> 4');
+    expect(Array.from(sheet.view('strips', 't^2 dt', PLANE).h)).toEqual([0, 0.25, 1, 2.25, 4, 6.25]);
+    expect(Array.from(sheet.view('dots', 'k^2', PLANE).y)).toEqual([1, 4, 9]);
+    expect(Array.from(sheet.view('dots', 'a_n', PLANE).x)).toEqual([2, 3, 4]);
+    expect(sheet.part('k^2', PLANE).family?.dims).toEqual([3]);
+    // with an x in it, it is one curve for each of them
+    expect(kinds(sheet.views('k x', PLANE))).toEqual(['curve', 'curve', 'curve']);
+  });
+
   test('points, arrows and shapes', () => {
     const sheet = new Sheet('x = 0 -> 3', 'dx = 1');
     expect(sheet.view('shapes', '(1, 2)').at(0)).toMatchObject({ k: 'point', p: [1, 2] });
@@ -114,6 +124,24 @@ describe('what a line shows on a plane', () => {
     expect(y).toBeCloseTo(2, 12);
   });
 
+  test('complex numbers are places, also those that happen to be real', () => {
+    const sheet = new Sheet('t = 0 -> 4', 'dt = 1', 'S(t) = e^(i pi t/2)', 'p_n = i^n');
+    // the first of them is the plain number 1
+    const places = sheet.view('shapes', '(1 + t) S(t)');
+    expect(places.n).toBe(4);
+    const [first, second] = [places.at(0), places.at(1)];
+    expect(first).toMatchObject({ k: 'point', p: [1, 0] });
+    expect(second.k === 'point' && second.p[1]).toBeCloseTo(2, 12);
+    expect(sheet.view('shapes', 'e^(i pi)').at(0)).toMatchObject({ k: 'point', p: [-1, 0] });
+    expect(sheet.view('shapes', '[1, i, -1]').n).toBe(3);
+    expect(kinds(sheet.views('g(s) = e^(i s)'))).toEqual(['trace']);
+    expect(sheet.view('shapes', 'p_n').at(1)).toMatchObject({ k: 'path' });
+    // what a complex number measures is a plain one
+    expect(kinds(sheet.views('|S(t)|'))).toEqual(['dots']);
+    expect(kinds(sheet.views('h(s) = Re(e^(i s))'))).toEqual(['curve']);
+    expect(kinds(sheet.views('|1 + i|'))).toEqual(['number']);
+  });
+
   test('a function of two numbers with two answers is a field, or a map if asked', () => {
     const views = new Sheet().views('F(x, y) = (-y, x)');
     expect(kinds(views)).toEqual(['field', 'map']);
@@ -133,6 +161,34 @@ describe('what a line shows on a plane', () => {
     expect(dots.x[0]).toBe(1);
     expect(dots.y[0]).toBe(2);
     expect(Array.from(sheet.view('dots', '[5, 7]').y)).toEqual([5, 7]);
+  });
+
+  test('without an n on the board, whatever is counted with it begins where it can', () => {
+    const sheet = new Sheet('a_n = 1/n', 'b_0 = 1', 'b_{n+1} = 2b_n');
+    const firstOf = (text: string) => {
+      const { x, y } = sheet.view('dots', text);
+      return [x[0], y[0], y[1]];
+    };
+    expect(firstOf('a_n + 1')).toEqual([1, 2, 1.5]);
+    expect(firstOf('b_n')).toEqual([0, 1, 2]);
+    expect(firstOf('b_{n+1} - b_n')).toEqual([0, 1, 2]);
+    expect(firstOf('a_n b_n')).toEqual([1, 2, 2]);
+    expect(firstOf('sum_{k=1}^n a_k')).toEqual([1, 1, 1.5]);
+    expect(sheet.view('shapes', '(n, b_n)').at(0)).toMatchObject({ k: 'path' });
+    // nothing is counted here
+    expect(kinds(sheet.views('m^2 + a_3'))).toEqual(['curve']);
+  });
+
+  test('the terms of vectors are places, and an axis can have the name of a sequence', () => {
+    const swing = ['dt = 0.1', 'a_0 = 1', 'a_{n+1} = a_n + w_n dt', 'w_0 = 0', 'w_{n+1} = w_n - a_n dt'];
+    const sheet = new Sheet(...swing, 'p_n = (a_n, w_n)', 'F(a, w) = (w, -a)', 'n = 0 -> 50');
+    const course = sheet.view('shapes', '(a_n, w_n)');
+    expect(course.n).toBe(51);
+    expect(course.at(0)).toMatchObject({ k: 'point', p: [1, 0] });
+    const where = { owner: 'plane', coords: ['a', 'w'] };
+    const field = sheet.view('field', 'F(a, w)', where, ['a', 'w']);
+    expect(field.f(2, 3)).toEqual([3, -2]);
+    expect(kinds(sheet.views('p_n', where, ['a', 'w']))).toEqual(['shapes']);
   });
 
   test('a grid of numbers', () => {

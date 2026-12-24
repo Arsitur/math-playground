@@ -229,8 +229,8 @@ export class LatexPrinter extends Printer {
 
   /** What goes between two factors that are written next to each other. */
   private between(a: Node, b: Node, left: string, right: string, run: readonly string[]): string {
-    // not \cdot, which is a sign of its own in the tree
-    if (/^[\d.]/.test(right)) return '*';
+    // a digit never stands right behind something else: 2π · 3t
+    if (/^[\d.]/.test(right)) return '\\cdot';
     const isBracketed = left.endsWith('\\right)');
     if (right.startsWith('\\left(')) return isBracketed || !isCallable(a) ? '' : '\\,';
     const name = right.startsWith('\\left') ? null : leadName(b);

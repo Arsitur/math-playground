@@ -178,17 +178,17 @@ describe('typed, the way one would type it', () => {
 
 describe('trees that somebody computed', () => {
   test.each<[string, Node]>([
-    ['x*3', mul(x, num(3))],
-    ['2*3', mul(num(2), num(3))],
-    ['2*3x', mul(mul(num(2), num(3)), x)],
-    ['2x*3', mul(mul(num(2), x), num(3))],
+    ['x\\cdot3', mul(x, num(3))],
+    ['2\\cdot3', mul(num(2), num(3))],
+    ['2\\cdot3x', mul(mul(num(2), num(3)), x)],
+    ['2x\\cdot3', mul(mul(num(2), x), num(3))],
     ['2\\cdot3', bin('dot', num(2), num(3))],
     // without the space it would be a call
     ['x\\,\\left(-1\\right)', mul(x, neg(num(1)))],
     ['x^{-3}', pow(x, num(-3))],
     ['\\left(-3\\right)^{2}', pow(num(-3), num(2))],
     ['x-\\left(-3\\right)', sub(x, num(-3))],
-    ['2*1e+21', mul(num(2), num(1e21))],
+    ['2\\cdot1e+21', mul(num(2), num(1e21))],
     ['1.5e-9', num(1.5e-9)],
     // 2e-7 would be 2e - 7
     ['2.0e-7', num(2e-7)],

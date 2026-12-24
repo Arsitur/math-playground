@@ -1,9 +1,9 @@
-import { asProduct, call, flatName, mapChildren, sym, type Node } from '../ast';
+import { asProduct, call, flatName, mapChildren, sym, type Index, type Node } from '../ast';
 import { builtin } from '../names';
 import { MathError } from '../value';
 import type { Line } from '../world-types';
 import type { Entry } from './entry';
-import { inputsOf } from './kinds';
+import { inputsOf, kindOf } from './kinds';
 
 interface Names {
   lookup(name: string, from: Line): Entry | undefined;
@@ -17,6 +17,7 @@ const MEASURES = new Set(['area', 'length']);
  */
 export function hasPlace(node: Node, line: Line, names: Names, depth = 0): boolean {
   if (depth > 12) return false;
+  if (!depth && kindOf(node, line, names) === 'complex') return true;
   const inside = (n: Node) => hasPlace(n, line, names, depth + 1);
   const defined = (e: Entry) => !!e.body && hasPlace(e.body, e.line, names, depth + 1);
   switch (node.k) {
@@ -41,7 +42,8 @@ export function hasPlace(node: Node, line: Line, names: Names, depth = 0): boole
     case 'index': {
       const name = flatName(node);
       const entry = name === null ? undefined : names.lookup(name, line);
-      return entry?.role === 'value' && defined(entry);
+      if (entry || node.k === 'sym') return entry?.role === 'value' && defined(entry);
+      return isTermWithPlace(node, line, names);
     }
     case 'call': {
       const name = flatName(node.f);
@@ -60,6 +62,14 @@ export function hasPlace(node: Node, line: Line, names: Names, depth = 0): boole
     default:
       return false;
   }
+}
+
+/** `p_n`, when the terms of `p` are places. */
+function isTermWithPlace(node: Index, line: Line, names: Names): boolean {
+  const base = flatName(node.of);
+  const isTerm = base !== null && node.sub.length === 1 && names.lookup(`${base}_`, line) !== undefined;
+  const kind = isTerm ? kindOf(node, line, names) : undefined;
+  return kind === 'vector' || kind === 'complex' || kind === 'shape';
 }
 
 /** Whether a node is a product with `name` as one of its factors. */

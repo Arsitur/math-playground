@@ -1,4 +1,4 @@
-import { children, flatName, type Node, type Statement } from '../ast';
+import { children, flatName, walk, type Index, type Node, type Statement } from '../ast';
 import { MathError, type Value } from '../value';
 import type { Line } from '../world-types';
 import { placeIn, type RunningAxis } from './axis';
@@ -46,17 +46,43 @@ function mentionsIn(entry: Entry, names: Names): Mention[] {
   if (!rule) return found;
   const visit = (node: Node, always: boolean): void => {
     if (node.k === 'index') {
-      const label = flatName(node);
-      const base = flatName(node.of);
-      const isName = label !== null && names.lookup(label, entry.line) !== undefined;
-      const of = isName || base === null ? undefined : names.lookup(`${base}_`, entry.line);
-      if (ruleOf(of)) found.push({ base: base!, of: of!, offset: offsetOf(node.sub[0], rule.index), always });
+      const of = sequenceAt(node, entry, names);
+      if (of) found.push({ base: flatName(node.of)!, of, offset: offsetOf(node.sub[0], rule.index), always });
     }
     const inside = always && !NOT_ALWAYS.has(node.k);
     for (const child of children(node)) visit(child, inside);
   };
   visit(rule.body, true);
   return found;
+}
+
+/** The sequence that `a_n` is a term of. */
+function sequenceAt(node: Index, entry: Entry, names: Names): Entry | undefined {
+  const label = flatName(node);
+  const base = flatName(node.of);
+  if (base === null || (label !== null && names.lookup(label, entry.line))) return undefined;
+  const of = names.lookup(`${base}_`, entry.line);
+  return ruleOf(of) && of;
+}
+
+/**
+ * Where counting with `n` begins in `a_n + b_{n+1}` or `Σ_{k=1}^n a_k` when no line says it.
+ * Undefined when nothing in there is counted with `n`.
+ */
+export function countedFrom(entry: Entry, n: string, names: Names): number | undefined {
+  let start: number | undefined;
+  walk(entry.body!, (node) => {
+    let first: number | undefined;
+    if (node.k === 'index') {
+      const of = sequenceAt(node, entry, names);
+      const offset = of && offsetOf(node.sub[0], n);
+      if (offset !== undefined) first = firstTerm(of!) - offset;
+    } else if (node.k === 'big' && node.to && flatName(node.to) === n) {
+      first = node.from?.k === 'num' ? node.from.v : 1;
+    }
+    if (first !== undefined) start = Math.max(start ?? first, first);
+  });
+  return start;
 }
 
 /** The 1 of `n + 1`. */

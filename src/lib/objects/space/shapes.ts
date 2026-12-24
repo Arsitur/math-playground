@@ -1,4 +1,5 @@
 import { mix, on } from '../../draw/colors';
+import { bandsOf, courseOf, isClose, MOST_PLACES } from '../../draw/course';
 import { labelOf, partsOf, turned } from '../../draw/shapes';
 import type { Shape } from '../../math/value';
 import type { ViewOf } from '../../math/world-types';
@@ -12,6 +13,8 @@ import { written } from './lines';
 
 /** Drawing more of them than this takes too long, and nobody could count them. */
 const MOST = { point: 6000, other: 500 };
+/** Points closer than this to the next one are drawn as a line. The box is 2 wide. */
+const CLOSE = 0.025;
 /** A full turn has so many corners. */
 const ROUND = 72;
 /** How much of what is behind it a single flat shape hides, and one of many. */
@@ -20,9 +23,15 @@ const VEIL = { one: 0.4, many: 0.86 };
 const TEXT = 17;
 
 /** One shape, or many that make up something larger. */
-export function shapes({ n, at }: ViewOf<'shapes'>, setting: Setting, name?: string): Piece {
+export function shapes(view: ViewOf<'shapes'>, setting: Setting, name?: string): Piece {
+  const { n, at } = view;
   if (!n) return {};
   const { brush, as } = setting;
+  const course = as === undefined || as === 'line' ? courseOf(view) : null;
+  if (course) {
+    const places = course.map((p) => (p.every(Number.isFinite) ? placed(setting, p) : null));
+    if (as === 'line' || isClose(places, CLOSE)) return joined(places, setting);
+  }
   const most = at(0).k === 'point' ? MOST.point : MOST.other;
   const step = Math.max(1, Math.ceil(n / most));
   const drawing = new Drawing(setting, n);
@@ -32,6 +41,17 @@ export function shapes({ n, at }: ViewOf<'shapes'>, setting: Setting, name?: str
   }
   if (n === 1 && name !== undefined) drawing.name(partsOf(at(0)).map((shape) => turned(shape, as)), written(name));
   return drawing.piece;
+}
+
+/** Points that come one after the other, as the way that leads through them. */
+function joined(places: readonly (V3 | null)[], { brush }: Setting): Piece {
+  const pen = new Pen();
+  const step = Math.max(1, Math.ceil(places.length / MOST_PLACES));
+  for (const { from, to, share } of bandsOf(places.length)) {
+    const part = places.slice(from, to + 1).filter((_, i) => i % step === 0 || i === to - from);
+    pen.path(part, { ink: pack(on(brush.ramp, share), brush.opacity), width: brush.width });
+  }
+  return pen.piece;
 }
 
 /** Collects shapes as what a graphics card can paint. */

@@ -256,14 +256,16 @@ describe('while something is dragged', () => {
   });
 
   test('a slow formula does not hold up the page', () => {
+    let asked = 0;
     const slow = (at: readonly number[]): number => {
       const until = performance.now() + 2;
       while (performance.now() < until);
+      asked++;
       return Math.sin(at[0]);
     };
-    const before = performance.now();
     const found = judge({ op: '=', left: slow, right: () => 0.3, names: ['x'] });
-    expect(performance.now() - before).toBeLessThan(120);
+    // counted and not timed: the computer may be busy with something else
+    expect(asked).toBeLessThan(60);
     expect(found.say).not.toBe('');
   });
 });

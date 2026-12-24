@@ -4,6 +4,7 @@ import type { Colors } from '../theme/theme.svelte';
 import { field, slopes } from './arrows';
 import { paintAxes, paintGrid, paintNumbers, type AxesLook } from './axes';
 import { familyRamp, on } from './colors';
+import { courseOf } from './course';
 import type { Frame } from './frame';
 import { height } from './ground';
 import { area, curve, implicit, trace } from './lines';
@@ -94,6 +95,14 @@ export function looksOf(views: readonly View[]): readonly Look[] {
     ];
   }
   const [only] = views;
+  if (views.length === 1 && courseOf(only)) {
+    return [
+      { as: undefined, label: 'Auto' },
+      { as: 'dots', label: 'Dots' },
+      { as: 'line', label: 'Line' },
+      { as: 'arrow', label: 'Arrows' }
+    ];
+  }
   if (views.length === 1 && only.k === 'shapes' && only.n > 0) {
     const { k } = only.at(0);
     const at = k === 'point' ? undefined : 'point';

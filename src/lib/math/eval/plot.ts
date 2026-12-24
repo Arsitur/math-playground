@@ -1,4 +1,5 @@
 import {
+  complex,
   isComplex,
   isList,
   isShape,
@@ -79,10 +80,14 @@ const LOST: readonly number[] = [NaN, NaN];
 export const placeOr = (x: Value): readonly number[] =>
   asPlace(x) ?? (typeof x === 'number' ? [x, 0] : LOST);
 
+/** Among complex numbers, a plain one is a place on their plane as well: `e^{iπ}` is at (-1, 0). */
+export const inPlane = (values: readonly Value[], isSure = values.some(isComplex)): readonly Value[] =>
+  isSure ? values.map((x) => (typeof x === 'number' ? complex(x, 0) : x)) : values;
+
 /** Everything in a value that can be drawn, as shapes. */
 export function shapesIn(x: Value): Shape[] {
   if (isShape(x)) return [x];
-  if (isList(x)) return x.items.flatMap(shapesIn);
+  if (isList(x)) return inPlane(x.items).flatMap(shapesIn);
   const p = asPlace(x);
   if (!p) return [];
   if (isVector(x) && x.col) return [{ t: 'shape', k: 'arrow', a: p.map(() => 0), b: p }];

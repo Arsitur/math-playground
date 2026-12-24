@@ -2,13 +2,15 @@ import { algebra } from './algebra';
 import { calculus } from './calculus';
 import { Page, type Example } from './page';
 import type { BoardObject } from '../board/types';
+import { waves } from './waves';
 
 export type { Example } from './page';
 
 /** Boards to take apart, in the order in which they build on one another. */
 export const SHELVES: readonly { title: string; examples: readonly Example[] }[] = [
   { title: 'Calculus', examples: calculus },
-  { title: 'Linear algebra', examples: algebra }
+  { title: 'Linear algebra', examples: algebra },
+  { title: 'Waves', examples: waves }
 ];
 
 export const findExample = (id: string): Example | undefined =>
