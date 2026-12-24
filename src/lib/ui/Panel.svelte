@@ -6,6 +6,7 @@ bottom.
 - `left`: at the left edge instead of the right one
 - `aside`: out of the way for a moment, when it is a sheet
 - `foot`: stays at the bottom while the rest scrolls
+- `root`: the element, to be bound
 -->
 <script lang="ts" module>
   /** From the edge of the screen to the far side of a panel, in CSS pixels. */
@@ -28,14 +29,28 @@ bottom.
     onclose: () => void;
     children: Snippet;
     foot?: Snippet;
+    root?: HTMLElement;
   }
-  let { label, left = false, aside = false, keys, onclose, children, foot }: Props = $props();
+  let {
+    label,
+    left = false,
+    aside = false,
+    keys,
+    onclose,
+    children,
+    foot,
+    root = $bindable()
+  }: Props = $props();
 
   const narrow = new MediaQuery(SHEETS);
   const sheet = $derived(narrow.current);
 </script>
 
-<aside class={['panel floating', { sheet, left: left && !sheet, aside: aside && sheet }]} aria-label={label}>
+<aside
+  bind:this={root}
+  class={['panel floating', { sheet, left: left && !sheet, aside: aside && sheet }]}
+  aria-label={label}
+>
   <header>
     <h2>{label}</h2>
     <IconButton icon={X} label="Close" {keys} small onclick={onclose} />

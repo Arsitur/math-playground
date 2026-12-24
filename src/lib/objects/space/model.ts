@@ -51,12 +51,18 @@ export interface Blocks {
   readonly ink: Uint32Array;
 }
 
-export interface Words {
-  readonly at: V3;
+/** A word next to a place in the box. */
+export interface Word {
   readonly text: string;
-  readonly color: string;
-  /** A name is set like one, and stands next to its place. */
-  readonly isName: boolean;
+  readonly at: V3;
+  /** From that place to the middle of the word on screen, in board units. */
+  readonly off?: readonly [dx: number, dy: number];
+  /** It stands on the side of its place that looks away from here, however the box is turned. */
+  readonly from?: V3;
+  readonly size: number;
+  /** The name of a quantity. */
+  readonly italic: boolean;
+  readonly ink: number;
 }
 
 /** One thing to draw. */
@@ -65,7 +71,7 @@ export interface Piece {
   readonly strokes?: Strokes;
   readonly dots?: Dots;
   readonly blocks?: Blocks;
-  readonly words?: readonly Words[];
+  readonly words?: readonly Word[];
 }
 
 /** A solid colour `#rrggbb` as the four bytes a graphics card reads. */
@@ -136,6 +142,7 @@ export class Pen {
     this.#dotInk.push(ink);
   }
 
+  /** The strokes and dots so far. */
   get piece(): Pick<Piece, 'strokes' | 'dots'> {
     const [lines, dots] = [this.#lineInk.length, this.#dotInk.length];
     return {
@@ -156,6 +163,31 @@ export class Pen {
         }
       })
     };
+  }
+}
+
+/** Collects boxes along the axes, and cuts them off where the box around them ends. */
+export class Crates {
+  readonly #from: number[] = [];
+  readonly #size: number[] = [];
+  readonly #ink: number[] = [];
+
+  /** From a corner to the opposite one. A box without any height is a sheet. */
+  add(a: V3, b: V3, ink: number): void {
+    const low = a.map((x, k) => Math.max(-1, Math.min(x, b[k])));
+    const size = a.map((x, k) => Math.min(1, Math.max(x, b[k])) - low[k]);
+    // also when one of the numbers is none
+    if (!size.every((long) => long >= 0) || size.filter((long) => long > 0).length < 2) return;
+    this.#from.push(...low);
+    this.#size.push(...size);
+    this.#ink.push(ink);
+  }
+
+  get piece(): Pick<Piece, 'blocks'> {
+    const n = this.#ink.length;
+    if (!n) return {};
+    const [from, size] = [Float32Array.from(this.#from), Float32Array.from(this.#size)];
+    return { blocks: { n, from, size, ink: Uint32Array.from(this.#ink) } };
   }
 }
 

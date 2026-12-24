@@ -1,15 +1,13 @@
-import type { Matrix } from '../math/value';
 import type { ViewOf } from '../math/world-types';
 import { drawArrow } from './arrows';
 import type { Frame } from './frame';
 import { toPath2D } from './lines';
 import { once, type Brush, type Ctx, type Picture, type Setting } from './picture';
 import { path, type Path } from './sample';
+import { partOfTheWay, type Square } from './steps';
 import { ticksFor } from './ticks';
 
-type M2 = readonly [a: number, b: number, c: number, d: number];
 type Place = [x: number, y: number];
-const SAME: M2 = [1, 0, 0, 1];
 
 /** Pixels between two lines of the grid, before it is moved. */
 const CELL = 26;
@@ -20,30 +18,11 @@ const MOST = 90;
 export function moved(view: ViewOf<'map'>, setting: Setting): Picture {
   const { frame, names, progress = 1 } = setting;
   return view.m
-    ? linear(partOfTheWay(view.steps ?? [view.m], progress), frame, names)
+    ? linear(partOfTheWay(view.steps ?? [view.m], progress, 2), frame, names)
     : bent(view.f, frame, names, progress);
 }
 
-/** The first steps are done, and the next is on its way. */
-function partOfTheWay(steps: readonly Matrix[], progress: number): M2 {
-  const at = Math.min(Math.max(progress, 0), 1) * steps.length;
-  let all = SAME;
-  steps.forEach(({ d }, k) => {
-    const part = Math.min(1, Math.max(0, at - k));
-    const step = SAME.map((x, i) => x + (d[i] - x) * part) as unknown as M2;
-    all = times(step, all);
-  });
-  return all;
-}
-
-const times = ([a, b, c, d]: M2, [e, f, g, h]: M2): M2 => [
-  a * e + b * g,
-  a * f + b * h,
-  c * e + d * g,
-  c * f + d * h
-];
-
-function linear(m: M2, frame: Frame, names: Setting['names']): Picture {
+function linear(m: Square, frame: Frame, names: Setting['names']): Picture {
   const [a, b, c, d] = m;
   const det = a * d - b * c;
   const at = (x: number, y: number): Place => [frame.x(a * x + b * y), frame.y(c * x + d * y)];
@@ -92,7 +71,7 @@ interface Grid {
   axes: Path2D;
 }
 
-function linesOf([a, b, c, d]: M2, det: number, frame: Frame, at: (x: number, y: number) => Place): Grid {
+function linesOf([a, b, c, d]: Square, det: number, frame: Frame, at: (x: number, y: number) => Place): Grid {
   const { window: w, kx, ky } = frame;
   const corners: Place[] = [
     [w.x0, w.y0],

@@ -92,7 +92,11 @@ const makers = memberwise({
   arc: (a) => arc(a.place(0), a.number(1), a.number(2), a.number(3)),
   sector: (a) => sector(a.place(0), a.number(1), a.number(2), a.number(3)),
   angle: (a) => angle(a.place(0), a.place(1), a.place(2)),
-  label: (a) => label(a.text(0), a.place(1)),
+  // the text and the place in either order
+  label: (a) =>
+    typeof a.all[1] === 'string' && typeof a.all[0] !== 'string'
+      ? label(a.text(1), a.place(0))
+      : label(a.text(0), a.place(1)),
   brace: (a) => brace(a.place(0), a.place(1), a.has(2) ? a.text(2) : ''),
   box: (a) => box(a.place(0), a.number(1), a.number(2), a.number(3)),
   ball: (a) => ball(a.place(0), a.number(1))

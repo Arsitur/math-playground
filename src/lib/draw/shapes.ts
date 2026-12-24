@@ -14,13 +14,16 @@ const APART = 3.5;
 /** The font of the board, and the one its formulas are set in for the Greek letters it lacks. */
 const TEXT = '"CMU Serif", KaTeX_Main, Georgia, serif';
 const NAMES = 'KaTeX_Math, "CMU Serif", Georgia, serif';
+/** For numbers and words, or for the names of quantities. */
+export const fontOf = (size: number, italic = false): string =>
+  italic ? `italic ${size}px ${NAMES}` : `${size}px ${TEXT}`;
 
 /** One shape, or many that make up something larger. */
 export function shapes({ n, at, axes }: ViewOf<'shapes'>, { frame, names, name, as }: Setting): Picture {
   const step = Math.max(1, Math.ceil(n / MOST));
   const all: { shape: Shape; i: number }[] = [];
   for (let i = 0; i < n; i += step) {
-    for (const shape of flat(at(i))) all.push({ shape: turned(shape, as), i });
+    for (const shape of partsOf(at(i))) all.push({ shape: turned(shape, as), i });
   }
   const isMany = n > 1;
   const color = (b: Brush, i: number) => (isMany ? on(b.ramp, i / (n - 1)) : b.color);
@@ -84,7 +87,7 @@ function spotsOf(shape: Shape, frame: Frame): NameSpot[] {
 }
 
 /** The same vector as an arrow from the origin, or as the point where it ends. */
-function turned(shape: Shape, as: Setting['as']): Shape {
+export function turned(shape: Shape, as: Setting['as']): Shape {
   if (as === 'arrow' && shape.k === 'point') {
     return { t: 'shape', k: 'arrow', a: shape.p.map(() => 0), b: shape.p };
   }
@@ -97,9 +100,9 @@ const coordinates = ([x, y]: P, [first, second]: Setting['names']): Near['says']
   [second, y]
 ];
 
-function flat(shape: Shape): Shape[] {
-  return shape.k === 'group' ? shape.items.flatMap(flat) : [shape];
-}
+/** What a shape is made of, without groups. */
+export const partsOf = (shape: Shape): Shape[] =>
+  shape.k === 'group' ? shape.items.flatMap(partsOf) : [shape];
 
 /** What it is about, when it is about one place. */
 function middle(shape: Shape): P | null {
@@ -278,7 +281,7 @@ export function paintText(
   { colors, color }: Pick<Brush, 'colors' | 'color'>,
   { size = 17, italic = false, align = 'center' as CanvasTextAlign } = {}
 ): void {
-  ctx.font = italic ? `italic ${size}px ${NAMES}` : `${size}px ${TEXT}`;
+  ctx.font = fontOf(size, italic);
   ctx.textAlign = align;
   ctx.textBaseline = 'middle';
   ctx.lineJoin = 'round';
@@ -313,7 +316,7 @@ function paintBrace(ctx: Ctx, a: Spot, z: Spot, text: string, b: Brush): void {
   ctx.quadraticCurveTo(...at(long, deep / 2), ...at(long, 0));
   ctx.stroke();
   if (!text) return;
-  ctx.font = `17px ${TEXT}`;
+  ctx.font = fontOf(17);
   const wide = ctx.measureText(text).width;
   const away = deep + 5 + (Math.abs(uy) * wide) / 2 + Math.abs(ux) * 9;
   paintText(ctx, text, ...at(half, away), b);

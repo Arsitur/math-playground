@@ -19,7 +19,7 @@ const AIR = 0.09;
 const SAMPLES = 240;
 
 /** A range that grows with every number it meets. */
-class Extent {
+export class Extent {
   from = Infinity;
   to = -Infinity;
 
@@ -147,16 +147,18 @@ export function evened({ x0, x1, y0, y1 }: Window, w: number, h: number): Window
 /** How low and how high a function goes, without the ends of its poles, and with the axis when it is near. */
 function heightsOf(f: (u: number) => number, [from, to]: Span): Span {
   const ys = Float64Array.from({ length: SAMPLES + 1 }, (_, k) => f(from + ((to - from) * k) / SAMPLES));
-  const [low, high] = steadyRange(ys);
-  if (!(high >= low)) return [-1, 1];
-  const size = high - low;
-  // 1000 + sin x is about the waves, x² is also about where it touches 0
-  const reach = size * 1.5;
+  const span = steadyRange(ys);
+  return span[1] >= span[0] ? withZero(span) : [-1, 1];
+}
+
+/** 1000 + sin x is about the waves, x² is also about where it touches 0. */
+export function withZero([low, high]: Span): Span {
+  const reach = (high - low) * 1.5;
   return [low > 0 && low <= reach ? 0 : low, high < 0 && -high <= reach ? 0 : high];
 }
 
 /** From the lowest to the highest, unless a few of them are out of all proportion. */
-function steadyRange(values: ArrayLike<number>): Span {
+export function steadyRange(values: ArrayLike<number>): Span {
   const all = Float64Array.from(values).filter(Number.isFinite).sort();
   if (!all.length) return [NaN, NaN];
   const at = (part: number) => all[Math.round(part * (all.length - 1))];
@@ -237,10 +239,10 @@ function boxOfShapes({ n, at }: ViewOf<'shapes'>): [Span, Span] | undefined {
 }
 
 /** Points that a shape reaches in every direction. */
-function cornersOf(shape: Shape): P[] {
-  const around = ([cx, cy]: P, r: number): P[] => [
-    [cx - r, cy - r],
-    [cx + r, cy + r]
+export function cornersOf(shape: Shape): P[] {
+  const around = ([cx, cy, ...up]: P, r: number): P[] => [
+    [cx - r, cy - r, ...up],
+    [cx + r, cy + r, ...up]
   ];
   switch (shape.k) {
     case 'point':
@@ -258,8 +260,10 @@ function cornersOf(shape: Shape): P[] {
         [shape.x, shape.y],
         [shape.x + shape.w, shape.y + shape.h]
       ];
-    case 'box':
-      return [shape.p, [shape.p[0] + shape.w, shape.p[1] + shape.h]];
+    case 'box': {
+      const [x, y, z = 0] = shape.p;
+      return [shape.p, [x + shape.w, y + shape.h, z + shape.d]];
+    }
     case 'polygon':
     case 'path':
       return [...shape.pts];
@@ -267,10 +271,13 @@ function cornersOf(shape: Shape): P[] {
       return around(shape.c, Math.abs(shape.r + shape.dr));
     case 'circle':
     case 'disk':
-    case 'ball':
     case 'arc':
     case 'sector':
       return around(shape.c, Math.abs(shape.r));
+    case 'ball': {
+      const { c, r } = shape;
+      return [c.map((x) => x - r), c.map((x) => x + r)];
+    }
     case 'angle':
       return [shape.a, shape.o, shape.b];
     case 'group':

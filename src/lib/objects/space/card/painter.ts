@@ -5,6 +5,7 @@ import {
   DoubleSide,
   DynamicDrawUsage,
   GLSL3,
+  GreaterDepth,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Matrix4,
@@ -18,8 +19,9 @@ import {
   type IUniform
 } from 'three';
 import type { FloorGrid } from '../axes';
-import { plus, unit, type Lens, type Part, type V3 } from '../lens';
-import { backToFront, type Blocks, type Dots, type Piece, type Strokes } from '../model';
+import { FAR, plus, unit, type Lens, type Part, type V3 } from '../lens';
+import { backToFront, type Blocks, type Dots, type Piece, type Strokes, type Word } from '../model';
+import { Atlas, RIM } from './atlas';
 import * as shaders from './shaders';
 
 /** More pixels than this are not worth what they cost: the picture is stretched a little instead. */
@@ -39,6 +41,9 @@ export interface Shot {
   paper: Ink;
   /** The thin lines on surfaces. */
   thread: Ink;
+  /** How much of a colour is left where no light falls. */
+  shade: number;
+  words: readonly Word[];
 }
 export type Ink = readonly [r: number, g: number, b: number, a: number];
 
@@ -51,6 +56,9 @@ const uniforms = {
   paper: { value: new Vector3() },
   pixels: { value: new Vector2() },
   fine: { value: 1 },
+  shade: { value: 0.4 },
+  far: { value: FAR },
+  words: { value: null },
   level: { value: 0 },
   strong: { value: new Vector4() },
   weak: { value: new Vector4() },
@@ -79,12 +87,15 @@ export class Painter {
   #largest = 0;
   #timer: ReturnType<typeof setTimeout> | undefined;
   isLost = false;
+  readonly atlas = new Atlas();
 
   readonly materials = {
     skin: material('skin'),
     stroke: material('stroke'),
     tip: material('tip'),
     dot: material('dot'),
+    word: material('word', { depthWrite: false }),
+    ghost: material('word', { depthWrite: false, depthFunc: GreaterDepth, defines: { GHOST: 1 } }),
     block: material('block'),
     // only how far away they are, so that one sees through columns but not into them
     hull: material('block', { colorWrite: false }),
@@ -103,6 +114,17 @@ export class Painter {
       this.isLost = false;
       onchange();
     });
+    uniforms.words.value = this.atlas.texture as never;
+    document.fonts.addEventListener('loadingdone', () => {
+      this.atlas.clear();
+      onchange();
+    });
+  }
+
+  /** On how many pixels this picture is really painted. */
+  sizeOf({ width, height }: Shot): readonly [width: number, height: number] {
+    const much = Math.min(1, Math.sqrt(MOST / (width * height)));
+    return [Math.max(1, Math.round(width * much)), Math.max(1, Math.round(height * much))];
   }
 
   /** What the card holds for one space. */
@@ -114,9 +136,7 @@ export class Painter {
   paint(to: CanvasRenderingContext2D, scene: Scene, shot: Shot): void {
     if (this.isLost) return;
     const { lens, part, floor, paper, thread } = shot;
-    const much = Math.min(1, Math.sqrt(MOST / (shot.width * shot.height)));
-    const width = Math.max(1, Math.round(shot.width * much));
-    const height = Math.max(1, Math.round(shot.height * much));
+    const [width, height] = this.sizeOf(shot);
     this.#makeRoom(width, height);
 
     const { right, up, back } = lens;
@@ -129,6 +149,7 @@ export class Painter {
     uniforms.fine.value = width / part.w;
     uniforms.paper.value.set(paper[0], paper[1], paper[2]);
     uniforms.thread.value.set(thread[0], thread[1], thread[2]);
+    uniforms.shade.value = shot.shade;
     uniforms.level.value = lens.room.base[2];
     if (floor) {
       uniforms.strong.value.set(...floor.grid.strong);
@@ -264,6 +285,10 @@ const QUAD = [0, 1, 2, 0, 2, 3];
 const STROKE: Form = { corner: { size: 2, numbers: [0, -1, 1, -1, 1, 1, 0, 1] }, index: QUAD };
 const TIP: Form = { corner: { size: 2, numbers: [0, 0, 1, 1, 1, -1] }, index: [0, 1, 2] };
 
+const PATCH: Form = { corner: { size: 2, numbers: [0, 0, 1, 0, 1, 1, 0, 1] }, index: QUAD };
+/** Words are a little closer than what they stand next to. */
+const LIFT = 0.012;
+
 const ROUND = 26;
 const DOT: Form = {
   corner: {
@@ -302,8 +327,21 @@ const BLOCK: Form = (() => {
   };
 })();
 
+/** From a place on the picture to the middle of the word next to it, which is this large (half). */
+function besides(lens: Lens, { at, off, from }: Word, w: number, h: number): readonly [dx: number, dy: number] {
+  if (off) return off;
+  if (!from) return [0, 0];
+  const [[ax, ay], [bx, by]] = [lens.project(from), lens.project(at)];
+  const long = Math.hypot(bx - ax, by - ay);
+  // it points at whoever looks: any side is good
+  const [ux, uy] = long > 1 ? [(bx - ax) / long, (by - ay) / long] : [Math.SQRT1_2, -Math.SQRT1_2];
+  return [ux * (BESIDE + w), uy * (BESIDE + h)];
+}
+/** From a place to its name, in board units. */
+const BESIDE = 13;
+
 /** In which order things are painted: what one cannot see through first. */
-const ORDER = { hull: 0, block: 1, stroke: 2, tip: 3, dot: 4, behind: 5, floor: 6, before: 7 };
+const ORDER = { hull: 0, block: 1, stroke: 2, tip: 3, dot: 4, behind: 5, floor: 6, before: 7, word: 8 };
 
 /** What the card holds for one space. */
 export class Bundle {
@@ -311,6 +349,7 @@ export class Bundle {
   readonly #blocks = new Many([BLOCK], { start: 3, far: 3, ink: 4 });
   readonly #strokes = new Many([STROKE, TIP], { a: 3, b: 3, form: 2, ink: 4 });
   readonly #dots = new Many([DOT], { at: 3, wide: 1, ink: 4 });
+  readonly #words = new Many([PATCH], { spot: 4, stamp: 2, deep: 1, ink: 4 });
   readonly #floor: Mesh;
   readonly #hull: Mesh;
 
@@ -341,6 +380,8 @@ export class Bundle {
     add(this.#strokes.geometries[0], 'stroke', ORDER.stroke);
     add(this.#strokes.geometries[1], 'tip', ORDER.tip);
     add(this.#dots.geometries[0], 'dot', ORDER.dot);
+    add(this.#words.geometries[0], 'word', ORDER.word);
+    add(this.#words.geometries[0], 'ghost', ORDER.word);
     add(this.#behind, 'skin', ORDER.behind);
     add(this.#before, 'skin', ORDER.before);
     const quad = new BufferGeometry();
@@ -388,13 +429,38 @@ export class Bundle {
       this.#sorted = [back, floor];
     }
     this.#floor.visible = shot.floor !== null;
+    this.#fillWords(shot);
     this.#painter.paint(to, this.#scene, shot);
   }
 
   free(): void {
-    for (const many of [this.#blocks, this.#strokes, this.#dots]) many.free();
+    for (const many of [this.#blocks, this.#strokes, this.#dots, this.#words]) many.free();
     for (const geometry of [this.#behind, this.#before, this.#floor.geometry]) geometry.dispose();
     this.#scene.clear();
+  }
+
+  /** Words stand on whole pixels, or their letters would be blurred. */
+  #fillWords(shot: Shot): void {
+    const { lens, part, words } = shot;
+    const [width, height] = this.#painter.sizeOf(shot);
+    const [kx, ky] = [width / part.w, height / part.h];
+    const stamps = this.#painter.atlas.stamps(words, kx);
+    const n = words.length;
+    const [spot, stamp, deep] = [new Float32Array(4 * n), new Float32Array(2 * n), new Float32Array(n)];
+    words.forEach((word, i) => {
+      const [x, y, near] = lens.project(word.at);
+      const { x: u, y: v, w, h } = stamps[i];
+      const [dx, dy] = besides(lens, word, (w / 2 - RIM) / kx, (h / 2 - RIM) / ky);
+      spot[4 * i] = Math.round((x + dx - part.x) * kx - w / 2);
+      spot[4 * i + 1] = Math.round((y + dy - part.y) * ky - h / 2);
+      spot[4 * i + 2] = w;
+      spot[4 * i + 3] = h;
+      stamp[2 * i] = u;
+      stamp[2 * i + 1] = v;
+      deep[i] = lens.depth(near) - LIFT;
+    });
+    const ink = Uint32Array.from(words, (word) => word.ink);
+    this.#words.fill([{ n, spot, stamp, deep, ink }], { spot: 'spot', stamp: 'stamp', deep: 'deep' });
   }
 
   #fillStrokes(all: readonly Strokes[]): void {

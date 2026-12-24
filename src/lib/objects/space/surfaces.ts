@@ -1,16 +1,20 @@
-import { on, speedRamp, type Ramp } from '../../draw/colors';
+import { mix, on, speedRamp, type Ramp } from '../../draw/colors';
 import { level } from '../../draw/contour';
+import type { Brush } from '../../draw/picture';
 import { ticksFor } from '../../draw/ticks';
 import type { ViewOf } from '../../math/world-types';
 import { drape, NO_THREAD, type Cloth, type Thread } from './drape';
 import type { Room, V3 } from './lens';
 import { dyed, pack, Pen, type Dyed, type Piece, type Skin } from './model';
 import type { Setting } from './setting';
+import { solid } from './solid';
 
 /** How much of what is behind a surface it hides. */
-export const VEIL = 0.9;
+export const VEIL = 0.86;
+/** A surface is large: in its full colour it would outshine everything else. */
+const CALM = 0.66;
 /** The lines on a surface: hints of where round numbers are. */
-const NET = 0.3;
+const NET = 0.22;
 /** Level lines are what one looks at, so they are clearer. */
 const LEVELS = 0.75;
 
@@ -29,8 +33,8 @@ const across = (room: Room, axis: number, step = netStep(room, axis)): Thread =>
   threadOver(room.out(axis, -1), 2 * room.half[axis], step);
 
 /** The same for a coordinate that runs from -1 to 1. */
-const upwards = (room: Room, step: number): Thread => {
-  const [offset, scale] = across(room, 2, step);
+const throughout = (room: Room, axis: number, step?: number): Thread => {
+  const [offset, scale] = across(room, axis, step);
   return [offset + scale / 2, scale / 2];
 };
 
@@ -50,7 +54,7 @@ export function height({ f }: ViewOf<'height'>, setting: Setting): Piece {
     cols: detail,
     rows: detail,
     net: hasLevels
-      ? [NO_THREAD, NO_THREAD, upwards(room, step)]
+      ? [NO_THREAD, NO_THREAD, throughout(room, 2, step)]
       : [across(room, 0), across(room, 1), NO_THREAD],
     quick
   });
@@ -76,6 +80,19 @@ export function sheet({ f, u, v }: ViewOf<'sheet'>, setting: Setting): Piece {
   return { skins: [clothed(skin, setting, NET)] };
 }
 
+/**
+ * Where both sides of an equation are the same, or everything inside. It takes a while, so it comes
+ * in slices: `parts` is how many little cubes there are along each side of the box.
+ */
+export function* body({ f, op }: ViewOf<'solid'>, setting: Setting, parts: number): Generator<undefined, Piece> {
+  const { room, quick } = setting;
+  // three kinds of lines instead of two: fewer of each
+  const [a, b, c] = [0, 1, 2].map((axis) => throughout(room, axis, netStep(room, axis, 8)));
+  const net = [a, b, c] as const;
+  const skin = yield* solid({ f, op }, room, parts, net, quick);
+  return skin.index.length ? { skins: [clothed(skin, setting, NET)] } : {};
+}
+
 /** Lines at round numbers, or at round angles when it goes around. */
 function partStep(long: number): number {
   const twelfths = (12 * long) / Math.PI;
@@ -86,8 +103,8 @@ function partStep(long: number): number {
 /** A surface in the colour of its row, or in the colours of its heights. */
 export function clothed(skin: Skin, { brush, as }: Setting, net: number): Dyed {
   const opacity = VEIL * brush.opacity;
-  if (as !== 'heat') return dyed(skin, pack(brush.color, opacity), net);
-  const table = inks(speedRamp(brush.colors), opacity);
+  if (as !== 'heat') return dyed(skin, pack(calm(brush.color, brush), opacity), net);
+  const table = inks(speedRamp(brush.colors).map((color) => calm(color, brush, 0.8)), opacity);
   const { at } = skin;
   const ink = new Uint32Array(at.length / 3);
   let [low, high] = [Infinity, -Infinity];
@@ -99,6 +116,10 @@ export function clothed(skin: Skin, { brush, as }: Setting, net: number): Dyed {
   for (let i = 0; i < ink.length; i++) ink[i] = table[Math.round((at[3 * i + 2] - low) * k)];
   return { skin, ink, net };
 }
+
+/** A colour for something large, closer to the paper. */
+export const calm = (color: string, { colors }: Pick<Brush, 'colors'>, part = CALM): string =>
+  mix(colors.paper, color, part);
 
 /** A ramp as bytes, in fine steps. */
 export function inks(ramp: Ramp, opacity: number, steps = ramp.length): Uint32Array {

@@ -1,11 +1,6 @@
 import type { MathRow } from '../../board/types';
+import { looksOf as looksOnPlane, type Look } from '../../draw/plane';
 import type { View } from '../../math/world-types';
-
-/** One of the ways in which a row can be drawn. The first is what it does by itself. */
-export interface Look {
-  as: MathRow['as'];
-  label: string;
-}
 
 /** Views that have a picture in space. */
 const DRAWN: ReadonlySet<View['k']> = new Set([
@@ -20,6 +15,7 @@ const DRAWN: ReadonlySet<View['k']> = new Set([
   'shapes',
   'dots',
   'strips',
+  'ticks',
   'cells'
 ]);
 
@@ -34,12 +30,6 @@ export function shownOf(views: readonly View[], as?: MathRow['as']): readonly Vi
 export function looksOf(views: readonly View[]): readonly Look[] {
   const seen = views.filter(({ k }) => DRAWN.has(k));
   const kinds = new Set(seen.map(({ k }) => k));
-  if (kinds.has('field') && kinds.has('map')) {
-    return [
-      { as: undefined, label: 'Arrows' },
-      { as: 'map', label: 'Moved grid' }
-    ];
-  }
   if (kinds.has('height')) {
     return [
       { as: undefined, label: 'Plain' },
@@ -53,5 +43,5 @@ export function looksOf(views: readonly View[]): readonly Look[] {
       { as: 'heat', label: 'By height' }
     ];
   }
-  return [];
+  return looksOnPlane(seen);
 }

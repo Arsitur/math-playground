@@ -7,7 +7,7 @@ left when it would cover there what it is about.
   import { board } from '../board/current.svelte';
   import { surface } from '../board/surface';
   import { findKind } from '../objects/registry';
-  import Panel, { PANEL } from './Panel.svelte';
+  import Panel, { PANEL, SHEETS } from './Panel.svelte';
   import { shell } from './shell.svelte';
 
   /** Closed by hand for this object; it comes back when it is selected again. */
@@ -38,11 +38,43 @@ left when it would cover there what it is about.
     });
   });
   let seen: string | null = null;
+
+  let root = $state<HTMLElement>();
+  /** Between the edge of the screen and what one plays with, when there is little room. */
+  const EDGE = 14;
+  /** Above it, for its bar and for what is always at the top. */
+  const ABOVE = 124;
+
+  // what one plays with should not be under its own panel, so the board makes room for both
+  $effect(() => {
+    if (!root || id === null || board.inside !== id) return;
+    const isSheet = matchMedia(`(${SHEETS})`).matches;
+    const below = isSheet ? root.offsetHeight + EDGE : 72 + EDGE;
+    untrack(() => {
+      const { camera } = board;
+      const box = object!;
+      const beside = (isLeft: boolean) => (!isSheet && isLeft === left ? PANEL : EDGE);
+      const room = { top: ABOVE, right: beside(false), bottom: below, left: beside(true) };
+      const { x, y, w, h } = camera.boxToScreen(box);
+      const isFree =
+        x >= room.left &&
+        y >= Math.min(ABOVE, 72) &&
+        x + w <= camera.screen.w - room.right &&
+        y + h <= camera.screen.h - room.bottom;
+      if (isFree) return;
+      const to = camera.framing(box, camera.z, room);
+      // somebody who has come this close wants to see a part of it, not all of it
+      if (to.z < camera.z * 0.55) return;
+      if (to.z >= camera.z * 0.999) camera.reveal(box, room);
+      else camera.fly(to, 260);
+    });
+  });
 </script>
 
 {#if object && kind && Settings && closed !== object.id && board.past === null}
   <!-- a sheet would hide half of what is being dragged -->
   <Panel
+    bind:root
     label={kind.label}
     left={left && shell.left === null}
     aside={surface()?.dragging === true}

@@ -1,13 +1,9 @@
 import { board } from '../../board/current.svelte';
 import type { Gesture } from '../../board/store.svelte';
 import type { MapsObject, Point } from '../../board/types';
+import { Wheel } from '../wheel';
 import { isUsable, kept, scaled, shifted, type Range } from './ranges';
 import type { Scene } from './scene.svelte';
-
-/** The wheel has come to rest when nothing was heard of it for this long (ms). */
-const REST = 260;
-/** Of the zoom that is still owed, how much is paid out in one frame. */
-const SHARE = 0.32;
 
 /** What the numbers of one line, or of all of them, become when they are looked at differently. */
 export function lookAt(object: MapsObject, line: string, range: Range): Partial<MapsObject> {
@@ -26,9 +22,15 @@ export class Explorer {
   /** The line that is moved, where it was, and what the pointers were on. */
   #doing: { line: number; id: string; from: Range; on: readonly number[] } | null = null;
   #gesture: Gesture | null = null;
-  #rest: ReturnType<typeof setTimeout> | undefined;
-  #owed = { zoom: 0, at: { x: 0, y: 0 } };
-  #frame = 0;
+  readonly #wheel = new Wheel({
+    zoom: (by, at) => this.#zoom(by, at),
+    slide: (dx, _, at) => {
+      const line = this.lineAt(at.y);
+      const { left, right, range } = this.#scene.axes[line];
+      this.#show(line, shifted(range, dx / board.camera.z / this.#scene.scale / (right - left)));
+    },
+    rest: () => this.#settle()
+  });
 
   constructor(object: () => MapsObject, scene: Scene) {
     this.#object = object;
@@ -47,7 +49,7 @@ export class Explorer {
 
   /** Places are in board units from the corner of the object, here and below. */
   press(id: number, at: Point): void {
-    this.#stopWheel();
+    this.#wheel.stop();
     this.#pointers.set(id, at.x);
     this.#take(this.#doing?.line ?? this.lineAt(at.y));
   }
@@ -92,46 +94,15 @@ export class Explorer {
   }
 
   wheel(e: WheelEvent, at: Point): void {
-    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
-    const [dx, dy] = [e.deltaX * unit, e.deltaY * unit];
-    // a mouse wheel turns in steps and zooms; two fingers on a trackpad move the numbers
-    const isCoarse = e.deltaMode !== 0 || (Math.abs(dy) >= 60 && dx === 0);
-    if (isCoarse) {
-      this.#owed.zoom += Math.min(Math.max(dy, -140), 140) * 0.0021;
-      this.#owed.at = at;
-      if (!this.#frame) this.#frame = requestAnimationFrame(this.#glide);
-    } else if (e.ctrlKey || e.metaKey) this.#zoom(dy * 0.01, at);
-    else {
-      const line = this.lineAt(at.y);
-      const { left, right, range } = this.#scene.axes[line];
-      this.#show(line, shifted(range, dx / board.camera.z / this.#scene.scale / (right - left)));
-    }
-    clearTimeout(this.#rest);
-    this.#rest = setTimeout(() => this.#settle(), REST);
+    this.#wheel.turn(e, at);
   }
 
   /** The object is going away, or nobody is inside any more. */
   stop(): void {
-    this.#stopWheel();
-    clearTimeout(this.#rest);
+    this.#wheel.stop();
     this.#pointers.clear();
     this.#doing = null;
     this.#settle();
-  }
-
-  readonly #glide = (): void => {
-    const part = this.#owed.zoom * SHARE;
-    this.#owed.zoom -= part;
-    this.#zoom(part, this.#owed.at);
-    const isDone = Math.abs(this.#owed.zoom) < 0.002;
-    if (isDone) this.#owed.zoom = 0;
-    this.#frame = isDone ? 0 : requestAnimationFrame(this.#glide);
-  };
-
-  #stopWheel(): void {
-    cancelAnimationFrame(this.#frame);
-    this.#frame = 0;
-    this.#owed.zoom = 0;
   }
 
   /** `by` is a logarithm: positive shows more of the line. */

@@ -2,6 +2,7 @@ import { board } from '../../board/current.svelte';
 import type { Gesture } from '../../board/store.svelte';
 import type { PlaneObject, Point } from '../../board/types';
 import type { Window } from '../../draw/frame';
+import { Wheel } from '../wheel';
 import type { Scene } from './scene.svelte';
 import { isUsable, scaled, shifted, together, type Seen } from './window';
 
@@ -15,10 +16,6 @@ type Doing =
 const GRIP = { near: 7, numbers: 26, left: 36 };
 /** Closer than this to the place that stays, pulling would tear the axis apart. */
 const LEAST = 14;
-/** The wheel has come to rest when nothing was heard of it for this long (ms). */
-const REST = 260;
-/** Of the zoom that is still owed, how much is paid out in one frame. */
-const SHARE = 0.32;
 
 /** Every plane on the board, for the ties between them. */
 export function* allPlanes(): Generator<PlaneObject> {
@@ -40,10 +37,15 @@ export class Explorer {
   readonly #pointers = new Map<number, Point>();
   #doing: Doing | null = null;
   #gesture: Gesture | null = null;
-  #rest: ReturnType<typeof setTimeout> | undefined;
-  /** What the wheel still has to zoom, as a logarithm, and around which place. */
-  #owed = { zoom: 0, at: { x: 0, y: 0 } };
-  #frame = 0;
+  readonly #wheel = new Wheel({
+    zoom: (by, at) => this.#zoom(by, at),
+    slide: (dx, dy) => {
+      const { w, h } = this.#plane();
+      const { z } = board.camera;
+      this.#show(shifted(this.#scene.frame.window, -dx / z / w, -dy / z / h));
+    },
+    rest: () => this.#settle()
+  });
 
   constructor(plane: () => PlaneObject, scene: Scene) {
     this.#plane = plane;
@@ -77,7 +79,7 @@ export class Explorer {
 
   /** `at` is in board units from the corner of the plane, here and below. */
   press(id: number, at: Point): void {
-    this.#stopWheel();
+    this.#wheel.stop();
     this.#pointers.set(id, at);
     const from = this.#scene.frame.window;
     const [first, second] = this.#pointers.keys();
@@ -147,53 +149,23 @@ export class Explorer {
     this.#settle();
   }
 
-  /** Returns whether it was meant for the plane. */
   wheel(e: WheelEvent, at: Point): void {
-    const { w, h } = this.#plane();
-    const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? 400 : 1;
-    const [dx, dy] = [e.deltaX * unit, e.deltaY * unit];
-    // a mouse wheel turns in steps and zooms; two fingers on a trackpad move the paper
-    const isCoarse = e.deltaMode !== 0 || (Math.abs(dy) >= 60 && dx === 0);
-    const { z } = board.camera;
-    if (isCoarse) {
-      this.#owed.zoom += Math.min(Math.max(dy, -140), 140) * 0.0021;
-      this.#owed.at = at;
-      if (!this.#frame) this.#frame = requestAnimationFrame(this.#glide);
-    } else if (e.ctrlKey || e.metaKey) this.#zoom(dy * 0.01, at);
-    else this.#show(shifted(this.#scene.frame.window, -dx / z / w, -dy / z / h));
-    clearTimeout(this.#rest);
-    this.#rest = setTimeout(() => this.#settle(), REST);
+    this.#wheel.turn(e, at);
   }
 
   /** Shows this part of the plane, as a step of its own. */
   show(window: Window, even?: boolean): void {
-    this.#stopWheel();
+    this.#wheel.stop();
     this.#show(window, even);
     this.#settle();
   }
 
   /** The plane is going away. */
   stop(): void {
-    cancelAnimationFrame(this.#frame);
-    clearTimeout(this.#rest);
+    this.#wheel.stop();
     this.#pointers.clear();
     this.#doing = null;
     this.#settle();
-  }
-
-  readonly #glide = (): void => {
-    const part = this.#owed.zoom * SHARE;
-    this.#owed.zoom -= part;
-    this.#zoom(part, this.#owed.at);
-    const isDone = Math.abs(this.#owed.zoom) < 0.002;
-    if (isDone) this.#owed.zoom = 0;
-    this.#frame = isDone ? 0 : requestAnimationFrame(this.#glide);
-  };
-
-  #stopWheel(): void {
-    cancelAnimationFrame(this.#frame);
-    this.#frame = 0;
-    this.#owed.zoom = 0;
   }
 
   /** `by` is a logarithm: positive shows more of the plane. */

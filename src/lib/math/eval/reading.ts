@@ -3,7 +3,7 @@ import { freeNames } from '../cas';
 import { pattern, recognize } from '../discover';
 import { formatNumber } from '../format';
 import { isNudge } from '../names';
-import { area, perimeter } from '../num/shapes';
+import { area, isBody, perimeter } from '../num/shapes';
 import { toLatex } from '../parse';
 import { isShape, list, type Shape } from '../value';
 import type { Hint, Line, Part, Problem, Reading } from '../world-types';
@@ -244,14 +244,15 @@ function familyPart(world: World, entry: Entry, part: Part, quick: boolean): Par
 }
 
 function totalOfShapes(shapes: readonly Shape[]): Part['total'] {
-  const areas = new Adder();
-  const lengths = new Adder();
-  for (const shape of shapes) {
-    areas.add(area(shape));
-    lengths.add(perimeter(shape));
-  }
-  if (areas.total) return { value: areas.total, what: 'area' };
-  return lengths.total ? { value: lengths.total, what: 'length' } : undefined;
+  const total = (measure: (s: Shape) => number): number => {
+    const sum = new Adder();
+    for (const shape of shapes) sum.add(measure(shape));
+    return sum.total;
+  };
+  const size = total(area);
+  if (size) return { value: size, what: shapes.every(isBody) ? 'volume' : 'area' };
+  const long = shapes.some(isBody) ? 0 : total(perimeter);
+  return long ? { value: long, what: 'length' } : undefined;
 }
 
 const FIRST_TERMS = 14;

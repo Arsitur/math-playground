@@ -83,6 +83,10 @@ export function area(s: Shape): number {
   }
 }
 
+/** Whether it fills a part of space, so that `area` gives its volume. */
+export const isBody = (s: Shape): boolean =>
+  s.k === 'box' || s.k === 'ball' || (s.k === 'group' && !!solid(s.items));
+
 const pathLength = (pts: readonly P[]): number => {
   let sum = 0;
   for (let i = 1; i < pts.length; i++) sum += distance(pts[i - 1], pts[i]);

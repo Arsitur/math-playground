@@ -108,8 +108,8 @@ export interface Part {
   value?: Value;
   /** All the values when there are. */
   family?: Family;
-  /** Total of a family of numbers, or total area of a family of flat shapes. */
-  total?: { value: number; what: 'sum' | 'area' | 'length' };
+  /** Total of a family of numbers, or how much all of its shapes measure together. */
+  total?: { value: number; what: 'sum' | 'volume' | 'area' | 'length' };
   /** LaTeX of an exact or symbolic form: `\frac{256}{3}`, `3x^2`. */
   exact?: string;
   /**

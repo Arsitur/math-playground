@@ -24,7 +24,7 @@ export const unit = (a: V3): V3 => {
 };
 
 /** How far the eye is from the middle of the box, when a corner of the box is 1 away. */
-const FAR = 5.6;
+export const FAR = 5.6;
 /** The part of depth that is drawn, around the middle. Names and tips reach a little further. */
 const DEEP = 1.7;
 /** What a picture keeps free around the ball that the box turns in, as a part of its size. */
@@ -121,6 +121,12 @@ export class Lens {
     return this.focus / (FAR - near);
   }
 
+  /** The same for a graphics card: -1 is right in front of the eye, 1 as far away as it goes. */
+  depth(near: number): number {
+    const [from, to] = [FAR - DEEP, FAR + DEEP];
+    return ((to + from) * (FAR - near) - 2 * to * from) / ((to - from) * (FAR - near));
+  }
+
   /** What is behind a place of the picture. */
   ray(x: number, y: number): Ray {
     const { size } = this.room;
@@ -151,7 +157,6 @@ export class Lens {
     ]);
     return [...columns, ox * FAR, oy * FAR, a * FAR + b, FAR];
   }
-
 }
 
 /** The part of a line that is inside the box, as two numbers `t`, or null. */

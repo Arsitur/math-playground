@@ -1,5 +1,6 @@
 import type { SpaceObject } from '../../board/types';
 import { ticksFor, type Ticks } from '../../draw/ticks';
+import { nameOf } from '../../math/format';
 import type { Lens, V3 } from './lens';
 
 /** Sizes in board units. */
@@ -16,6 +17,8 @@ const SHORT = 22;
 /** Text on the picture, around its middle. */
 export interface Placed {
   text: string;
+  /** What it stands next to. */
+  at: V3;
   x: number;
   y: number;
   /** Half of the room it takes. */
@@ -82,13 +85,13 @@ export function axesOf(
     const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
     const long = Math.hypot(dx, dy);
     if (long < SHORT) return;
-    const text = names[axis];
+    const { text } = nameOf(names[axis]);
     const [w, h] = [measure(text, true) / 2, NAME * 0.42];
     const ahead = AHEAD + Math.abs(dx / long) * (w - 4);
     // at the edge of the picture rather than not at all
     const x = Math.min(Math.max(b[0] + (dx / long) * ahead, w + 2), lens.w - w - 2);
     const y = Math.min(Math.max(b[1] + (dy / long) * ahead, h + 2), lens.h - h - 2);
-    put({ text, x, y, w, h, isName: true, axis }, true);
+    put({ text, at: lines[axis][1], x, y, w, h, isName: true, axis }, true);
   });
 
   const isOrigin = room.base.map((_, axis) =>
@@ -109,7 +112,7 @@ export function axesOf(
       const text = write(t);
       const [w, h] = [measure(text, false) / 2, NUMBER * 0.4];
       const away = ASIDE + Math.abs(nx) * w + Math.abs(ny) * h;
-      put({ text, x: x + nx * away, y: y + ny * away, w, h, isName: false, axis }, false);
+      put({ text, at, x: x + nx * away, y: y + ny * away, w, h, isName: false, axis }, false);
     }
   });
   return { lines, marks, words };

@@ -10,9 +10,11 @@ export interface How {
   close?: number;
 }
 
-const DEEPEST = 8;
+const DEEPEST = 10;
 /** Two neighbours this far apart, however close together they are on the way, are a jump. */
-const JUMP = 0.12;
+const JUMP = 0.03;
+/** Shorter than this, nobody sees how a piece gets from one end to the other. */
+const TINY = 0.008;
 
 /** A curve as places that follow one another, with a gap (null) wherever it stops or jumps. */
 export function trail(at: Course, from: number, to: number, { parts = 120, close = 0.0012 }: How = {}): (V3 | null)[] {
@@ -35,7 +37,7 @@ export function trail(at: Course, from: number, to: number, { parts = 120, close
       return;
     }
     const m = at(middle);
-    if (a && b && m && strays(a, m, b) <= close && (depth > 0 || apart(a, b) < 0.5)) {
+    if (a && b && m && (depth > 0 || apart(a, b) < 0.5) && isStraight(a, m, b, close)) {
       places.push(m, b);
       return;
     }
@@ -61,11 +63,14 @@ const apart = (a: V3, b: V3): number =>
 const isBeyond = (a: V3, b: V3): boolean =>
   [0, 1, 2].some((k) => (a[k] > 1 && b[k] > 1) || (a[k] < -1 && b[k] < -1));
 
-/** How far the place in the middle is from the straight line between the other two. */
-function strays(a: V3, m: V3, b: V3): number {
+/** Halfway from `a` to `b` it is at `m`, on the straight line, and about in the middle of it. */
+function isStraight(a: V3, m: V3, b: V3, close: number): boolean {
   const [x, y, z] = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
   const [p, q, r] = [m[0] - a[0], m[1] - a[1], m[2] - a[2]];
   const long = x * x + y * y + z * z;
-  const t = long > 0 ? Math.min(1, Math.max(0, (p * x + q * y + r * z) / long)) : 0;
-  return Math.max(Math.abs(p - t * x), Math.abs(q - t * y), Math.abs(r - t * z));
+  const t = long > 0 ? (p * x + q * y + r * z) / long : 0.5;
+  // at one of the ends: it did not move at all, and then all at once
+  if ((t < 0.15 || t > 0.85) && Math.sqrt(long) > TINY) return false;
+  const s = Math.min(1, Math.max(0, t));
+  return Math.max(Math.abs(p - s * x), Math.abs(q - s * y), Math.abs(r - s * z)) <= close;
 }

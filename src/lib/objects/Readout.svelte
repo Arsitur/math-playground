@@ -24,7 +24,7 @@
   let h = $state(0);
 
   /** Words that are not names of anything on the board. */
-  const WORDS = new Set(['area', 'length', 'slope', 'value']);
+  const WORDS = new Set(['area', 'height', 'length', 'slope', 'value', 'volume']);
   const isWord = (name: string) => WORDS.has(name) || /\s/.test(name);
 
   const GAP = 12;
