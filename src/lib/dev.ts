@@ -16,6 +16,8 @@ import { theme } from './theme/theme.svelte';
  */
 export const playground = {
   board,
+  /** The boards that come with the app. */
+  examples: () => import('./examples'),
   live,
   Lens,
   Room,
