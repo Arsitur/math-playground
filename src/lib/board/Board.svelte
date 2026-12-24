@@ -5,7 +5,7 @@
   import Host from './Host.svelte';
   import { layersAt } from './layers';
   import { Mounter } from './mounter';
-  import { setSurface, Surface } from './surface';
+  import { setSurface, Surface, surface as onScreen } from './surface';
   import type { Point } from './types';
 
   let {
@@ -30,7 +30,7 @@
   const screen = layersAt('screen');
 
   /** Whether the objects can be touched. */
-  const reach = $derived(board.tool === 'select' && !board.still);
+  const reach = $derived(board.tool === 'select' && !board.still && !onScreen()?.input.pans);
 
   /** Ideas lie at the bottom, then threads, then everything else in its order. */
   const places = $derived.by(() => {

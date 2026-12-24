@@ -7,8 +7,11 @@
 <script lang="ts">
   import { inputsOf, REACH, samplesOf, type SampleKind } from '../../math/net';
   import { theme } from '../../theme/theme.svelte';
+  import { colorAt } from './seen';
 
   let { kind, size }: { kind: SampleKind; size: number } = $props();
+
+  const SCALE = { low: -1, high: 1, signed: true };
 
   const paint = (canvas: HTMLCanvasElement) => {
     const { colors } = theme;
@@ -22,7 +25,7 @@
     for (let k = 0; k < count; k++) {
       // half of them: enough to see the shape, and few enough to see the points
       if (isMap && k % 8 >= 4) continue;
-      ctx.fillStyle = targets[k] > 0 || !isMap ? colors.yellow : colors.blue;
+      ctx.fillStyle = isMap ? colorAt(colors, SCALE, targets[k]) : colors.blue;
       ctx.beginPath();
       ctx.arc(at(inputs[k]), size - at(isMap ? inputs[count + k] : targets[k] * 1.3), 1.4, 0, 7);
       ctx.fill();

@@ -214,27 +214,32 @@ pointing at a neuron shows what that one sees; weights and biases can be dragged
   /** How far up or down changes a weight by 1, in board units. */
   const ONE = 50;
 
+  /** The mouse or the finger that is pressed here and does not belong to the board. */
+  let pressed: number | null = null;
+
+  /** Says whose press it is before the board hears of it: ours, or a hold on the whole network. */
   function press(e: PointerEvent) {
-    if (e.button !== 0 || (e.target as Element).closest('button')) return;
-    const it = find(e);
+    // a second finger makes it a pinch, and that is for the board
+    if (pressed !== null) return;
+    const isButton = (e.target as Element).closest('button') !== null;
+    const it = isButton || e.button !== 0 ? null : find(e);
     const isTouch = e.pointerType === 'touch';
     // a finger that means the board should not change a weight on the way
-    const isOurs = !isTouch || selected || inside;
-    if (it && it.k !== 'place' && isOurs) {
-      e.preventDefault();
-      e.stopPropagation();
-      root.setPointerCapture(e.pointerId);
-      drag = { focus: it, y: placeOf(e).y };
-      return;
-    }
-    if (isTouch || kept) kept = it && isTouch ? { focus: it, by: 'touch' } : null;
-    if (!inside) return;
-    // all fingers are for the picture now, and none for the board
+    const isNumber = it !== null && it.k !== 'place' && (!isTouch || selected || inside);
+    const isOurs = isNumber || (isTouch && inside && it !== null);
+    root.toggleAttribute('data-grab', isOurs);
+    root.toggleAttribute('data-body', !isOurs && !isButton);
+    if (isButton || e.button !== 0) return;
+    if (isTouch || !isNumber) kept = it && isTouch ? { focus: it, by: 'touch' } : null;
+    if (!isOurs) return;
     e.preventDefault();
     root.setPointerCapture(e.pointerId);
+    pressed = e.pointerId;
+    if (isNumber) drag = { focus: it, y: placeOf(e).y };
   }
 
   function move(e: PointerEvent) {
+    if (pressed !== null && e.pointerId !== pressed) return;
     if (drag) {
       const up = drag.y - placeOf(e).y;
       const held = drag.held ?? (Math.abs(up) * board.camera.z < 3 ? null : hold(drag.focus));
@@ -246,7 +251,7 @@ pointing at a neuron shows what that one sees; weights and biases can be dragged
       return;
     }
     if (e.pointerType === 'touch') {
-      if (inside && root.hasPointerCapture(e.pointerId)) kept = keptAt(find(e));
+      if (pressed !== null) kept = keptAt(find(e));
       return;
     }
     const it = find(e);
@@ -265,9 +270,13 @@ pointing at a neuron shows what that one sees; weights and biases can be dragged
   }
 
   function lift(e: PointerEvent) {
+    if (e.pointerId !== pressed) return;
+    pressed = null;
     if (!drag) return;
     const { held, focus: it } = drag;
     drag = null;
+    // it became a pinch, or something else that was not about this number
+    if (e.type === 'pointercancel') return held?.gesture.cancel();
     if (held) return held.gesture.commit();
     // a click that moved nothing keeps the picture of this neuron, or lets go of it
     const isSame = sameFocus(kept?.focus ?? null, it);
@@ -353,7 +362,7 @@ pointing at a neuron shows what that one sees; weights and biases can be dragged
   class="net"
   bind:this={root}
   style:cursor
-  onpointerdown={press}
+  onpointerdowncapture={press}
   onpointermove={move}
   onpointerup={lift}
   onpointercancel={lift}

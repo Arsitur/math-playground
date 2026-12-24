@@ -1,5 +1,5 @@
 import { SvelteMap } from 'svelte/reactivity';
-import { board } from '../../board/current.svelte';
+import { board, live } from '../../board/current.svelte';
 import { newId } from '../../board/ids';
 import { overlaps } from '../../board/geometry';
 import type { Gesture } from '../../board/store.svelte';
@@ -145,7 +145,7 @@ class Learning {
       run.gesture.commit();
       return;
     }
-    if (!overlaps(net, board.camera.view)) return this.pause(id);
+    if (!isWatched(net)) return this.pause(id);
     const { samples, problem } = lessonOf(net);
     if (!samples) return this.pause(id, problem);
     if (changed(run, net) || samples !== run.samples) {
@@ -196,6 +196,15 @@ function ended(trainer: Trainer, net: NetObject): string {
 function find(id: string): NetObject | undefined {
   const object = board.objects.get(id);
   return object?.type === 'net' ? object : undefined;
+}
+
+/** Whether it can be seen, or something that asks what it has learned. */
+function isWatched(net: NetObject): boolean {
+  const isSeen = (id: string | undefined) => {
+    const object = id === undefined ? undefined : board.objects.get(id);
+    return !!object && overlaps(object, board.camera.view);
+  };
+  return isSeen(net.id) || live.users(net.id).some((line) => isSeen(live.whereIs(line)));
 }
 
 function changed({ left }: Run, net: NetObject): boolean {

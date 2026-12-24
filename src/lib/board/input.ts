@@ -1,5 +1,6 @@
 import type { Desk } from './desk';
 import { ZOOM_MAX, ZOOM_MIN } from './camera.svelte';
+import { Cell } from './cell';
 import { clamp, distance } from './geometry';
 import type { Toolbox } from './tools';
 import {
@@ -93,7 +94,7 @@ export class Input {
     null;
   /** A finger of the pinch has moved, and the camera has not followed yet. */
   #pinched = false;
-  #space = false;
+  readonly #space = new Cell(false);
   /** Something in an object is being told that its finger is gone. */
   #calling = false;
   /** Where the mouse is over the board, or null when it is somewhere else. */
@@ -191,8 +192,13 @@ export class Input {
   get cursor(): string {
     const panning = [...this.#contacts.values()].some((c) => c.role === 'pan');
     if (panning) return 'grabbing';
-    if (this.#space || this.desk.board.still) return 'grab';
+    if (this.pans || this.desk.board.still) return 'grab';
     return this.tool.cursor;
+  }
+
+  /** The space bar is down: the mouse moves the board, whatever is under it. Reactive. */
+  get pans(): boolean {
+    return this.#space.get();
   }
 
   // ——— pressing ———
@@ -207,7 +213,7 @@ export class Input {
 
     // the right button opens the menu, and the ones at the side belong to the browser
     if (kind === 'mouse' && e.button > 1) return;
-    const pans = e.button === 1 || (kind === 'mouse' && this.#space) || this.desk.board.still;
+    const pans = e.button === 1 || (kind === 'mouse' && this.pans) || this.desk.board.still;
     if (matches(path, BODY) && this.#isInside(on)) this.desk.board.leave();
     if (!pans && this.#handsOff(path, on)) {
       this.#lastClick.time = -Infinity;
@@ -369,7 +375,7 @@ export class Input {
 
   #hover(at: Point | null, e: PointerEvent): void {
     const tool = this.tools.get(this.desk.board.tool);
-    if (at && this.#space) tool.hover?.(null);
+    if (at && this.pans) tool.hover?.(null);
     else {
       this.#down = { on: underOf(e.composedPath()), clicks: 1 };
       tool.hover?.(at && this.#pressOf(e, [], []));
@@ -454,7 +460,7 @@ export class Input {
   /** The window lost the pointer. What was being done ends here, and stays. */
   #letGo(): void {
     clearTimeout(this.#long);
-    this.#space = false;
+    this.#space.set(false);
     this.#endTool();
     this.#contacts.clear();
     this.#pinch = null;
@@ -683,8 +689,8 @@ export class Input {
     const target = e.target as Element | null;
     if (target?.closest?.('button, a, summary, [role=button], [role=menuitem]')) return;
     e.preventDefault();
-    if (this.#space === down) return;
-    this.#space = down;
+    if (this.pans === down) return;
+    this.#space.set(down);
     this.#showCursor();
   }
 
