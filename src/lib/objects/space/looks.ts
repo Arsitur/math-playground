@@ -1,6 +1,6 @@
 import type { MathRow } from '../../board/types';
 import { looksOf as looksOnPlane, type Look } from '../../draw/plane';
-import type { View } from '../../math/world-types';
+import type { View, ViewOf } from '../../math/world-types';
 
 /** Views that have a picture in space. */
 const DRAWN: ReadonlySet<View['k']> = new Set([
@@ -26,8 +26,22 @@ export function shownOf(views: readonly View[], as?: MathRow['as']): readonly Vi
   return wanted.length ? wanted : seen.filter(({ other }) => !other);
 }
 
+/** The surface over the floor, when there is exactly one: what is flat lies on it. */
+export function groundOf(views: readonly View[]): ViewOf<'height'>['f'] | null {
+  const heights = views.filter((view): view is ViewOf<'height'> => view.k === 'height');
+  return heights.length === 1 ? heights[0].f : null;
+}
+
+/** Something with two coordinates, which can lie on a surface or on the floor. */
+function isFlat(view: View): boolean {
+  if (view.k === 'trace') return view.f(view.domain[0]).length < 3;
+  if (view.k !== 'shapes' || !view.n) return false;
+  const shape = view.at(0);
+  return (shape.k === 'point' && shape.p.length < 3) || (shape.k === 'arrow' && shape.b.length < 3);
+}
+
 /** The ways in which these views can be drawn, when there is more than one. */
-export function looksOf(views: readonly View[]): readonly Look[] {
+export function looksOf(views: readonly View[], hasGround = false): readonly Look[] {
   const seen = views.filter(({ k }) => DRAWN.has(k));
   const kinds = new Set(seen.map(({ k }) => k));
   if (kinds.has('height')) {
@@ -43,5 +57,8 @@ export function looksOf(views: readonly View[]): readonly Look[] {
       { as: 'heat', label: 'By height' }
     ];
   }
-  return looksOnPlane(seen);
+  const looks = looksOnPlane(seen);
+  if (!hasGround || !seen.length || !seen.every(isFlat)) return looks;
+  const above = looks.length ? looks : [{ as: undefined, label: 'On the surface' }];
+  return [...above, { as: 'floor', label: 'On the floor' }];
 }

@@ -11,7 +11,7 @@ import { colorOf } from '../plane/scene.svelte';
 import { axesOf, floorGrid, NAME, NUMBER, ticksAlong } from './axes';
 import type { Bundle, Ink, Shot } from './card/painter';
 import { Lens, Room, type V3 } from './lens';
-import { shownOf } from './looks';
+import { groundOf, shownOf } from './looks';
 import { pack, Pen, type Piece, type Word } from './model';
 import { alongRay, meetsBlock, meetsLevel, meetsSkin, onCurve, onShapes } from './near';
 import { better, pieceOf } from './pieces';
@@ -133,12 +133,7 @@ export class Scene {
   );
 
   /** The one surface over the floor, when there is only one. */
-  readonly #ground = $derived.by(() => {
-    const heights = this.#shown
-      .flatMap(({ views }) => views)
-      .filter((view): view is ViewOf<'height'> => view.k === 'height');
-    return heights.length === 1 ? heights[0].f : null;
-  });
+  readonly #ground = $derived.by(() => groundOf(this.#shown.flatMap(({ views }) => views)));
 
   readonly drawn = $derived.by((): Drawn[] => {
     const all = this.#shown.flatMap(({ views }) => views);

@@ -26,6 +26,8 @@ export class Desk {
   constructor(readonly page: Page) {
     page.on('pageerror', (e) => this.problems.push(e.message));
     page.on('console', (m) => {
+      // a browser without a graphics card says how slow that is
+      if (m.text().includes('GL Driver Message (OpenGL, Performance')) return;
       if (m.type() === 'error' || m.type() === 'warning') this.problems.push(m.text());
     });
   }
@@ -140,6 +142,20 @@ export class Desk {
         });
       },
       { id, u, v }
+    );
+  }
+
+  /** Where numbers on the axes of a space are on the screen. */
+  inSpace(id: string, ...p: number[]): Promise<{ x: number; y: number }> {
+    return this.page.evaluate(
+      ({ id, p }) => {
+        const { board, Lens, Room } = window.playground;
+        const { x, y, w, h, eye, range, even } = board.get(id) as ObjectOf<'space'>;
+        const room = new Room(range, even);
+        const [left, top] = new Lens(room, eye, w, h).project(room.place(p));
+        return board.camera.toScreen({ x: x + left, y: y + top });
+      },
+      { id, p }
     );
   }
 

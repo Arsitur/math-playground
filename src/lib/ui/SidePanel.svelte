@@ -44,6 +44,8 @@ left when it would cover there what it is about.
   const EDGE = 14;
   /** Above it, for its bar and for what is always at the top. */
   const ABOVE = 124;
+  /** Nothing moves for so little of it, in CSS pixels. */
+  const LITTLE = 24;
 
   // what one plays with should not be under its own panel, so the board makes room for both
   $effect(() => {
@@ -56,12 +58,14 @@ left when it would cover there what it is about.
       const beside = (isLeft: boolean) => (!isSheet && isLeft === left ? PANEL : EDGE);
       const room = { top: ABOVE, right: beside(false), bottom: below, left: beside(true) };
       const { x, y, w, h } = camera.boxToScreen(box);
-      const isFree =
-        x >= room.left &&
-        y >= Math.min(ABOVE, 72) &&
-        x + w <= camera.screen.w - room.right &&
-        y + h <= camera.screen.h - room.bottom;
-      if (isFree) return;
+      const { screen } = camera;
+      const hidden = Math.max(
+        room.left - x,
+        x + w - (screen.w - room.right),
+        72 - y,
+        y + h - (screen.h - room.bottom)
+      );
+      if (hidden <= LITTLE) return;
       const to = camera.framing(box, camera.z, room);
       // somebody who has come this close wants to see a part of it, not all of it
       if (to.z < camera.z * 0.55) return;

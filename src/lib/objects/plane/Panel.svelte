@@ -76,6 +76,7 @@
       class="name"
       value={object.names[k]}
       aria-label={k ? 'Name of the upright axis' : 'Name of the axis across'}
+      onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
       spellcheck="false"
       autocapitalize="off"
       onchange={(e) => setName(k, e.currentTarget.value)}

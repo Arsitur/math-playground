@@ -6,6 +6,7 @@ import { windowOf } from './objects/plane/window';
 import { findKind, kindOf, register } from './objects/registry';
 import { newRow } from './objects/rows/rows';
 import { waysFor } from './objects/see';
+import { Lens, Room } from './objects/space/lens';
 import { theme } from './theme/theme.svelte';
 
 /**
@@ -15,6 +16,8 @@ import { theme } from './theme/theme.svelte';
 export const playground = {
   board,
   live,
+  Lens,
+  Room,
   theme,
   keeper,
   findKind,

@@ -8,7 +8,8 @@
  *     await shot('first-line');            // → .shots/first-line.png
  *   }, { name: 'notes' });
  *
- * Give each script its own `name`: it keeps the dependency caches of parallel runs apart.
+ * Give each script its own `name`: it keeps the dependency caches of parallel runs apart. With
+ * `gpu: true` it draws with the graphics card, for measuring how long that takes.
  * In development `window.playground` exposes `{ board, live, theme }`.
  */
 import { mkdirSync } from 'node:fs';
@@ -28,6 +29,7 @@ export async function stage(play, options = {}) {
     scale = 1,
     theme = 'night',
     touch = false,
+    gpu = false,
     timeout = 15000
   } = options;
   const shots = resolve(root, '.shots');
@@ -45,7 +47,8 @@ export async function stage(play, options = {}) {
   try {
     await server.listen();
     const url = server.resolvedUrls.local[0].replace(/\/$/, '');
-    browser = await chromium.launch();
+    // the small browser for tests draws without a graphics card, which says nothing about speed
+    browser = await chromium.launch(gpu ? { channel: 'chromium', args: ['--use-angle=d3d11'] } : {});
     const context = await browser.newContext({
       viewport: { width, height },
       deviceScaleFactor: scale,

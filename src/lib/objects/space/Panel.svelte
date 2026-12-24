@@ -10,7 +10,7 @@
   import Rows from '../rows/Rows.svelte';
   import { lookFrom } from './explorer';
   import { fitSpace } from './fit';
-  import { looksOf } from './looks';
+  import { groundOf, looksOf, shownOf } from './looks';
   import { USUAL_EYE } from './range';
 
   let { object }: { object: SpaceObject } = $props();
@@ -25,7 +25,12 @@
     if (object.rows.length === 0 && matchMedia('(pointer: fine)').matches) rows.focus();
   });
 
-  const looks = (row: MathRow) => looksOf(live.view(row.id, object.names));
+  const ground = $derived(
+    groundOf(
+      object.rows.flatMap((row) => (row.hidden ? [] : shownOf(live.view(row.id, object.names), row.as)))
+    )
+  );
+  const looks = (row: MathRow) => looksOf(live.view(row.id, object.names), ground !== null);
 
   const AXES = ['x', 'y', 'z'] as const;
   const WHERE = ['across', 'away', 'up'] as const;
@@ -73,6 +78,7 @@
         spellcheck="false"
         autocapitalize="off"
         onchange={(e) => setName(k, e.currentTarget.value)}
+        onkeydown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
       />
       {#each [0, 1] as const as end (end)}
         {#if end}<span class="to">to</span>{/if}
