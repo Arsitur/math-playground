@@ -1,5 +1,13 @@
-import { isAtPlace, type BinOp, type Call, type CmpOp, type Fun, type Node } from '../ast';
-import { BRACKETS, isOpen, isTest, isUnclear, LEVEL, levelOf } from './printing';
+import {
+  isAtPlace,
+  type Bin,
+  type BinOp,
+  type Call,
+  type CmpOp,
+  type Fun,
+  type Node
+} from '../ast';
+import { BRACKETS, isOpen, isTest, isUnclear, LEVEL, levelOf, levelOfFirst } from './printing';
 import type { Vocabulary } from './vocabulary';
 
 type Sign = Exclude<BinOp, '^' | '/'> | CmpOp | 'and' | 'or' | 'not' | 'to' | 'maps' | 'if';
@@ -33,6 +41,8 @@ export abstract class Printer {
   protected abstract name(name: string): string;
   /** `x^2|_{x=3}`, and with something above how much it grows from one to the other. */
   protected abstract barred(body: Node, below: string, above?: string): string;
+  /** A power whose base is written already. */
+  protected abstract raised(base: string, exponent: Node): string;
   /** Products, and everything that holds together by itself. */
   protected abstract tight(node: Tight, follows: boolean): string;
 
@@ -84,7 +94,8 @@ export abstract class Printer {
           return this.barred(a.f.body, this.place(b), this.place(a));
         }
         const level = isUnclear(a, b) ? BRACKETS : LEVEL.product;
-        return this.infix(this.put(a, LEVEL.sum), signs[op], this.put(b, level, follows));
+        const first = this.put(a, levelOfFirst(a, LEVEL.sum));
+        return this.infix(first, signs[op], this.put(b, level, follows));
       }
       case 'run':
         return this.infix(this.put(node.from, LEVEL.sum), signs.to, this.put(node.to, LEVEL.sum));
@@ -114,6 +125,16 @@ export abstract class Printer {
       default:
         return this.tight(node, follows);
     }
+  }
+
+  /** The second factor of a product, in the brackets that it was written in: `(f + g)(2)`. */
+  protected second({ b, brackets }: Bin, follows: boolean): string {
+    const isBare = this.levelOf(b) >= LEVEL.factor;
+    if (brackets === 'all' && isBare && b.k !== 'vec') return this.round(this.print(b, false));
+    if (brackets === 'base' && b.k === 'bin' && this.levelOf(b.a) >= LEVEL.factor) {
+      return this.raised(this.round(this.print(b.a, false)), b.b);
+    }
+    return this.put(b, LEVEL.factor, follows);
   }
 
   /** Whether `a - b` was written as one bar with two ends: `x^2|_0^3`. */

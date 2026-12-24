@@ -101,6 +101,11 @@ export interface Bin extends Placed {
    * function. In `(f + g)(2)^2` only the base of `b` does.
    */
   brackets?: 'all' | 'base';
+  /**
+   * A sum that starts another sum, or a product that starts another product, in brackets of its
+   * own: `(a + b) + c`. It is the same without them, but which two come first can be the point.
+   */
+  apart?: true;
   /** Of a power: see `Hanging`. */
   maybe?: boolean;
 }
@@ -530,6 +535,8 @@ export const num = (v: number): Num => ({ k: 'num', v });
 export const sym = (name: string): Sym => ({ k: 'sym', name });
 export const neg = (a: Node): Neg => ({ k: 'neg', a });
 export const bin = (op: BinOp, a: Node, b: Node): Bin => ({ k: 'bin', op, a, b });
+export const isSum = (node: Node): node is Bin =>
+  node.k === 'bin' && (node.op === '+' || node.op === '-');
 export const add = (a: Node, b: Node): Bin => bin('+', a, b);
 export const sub = (a: Node, b: Node): Bin => bin('-', a, b);
 export const mul = (a: Node, b: Node): Bin => ({ k: 'bin', op: '*', a, b, quiet: true });

@@ -4,6 +4,7 @@ import {
   children,
   COUNTING,
   flatName,
+  isSum,
   rehung,
   type Bin,
   type Bound,
@@ -329,6 +330,7 @@ export class Grammar {
       const { tok } = this;
       if (count > LONGEST) this.tooLong();
       if (tok?.t === 'op' && (tok.op === '+' || tok.op === '-')) {
+        if (count === 0 && isSum(left)) left = this.apart(left, start);
         this.i++;
         this.reach = null;
         const b = this.term();
@@ -383,6 +385,7 @@ export class Grammar {
     for (let count = 0; this.tok; count++) {
       const { tok } = this;
       if (count > LONGEST) this.tooLong();
+      if (count === 0 && isProduct(left)) left = this.apart(left, start);
       if (this.isPlaceBar()) {
         if (isBody) break;
         this.i++;
@@ -455,6 +458,11 @@ export class Grammar {
   private isWrapped(start: number): boolean {
     const end = this.endOfBrackets(start);
     return end >= 0 && this.toks[end + 1].t === 'bar';
+  }
+
+  /** The first part of a sum or a product, which may have brackets of its own. */
+  private apart(node: Bin, start: number): Node {
+    return this.endOfBrackets(start) === this.i - 1 ? { ...node, apart: true } : node;
   }
 
   /** Where the brackets close that open here. */

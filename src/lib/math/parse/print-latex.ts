@@ -200,16 +200,21 @@ export class LatexPrinter extends Printer {
     return this.base(a, 'sup', maybe) + to;
   }
 
+  protected raised(base: string, exponent: Node): string {
+    return `${base}^{${this.inside(exponent)}}`;
+  }
+
   /** Factors from left to right. */
   private product(node: Bin, follows: boolean): string {
     const rest: Bin[] = [];
     let last: Node = node;
-    for (; isProduct(last); last = last.a) rest.unshift(last);
+    for (; isProduct(last) && !(rest.length && last.apart); last = last.a) rest.unshift(last);
     let out = this.put(last, LEVEL.factor, true);
     // names in a row, which are only letters next to each other
     let run = last.k === 'sym' ? [last.name] : [];
-    rest.forEach(({ op, quiet, b }, i) => {
-      const next = this.put(b, LEVEL.factor, follows || i < rest.length - 1);
+    rest.forEach((factor, i) => {
+      const { op, quiet, b } = factor;
+      const next = this.second(factor, follows || i < rest.length - 1);
       const isQuiet = op === '*' && quiet;
       const sign = isQuiet
         ? this.between(last, b, out, next, run)

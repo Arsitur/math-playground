@@ -1,6 +1,7 @@
 import {
   flatName,
   isAtPlace,
+  isSum,
   walk,
   type Bin,
   type BinOp,
@@ -42,6 +43,10 @@ const PRODUCTS = new Set<BinOp>(['*', 'dot', 'cross', 'odot', 'mod']);
 export const isProduct = (node: Node): node is Bin =>
   node.k === 'bin' && PRODUCTS.has(node.op) && !unitOf(node);
 
+/** The level at which the first part of a sum or a product stands: `(a + b) + c` keeps its brackets. */
+export const levelOfFirst = (node: Node, level: number): number =>
+  node.k === 'bin' && node.apart ? level + 1 : level;
+
 export function levelOf(node: Node, words: Vocabulary): number {
   switch (node.k) {
     case 'num':
@@ -57,7 +62,7 @@ export function levelOf(node: Node, words: Vocabulary): number {
     case 'neg':
       return LEVEL.term;
     case 'bin':
-      if (node.op === '+' || node.op === '-') return LEVEL.sum;
+      if (isSum(node)) return LEVEL.sum;
       return isProduct(node) ? LEVEL.product : LEVEL.factor;
     case 'when':
       return isTest(node.cond) ? LEVEL.sum : LEVEL.whole;

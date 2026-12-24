@@ -34,7 +34,7 @@ import {
   type Local
 } from './frame';
 import { fold } from './gather';
-import { inputsOf, kindOf, type Inputs, type Kind } from './kinds';
+import { guessing, inputsOf, kindOf, type Inputs, type Kind } from './kinds';
 import { beside, overAxes } from './place';
 import { applied, combined } from './functions';
 import { series } from './series';
@@ -423,6 +423,11 @@ export class Compiler {
   /** What something will come to, going by how it is written. */
   kind(node: Node, env: Env): Kind | undefined {
     return kindOf(node, env.line, this.host, localsOf(env));
+  }
+
+  /** The same, when inputs with small letters are numbers. */
+  likely(node: Node, env: Env): Kind | undefined {
+    return kindOf(node, env.line, this.host, guessing(localsOf(env)));
   }
 
   /** What the inputs of a function that is written without them are called. */

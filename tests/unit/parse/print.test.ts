@@ -30,6 +30,26 @@ const WORDS = new Set(['loss']);
 /** The tree on the other side of a typed line. */
 const read = (text: string): Node => expression(parse(text, { format: 'text', words: WORDS }));
 
+describe('brackets that somebody wrote on purpose stay', () => {
+  test.each([
+    ['(a b) c', '\\left(ab\\right)c'],
+    ['(a b) c = a (b c)', '\\left(ab\\right)c=a\\left(bc\\right)'],
+    ['(x + y) + z', '\\left(x+y\\right)+z'],
+    ['(x + y) - z', '\\left(x+y\\right)-z'],
+    ['((x + y) + z) + 1', '\\left(\\left(x+y\\right)+z\\right)+1'],
+    ['(a xx b) xx c', '\\left(a\\times b\\right)\\times c'],
+    ['(f + g)(2)', '\\left(f+g\\right)\\left(2\\right)'],
+    ['(f + g)(2)^2', '\\left(f+g\\right)\\left(2\\right)^{2}'],
+    ['(f g)(x)', '\\left(fg\\right)\\left(x\\right)'],
+    // these only say what goes over a line, or up
+    ['(a b)/c', '\\frac{ab}{c}'],
+    ['x^(a b)', 'x^{ab}']
+  ])('%s', (typed, latex) => {
+    expect(textToLatex(typed)).toBe(latex);
+    expect(textToLatex(latexToText(latex)!)).toBe(latex);
+  });
+});
+
 describe('LaTeX, with as few brackets as possible', () => {
   test.each([
     ['1/2', '\\frac{1}{2}'],
@@ -55,7 +75,7 @@ describe('LaTeX, with as few brackets as possible', () => {
     ['2 pi r dr', '2\\pi r\\,dr'],
     ['(x + 1) y', '\\left(x+1\\right)y'],
     ['x (y + 1)', 'x\\left(y+1\\right)'],
-    ['(x + y) - z', 'x+y-z'],
+    ['x + y - z', 'x+y-z'],
     ['x - (y - z)', 'x-\\left(y-z\\right)'],
     ['x + (y + z)', 'x+\\left(y+z\\right)'],
     ['x + (-y)', 'x+\\left(-y\\right)'],

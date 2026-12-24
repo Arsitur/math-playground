@@ -15,6 +15,7 @@ import type { Entry } from './entry';
 import {
   formulaOf,
   hidesAFormula,
+  isReordered,
   isTooLong,
   numberFrom,
   sizeOf,
@@ -23,7 +24,7 @@ import {
 } from './formula';
 import { Trouble } from './frame';
 import { asFunction } from './functions';
-import { kindOf } from './kinds';
+import { isAboutArrows, kindOf } from './kinds';
 import { isAboutArrays, tryMatrices } from './matrices';
 import { hasFactor } from './place';
 import { plotted } from './plot';
@@ -300,11 +301,12 @@ function isAboutChange(world: World, line: Line, body: Node): boolean {
 function clearerTree(world: World, entry: Entry, free: readonly string[] = []): Node | undefined {
   const { body, line } = entry;
   const tree = body && formulaOf(world, entry, { free });
-  if (!tree || isTooLong(tree) || toLatex(tree) === toLatex(body)) return undefined;
+  if (!tree || isTooLong(tree) || isReordered(tree, body)) return undefined;
   const isHidden = hidesAFormula(body, (name) => isDerived(world, line, name));
   if (!isHidden && sizeOf(tree) >= sizeOf(body)) return undefined;
-  // AB - BA is nothing for numbers, and a lot for matrices
   const names = [...free, ...entry.missing];
+  if (isAboutArrows(body, line, world, names)) return undefined;
+  // AB - BA is nothing for numbers, and a lot for matrices
   const tries = tryMatrices(world, entry, names, [body, tree], (a, b) => isMet('=', a, b), false);
   return tries?.wrong ? undefined : tree;
 }
@@ -374,7 +376,7 @@ function sequencePart(world: World, entry: Entry, quick: boolean): Part {
   // a formula needs no other formula, but a rule from one to the next may hide one
   const isStepByStep = world.starts(name, entry.line).size > 0;
   if (quick || !isStepByStep || !terms.every((x) => typeof x === 'number')) return part;
-  return { ...part, hint: pattern(terms, first, st.index) ?? undefined };
+  return { ...part, hint: pattern(terms, first, st.index, false) ?? undefined };
 }
 
 // ------------------------------------------------------------------ remarks

@@ -1,4 +1,5 @@
 import type { PlaneObject } from '../board/types';
+import { nameOf } from '../math/format';
 import type { Colors } from '../theme/theme.svelte';
 import type { Frame } from './frame';
 import type { Ctx } from './picture';
@@ -153,7 +154,9 @@ export function paintNumbers(ctx: Ctx, frame: Frame, look: AxesLook, colors: Col
   }
   const ink = { colors, color: colors.ink };
   axisNames(frame).forEach((at, k) => {
-    if (at) paintText(ctx, look.names[k], at.x, at.y, ink, { size: NAME, italic: true, align: at.align });
+    if (!at) return;
+    const { text } = nameOf(look.names[k]);
+    paintText(ctx, text, at.x, at.y, ink, { size: NAME, italic: true, align: at.align });
   });
 }
 

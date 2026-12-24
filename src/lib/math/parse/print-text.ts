@@ -21,6 +21,7 @@ import {
   isGradient,
   isProduct,
   LEVEL,
+  levelOfFirst,
   looksLikeOperator,
   unitOf
 } from './printing';
@@ -209,8 +210,8 @@ class TextPrinter extends Printer {
     if (unit) return this.base(a, 'post') + unit;
     if (op === '^') return `${this.base(a, 'sup', node.maybe)}^${this.exponent(b)}`;
 
-    const over = this.put(a, LEVEL.product, true);
-    const right = this.put(b, LEVEL.factor, follows);
+    const over = this.put(a, levelOfFirst(a, LEVEL.product), true);
+    const right = this.second(node, follows);
     if (op === '/') {
       // x df/dx is x times a slope
       const isSafe = !looksLikeOperator(a, b, this.words) && !isLateSlope(a, b);
@@ -220,6 +221,10 @@ class TextPrinter extends Printer {
     }
     if (op !== '*') return this.infix(over, this.signs[op as 'dot'], right);
     return this.beside(a, over, right);
+  }
+
+  protected raised(base: string, exponent: Node): string {
+    return `${base}^${this.exponent(exponent)}`;
   }
 
   /** `2x`, `x^2 dx`, `2(x + 1)`: a product without a sign. */

@@ -1,4 +1,4 @@
-import { bin, children, flatName, sub, walk, type Node } from '../ast';
+import { bin, children, flatName, isSum, sub, walk, type Bin, type Node } from '../ast';
 import { antiderivative, expand, freeNames, simplify, substitute } from '../cas';
 import { builtin } from '../names';
 import { toLatex } from '../parse';
@@ -170,6 +170,38 @@ export function hidesAFormula(node: Node, isDefined: (name: string) => boolean):
 
 /** What `rotation(t)` stands for is no secret, even when nobody knows `t`. */
 const MATRICES_OF_NUMBERS = new Set(['rotation', 'diag']);
+
+/**
+ * Whether two formulas have the same parts and only differ in what comes first: `c + bx` and
+ * `bx + c`. That is no news to anybody who can see one of them.
+ */
+export const isReordered = (a: Node, b: Node): boolean => partsOf(a) === partsOf(b);
+
+function partsOf(node: Node): string {
+  if (node.k === 'sym') return node.name;
+  if (node.k === 'num') return String(node.v);
+  if (isSum(node) || node.k === 'neg') return `(${termsOf(node, '+').sort().join(' ')})`;
+  if (isTimes(node)) return `(${factorsOf(node).sort().join('*')})`;
+  const own = Object.entries(node).filter(([key, x]) => !JUST_WRITTEN.has(key) && isPlain(x));
+  return `${own.map(([, x]) => String(x)).join(' ')}[${children(node).map(partsOf).join()}]`;
+}
+
+/** What is only about how something was written. */
+const JUST_WRITTEN = new Set(['at', 'maybe', 'quiet', 'raw', 'brackets', 'apart']);
+/** Not another node: a name, a sign, a number, or a list of names. */
+const isPlain = (x: unknown): boolean => typeof (Array.isArray(x) ? x[0] : x) !== 'object';
+
+const isTimes = (node: Node): node is Bin => node.k === 'bin' && (node.op === '*' || node.op === 'dot');
+
+function termsOf(node: Node, sign: '+' | '-'): string[] {
+  const other = sign === '+' ? '-' : '+';
+  if (node.k === 'neg') return termsOf(node.a, other);
+  if (!isSum(node)) return [sign + partsOf(node)];
+  return [...termsOf(node.a, sign), ...termsOf(node.b, node.op === '-' ? other : sign)];
+}
+
+const factorsOf = (node: Node): string[] =>
+  isTimes(node) ? [...factorsOf(node.a), ...factorsOf(node.b)] : [partsOf(node)];
 
 /** `+ C`, for an antiderivative standing on its own. */
 export const withConstant = (tree: Node): Node => bin('+', tree, { k: 'sym', name: 'C' });

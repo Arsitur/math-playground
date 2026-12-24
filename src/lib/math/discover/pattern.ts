@@ -40,10 +40,16 @@ interface Rule {
   readonly at: (n: number) => number;
 }
 
-export function pattern(values: readonly number[], start: number, index: string): Hint | null {
+export function pattern(
+  values: readonly number[],
+  start: number,
+  index: string,
+  /** Whether a rule from one to the next is worth telling: not when that is how they were made. */
+  steps = true
+): Hint | null {
   if (values.length < 3 || !values.every(Number.isFinite) || !Number.isInteger(start)) return null;
   if (values.every((v) => v === values[0])) return null;
-  const rule = new Finder(start, index, 1).find(values);
+  const rule = new Finder(start, index, 1, steps).find(values);
   return rule && hintOf(over(rule.top, rule.bottom));
 }
 
@@ -85,7 +91,8 @@ class Finder {
     private readonly start: number,
     private readonly index: string,
     /** How many times it may look at differences instead. */
-    private readonly depth: number
+    private readonly depth: number,
+    private readonly steps: boolean
   ) {
     this.n = symbol(index, index);
   }
@@ -129,7 +136,7 @@ class Finder {
       this.powerTimes(xs) ??
       this.known(xs) ??
       this.repeating(xs) ??
-      this.stepByStep(xs) ??
+      (this.steps ? this.stepByStep(xs) : null) ??
       this.addedUp(xs)
     );
   }
@@ -480,7 +487,7 @@ class Finder {
     if (this.depth === 0 || xs.length < 5) return null;
     const letter = this.index === 'k' ? 'j' : 'k';
     const steps = [xs[0], ...xs.slice(1).map((x, i) => sub(x, xs[i]))];
-    const inner = new Finder(this.start, letter, 0).rule(steps);
+    const inner = new Finder(this.start, letter, 0, this.steps).rule(steps);
     if (!inner || /[a-z]{3}/.test(inner.top.text)) return null;
     const step = over(inner.top, inner.bottom);
     const body = step.holds === 1 ? { ...step, latex: `\\left(${step.latex}\\right)` } : step;

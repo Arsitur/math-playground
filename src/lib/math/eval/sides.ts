@@ -3,7 +3,7 @@ import { builtin, soundsLikeFunction } from '../names';
 import type { Line } from '../world-types';
 import type { Entry } from './entry';
 import { withIdentity } from './identity';
-import { inputsOf, kindOf, type Inputs } from './kinds';
+import { guessing, inputsOf, kindOf, type Inputs } from './kinds';
 import { hasStep, withInputs } from './reread';
 
 interface Names {
@@ -29,7 +29,7 @@ export function meant(
   const all = [...nodes];
   const inputs = { has: (name: string) => forAll.includes(name) || isLocal(name) };
   for (let k = 0; k + 1 < all.length; k++) {
-    const both = withIdentity(all[k], all[k + 1], (node) => kindOf(node, line, names, inputs));
+    const both = withIdentity(all[k], all[k + 1], (node) => kindOf(node, line, names, guessing(inputs)));
     if (both) all.splice(k, 2, ...both);
   }
   return { nodes: all, forAll };

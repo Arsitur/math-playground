@@ -33,7 +33,7 @@ import { inCapitals, itemOf, pairOf } from './entries';
 import type { Entry } from './entry';
 import { applied, asFunction, combined } from './functions';
 import { withoutI } from './identity';
-import { inputsOf, kindOf, type Inputs, type Kind } from './kinds';
+import { guessing, inputsOf, kindOf, type Inputs, type Kind } from './kinds';
 import { isChangeOf, reread } from './reread';
 import { literal } from './roles';
 
@@ -413,7 +413,8 @@ class Unfolder {
         const inputs = (n: Node) => inputsOf(n, s.line, this.names, this.inputsFor(s));
         const meant = reread(node, { kind, inputs });
         if (meant !== node) return this.run(meant, s);
-        const plain = this.means('I', s) ? node : withoutI(node, kind);
+        const likely = (n: Node) => kindOf(n, s.line, this.names, guessing(this.inputsFor(s)));
+        const plain = this.means('I', s) ? node : withoutI(node, likely);
         return plain.k === 'bin' ? mapChildren(plain, (n) => this.run(n, s)) : this.run(plain, s);
       }
       case 'prime': {

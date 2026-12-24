@@ -387,7 +387,7 @@ export class Reader {
       case 'inv':
         return (isMat(x) && inverseOf(x)) || as(false);
       case 'identity': {
-        const size = isMat(x) ? sizeOf(x) : small(x, 6);
+        const size = isMat(x) ? sizeOf(x) : isVec(x) ? x.kids.length : small(x, 6);
         return size !== null && size > 1 ? identityOf(size) : as(false);
       }
       case 'diag': {

@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
-import { walk, type Node, type Span } from '../../../src/lib/math/ast';
+import { mapChildren, walk, type Node, type Span } from '../../../src/lib/math/ast';
 import { paint, parse, toLatex, toText, type Mark } from '../../../src/lib/math/parse';
 import { brief as briefly, expression } from './say';
 import { trees, typedTrees, WORDS } from './trees';
@@ -17,6 +17,12 @@ const inside = (node: Node): Node => ({ k: 'vec', items: [node, { k: 'num', v: 0
 const readLatex = (src: string): Node => expression(parse(src, { words: WORDS }));
 const readText = (src: string): Node => expression(parse(src, { words: WORDS, format: 'text' }));
 
+/** The same, but with brackets around the start of every sum and product that starts another. */
+const apart = (node: Node): Node => {
+  const now = mapChildren(node, apart);
+  return now.k === 'bin' && now.a.k === 'bin' ? { ...now, a: { ...now.a, apart: true } } : now;
+};
+
 /** Names and numbers, the things that get painted. */
 function atoms(tree: Node): Node[] {
   const found: Node[] = [];
@@ -29,8 +35,8 @@ function atoms(tree: Node): Node[] {
 describe('whatever is printed reads back as the same thing', () => {
   test('in LaTeX', async () => {
     await fc.assert(
-      fc.property(trees, (tree) => {
-        const src = toLatex(inside(tree));
+      fc.property(trees, fc.boolean(), (tree, isApart) => {
+        const src = toLatex(inside(isApart ? apart(tree) : tree));
         expect(brief(readLatex(src)), src).toBe(brief(inside(tree)));
       }),
       { numRuns }
@@ -39,8 +45,8 @@ describe('whatever is printed reads back as the same thing', () => {
 
   test('typed', async () => {
     await fc.assert(
-      fc.property(typedTrees, (tree) => {
-        const src = toText(inside(tree));
+      fc.property(typedTrees, fc.boolean(), (tree, isApart) => {
+        const src = toText(inside(isApart ? apart(tree) : tree));
         expect(brief(readText(src)), src).toBe(brief(inside(tree)));
       }),
       { numRuns }

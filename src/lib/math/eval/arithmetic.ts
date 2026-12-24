@@ -32,7 +32,7 @@ export function binary(c: Compiler, node: Bin, env: Env): Code {
   const meant = reread(node, { kind, inputs: (n) => c.inputs(n, env) });
   if (meant !== node) return c.code(meant, env);
   if (!env.names.has('I') && !c.host.lookup('I', env.line)) {
-    const plain = withoutI(node, kind);
+    const plain = withoutI(node, (n) => c.likely(n, env));
     if (plain !== node) return c.code(plain, env);
   }
   const a = c.code(node.a, env);

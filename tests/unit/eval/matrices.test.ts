@@ -1,5 +1,6 @@
 import { describe, expect, test } from 'vitest';
 import { answerTo } from './answers';
+import { Sheet } from './sheet';
 
 /** Rules about matrices and vectors that have no value: tried with some of them, in the plane and in space. */
 
@@ -112,4 +113,38 @@ describe('entries of matrices', () => {
   ])('%s', (lines, answer) => {
     expect(answerTo(lines)).toBe(answer);
   });
+});
+
+describe('an I that nobody has given a value is the identity next to a matrix', () => {
+  test.each([
+    [r`A=\begin{bmatrix}2&1\\1&2\end{bmatrix}@D(\lambda)=\det(A-\lambda I)`, 'function = \\lambda^{2}-4\\lambda+3'],
+    [r`A=\begin{bmatrix}2&1\\1&2\end{bmatrix}@D(\lambda)=\det(A-\lambda I)@D(3)`, '0'],
+    [r`A=\begin{bmatrix}2&1\\1&2\end{bmatrix}@D(\lambda)=\det(A-\lambda I)@D(\lambda)=0`, 'true for λ = 1, λ = 3'],
+    [r`A=\begin{bmatrix}2&1\\1&2\end{bmatrix}@M(t)=(1-t)I+tA@M(0.5)`, '[1.5, 0.5; 0.5, 1.5]'],
+    [r`A=\begin{bmatrix}2&1\\1&2\end{bmatrix}@v=(1,1)@Av-3Iv`, '(0, 0)'],
+    [r`A=\begin{bmatrix}2&1\\1&2\end{bmatrix}@k(v)=Av-3Iv@k((1,2))`, '(1, −1)'],
+    [r`A=\begin{bmatrix}2&1\\1&2\end{bmatrix}@3IA`, '[6, 3; 3, 6]'],
+    // but not a current, and not on its own
+    [r`V=5@f(R)=V-IR`, 'open: I'],
+    [r`h(x)=x+2I`, 'open: I']
+  ])('%s', (lines, answer) => {
+    expect(answerTo(lines)).toBe(answer);
+  });
+});
+
+test('a function of an arrow has no formula with numbers', () => {
+  const sheet = new Sheet('A = [2, 1; 1, 2]', 'f(w) = A w');
+  const formula = (text: string) => sheet.ask(text).parts[0].exact;
+  for (const text of ['g(v) = A v', 'g(x) = A x + (1, 1)', 'q(v) = v . (A v)', 'n(v) = |A v|', 'A u', 'h(v) = f(f(v))']) {
+    expect(formula(text), text).toBeUndefined();
+  }
+  expect(formula('s(t) = t A')).toBe('\\begin{bmatrix}2t&t\\\\t&2t\\end{bmatrix}');
+  expect(formula('F(x, y) = A (x, y)')).toBe('\\left(2x+y,x+2y\\right)');
+});
+
+test('a formula that only comes in another order is not repeated', () => {
+  const sheet = new Sheet('c = (1, -2, 3)');
+  const formula = (text: string) => sheet.ask(text).parts[0].exact;
+  expect(formula('f(x) = c_1 + c_2 x + c_3 x^2')).toBeUndefined();
+  expect(formula('g(x) = c_1 + c_2 x + c_2 x')).toBe('2c_{2}x+c_{1}');
 });

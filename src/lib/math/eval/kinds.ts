@@ -22,6 +22,12 @@ export interface Inputs {
   get?(name: string): Kind | undefined;
 }
 
+/** The same, where an input with a small letter is probably a number: `M(t) = (1 - t) I + t A`. */
+export const guessing = (inputs: Inputs): Inputs => ({
+  has: (name) => inputs.has(name),
+  get: (name) => inputs.get?.(name) ?? (isLikeMatrix(name) ? undefined : 'number')
+});
+
 /** Letters that usually stand for a matrix. Not T, which turns one over. */
 export const isLikeMatrix = (name: string): boolean => /^[A-SU-Z]$/.test(name);
 /** Letters that can well stand for a vector, also `v_1`. */
@@ -45,14 +51,19 @@ export function kindOf(
 ): Kind | undefined {
   if (depth > 12) return undefined;
   const of = (n: Node): Kind | undefined => kindOf(n, line, names, inputs, depth + 1);
-  const defined = ({ body, line }: Entry, given?: Inputs): Kind | undefined =>
-    body && kindOf(body, line, names, given, depth + 1);
+  // an input reaches into everything that is used, but the inputs of that come first
+  const given = (params: readonly string[], kinds: readonly (Kind | undefined)[] = []): Inputs => ({
+    has: (name) => params.includes(name) || inputs.has(name),
+    get: (name) => (params.includes(name) ? kinds[params.indexOf(name)] : inputs.get?.(name))
+  });
+  const defined = ({ body, line }: Entry, all = inputs): Kind | undefined =>
+    body && kindOf(body, line, names, all, depth + 1);
   // df and d/dx f are about what f comes to
   const valueOf = (n: Node): Kind | undefined => {
     const name = flatName(n);
     const entry = name === null || inputs.has(name) ? undefined : names.lookup(name, line);
     if (entry?.role !== 'function') return of(n);
-    return defined(entry, new Map(entry.params.map((p) => [p, undefined])));
+    return defined(entry, given(entry.params));
   };
   const name = flatName(node);
   if (name !== null) {
@@ -149,8 +160,7 @@ export function kindOf(
       const entry = names.lookup(called, line);
       if (entry && isSlope && entry.role !== 'function') return defined(entry);
       if (entry?.role === 'function') {
-        const given = args.length === entry.params.length ? args : [];
-        return defined(entry, new Map(entry.params.map((p, i) => [p, given[i]])));
+        return defined(entry, given(entry.params, args.length === entry.params.length ? args : []));
       }
       if (entry) return node.maybe && args.length === 1 ? times(of(node.f), args[0]) : undefined;
       const known = builtin(called);
@@ -165,6 +175,28 @@ export function kindOf(
     default:
       return 'other';
   }
+}
+
+/**
+ * Whether a formula with numbers for these names would be wrong for arrows: with a matrix `A`,
+ * `Av` is a matrix for a number `v`, and an arrow for an arrow.
+ */
+export function isAboutArrows(node: Node, line: Line, names: Names, open: readonly string[]): boolean {
+  const arrows = open.filter(isLikeVector);
+  if (!arrows.length) return false;
+  const [asNumber, asArrow] = (['number', 'vector'] as const).map((kind) => {
+    const inputs = guessing({
+      has: (name) => open.includes(name),
+      get: (name) => (arrows.includes(name) ? kind : undefined)
+    });
+    return (n: Node) => kindOf(n, line, names, inputs);
+  });
+  let found = false;
+  walk(node, (n) => {
+    if (asNumber(n) === 'matrix' && asArrow(n) === 'vector') found = true;
+    return !found;
+  });
+  return found;
 }
 
 /**

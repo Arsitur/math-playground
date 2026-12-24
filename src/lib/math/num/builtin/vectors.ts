@@ -196,10 +196,14 @@ export const vectors: Table = {
   ),
   ...memberwise(
     {
-      identity: (a) =>
-        collapse(identity(isMatrix(a.all[0]) ? a.square(0).rows : a.whole(0, 1, WIDEST)))
+      // as large as a matrix, or as what a vector needs to stay the same
+      identity: (a) => {
+        const [like] = a.all;
+        if (isVector(like)) return identity(like.v.length);
+        return collapse(identity(isMatrix(like) ? a.square(0).rows : a.whole(0, 1, WIDEST)));
+      }
     },
-    isMatrix
+    (x) => isMatrix(x) || isVector(x)
   ),
   ...memberwise({
     zeros: fill(0),
