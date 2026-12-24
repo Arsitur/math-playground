@@ -53,10 +53,6 @@ export function numberLatex(x: number, digits = DIGITS): string {
   return `${sign}${n.digits === '1' ? '' : `${n.digits}\\cdot`}10^{${n.power}}`;
 }
 
-/** True when showing it means rounding it: then the answer is `≈`, not `=`. */
-export const isRounded = (x: number, digits = DIGITS): boolean =>
-  Number.isFinite(x) && Math.abs(Number(x.toPrecision(digits)) - x) > Math.abs(x) * 1e-12;
-
 // ——— dragging ———
 
 /** Digits after the point, as written: 3 for `0.001`, 0 for `12`. */
@@ -73,8 +69,25 @@ export const roundTo = (x: number, decimals: number): number =>
   // + 0 turns -0 into 0
   Number(x.toFixed(Math.min(Math.max(decimals, 0), 20))) + 0;
 
-/** How much one step of dragging changes a number: its last written digit. */
-export const stepOf = (written: string): number => 10 ** -decimalsOf(written);
+/**
+ * A number after so many steps of its last digit. A nudge can always be smaller and is never
+ * nothing, so 0.1 goes on with 0.09, and 0.01 with 0.009.
+ */
+export function stepped(value: number, steps: number, decimals: number, nudge = false): number {
+  if (!nudge || value === 0) {
+    return roundTo(value + steps * 10 ** -decimals, Math.max(decimals, decimalsNeeded(value)));
+  }
+  const up = Math.sign(steps) === Math.sign(value);
+  let size = Math.abs(value);
+  for (let n = Math.abs(steps); n > 0; n--) {
+    // where its first digit is, or the next one when that is a 1 that goes away
+    const place = -Math.floor(Math.log10(size) + (up ? 1e-9 : -1e-9));
+    if (place > 12) break;
+    const places = Math.max(decimals, place);
+    size = roundTo(size + (up ? 1 : -1) * 10 ** -places, places);
+  }
+  return Math.sign(value) * size;
+}
 
 // ——— sliders ———
 
@@ -94,12 +107,20 @@ function roomy(x: number): number {
   return [1, 2, 5, 10].map((k) => k * ten).find((k) => k >= x * (1 - 1e-9))!;
 }
 
+/** The next smaller one of 1, 2, 5, 10, 20 … */
+export function rounder(x: number): number {
+  const ten = 10 ** Math.floor(Math.log10(x) + 1e-9);
+  const digit = [5, 2, 1].find((k) => k * ten < x * (1 - 1e-9)) ?? 0.5;
+  return Number((digit * ten).toPrecision(1));
+}
+
 /** Where a slider runs when nobody has said. */
 export function rangeFor(value: number, name?: string): Range {
   const size = Math.abs(value);
   if (isNudge(name) && value !== 0 && size <= 1) {
-    const range: Range = [roomy(size) / 1000, Math.max(1, roomy(size))];
-    return value > 0 ? range : [-range[1], -range[0]];
+    // a thousand pieces in every unit look smooth, and more are there for those who want them
+    const least = Math.min(0.001, Number((roomy(size) / 10).toPrecision(1)));
+    return value > 0 ? [least, 1] : [-1, -least];
   }
   if (value === 0) return name !== undefined && /^[tpsu]$/.test(name) ? [0, 1] : [-5, 5];
   if (COUNTING.test(name ?? '') && Number.isInteger(value) && value > 0) {
@@ -127,6 +148,18 @@ export function readNumber(text: string): number {
 export function sliderStep([from, to]: Range, name?: string): number {
   if (COUNTING.test(name ?? '') && Number.isInteger(from) && Number.isInteger(to)) return 1;
   return 10 ** Math.floor(Math.log10(Math.abs(to - from) / 100) + 1e-9);
+}
+
+/** How wide a number is when it is typeset, in ems. All digits are equally wide. */
+export const widthOf = (digits: string): number =>
+  [...digits].reduce((sum, c) => sum + (c === '.' ? 0.278 : /[-−]/.test(c) ? 0.778 : 0.5), 0);
+
+/** Room for every number on a slider, so that it can stay where it is while the number changes. */
+export function roomFor(range: Range, name?: string): number {
+  const decimals = isLog(range, name)
+    ? decimalsNeeded(Math.min(...range.map(Math.abs))) + 1
+    : decimalsNeeded(sliderStep(range, name));
+  return Math.max(...range.map((x) => widthOf(x.toFixed(Math.min(decimals, 20)))));
 }
 
 /** The number at a place on the slider, 0 at its left end and 1 at its right. */

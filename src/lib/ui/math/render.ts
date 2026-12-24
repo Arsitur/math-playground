@@ -11,6 +11,11 @@ export interface Mark {
   id?: string;
 }
 
+// what almost every formula is set in; asked for only when it is drawn, the first one would wait
+for (const font of ['1em KaTeX_Main', 'italic 1em KaTeX_Math', '1em KaTeX_Size1', '1em KaTeX_Size2']) {
+  globalThis.document?.fonts.load(font).catch(() => {});
+}
+
 const REMEMBER = 3000;
 const cache = new Map<string, string>();
 

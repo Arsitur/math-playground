@@ -83,8 +83,12 @@
     <div class="threads" style:z-index={board.order.length}>
       {#each under as Layer (Layer)}<Layer />{/each}
     </div>
-    {#each mounter.shown as id (id)}
-      <Host {id} place={places.get(id) ?? 0} />
+    {#each mounter.shelves as shelf (shelf)}
+      <div class="shelf">
+        {#each shelf.ids as id (id)}
+          <Host {id} place={places.get(id) ?? 0} />
+        {/each}
+      </div>
     {/each}
     <div class="threads" style:z-index={board.order.length * 2 + 2}>
       {#each above as Layer (Layer)}<Layer />{/each}
@@ -156,6 +160,7 @@
     pointer-events: auto;
   }
 
+  .shelf,
   .threads {
     position: absolute;
     top: 0;

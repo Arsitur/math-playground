@@ -7,6 +7,7 @@ import { Input } from './input';
 import type { Mounter } from './mounter';
 import { paintSelection } from './overlay';
 import { PaperLayer } from './paper';
+import { Slide } from './slide';
 import type { BoardStore } from './store.svelte';
 import { Toolbox } from './tools';
 import { SelectTool } from './tools/select';
@@ -37,6 +38,7 @@ const SHARPEST = 3;
 export class Surface implements Desk {
   readonly tools: Toolbox;
   readonly input: Input;
+  readonly #world: Slide;
   readonly #paper: PaperLayer;
   readonly #marker: InkLayer;
   readonly #ink: InkLayer;
@@ -69,6 +71,7 @@ export class Surface implements Desk {
       undo: () => board.undo(),
       redo: () => board.redo()
     });
+    this.#world = new Slide(sheets.world);
     this.#paper = new PaperLayer(sheets.paper);
     const again = () => this.#askInk();
     this.#marker = new InkLayer(sheets.marker, board, 'marker', again);
@@ -146,7 +149,7 @@ export class Surface implements Desk {
       this.#preparing = false;
     }
     this.#paint();
-    if (this.mounter.added > 0) this.#painted.port2.postMessage(start);
+    if (this.mounter.changed) this.#painted.port2.postMessage(start);
     if (this.mounter.waiting) this.ask();
   }
 
@@ -161,10 +164,7 @@ export class Surface implements Desk {
     // whole device pixels, like the ink, or the two would tremble against each other
     const snap = (v: number) => Math.round(v * now.z * dpr) / dpr;
     const place = `translate(${snap(-now.x)}px, ${snap(-now.y)}px) scale(${now.z})`;
-    if (sheets.world.style.transform !== place) sheets.world.style.transform = place;
-    // as a layer of its own the world slides without being painted, but it would stay blurred
-    const layer = camera.moving ? 'transform' : '';
-    if (sheets.world.style.willChange !== layer) sheets.world.style.willChange = layer;
+    this.#world.to(place, camera.moving);
 
     const { width, height } = sheets.paper;
     const paperFor = [now, width, height, colors, this.mounter.far];

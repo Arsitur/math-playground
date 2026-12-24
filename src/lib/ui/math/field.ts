@@ -2,6 +2,7 @@ import { MathfieldElement } from 'mathlive';
 import './field.css';
 import { Formula, type Snapshot } from './formula';
 import { layOut } from './keyboard';
+import { touch } from './touch.svelte';
 import { Typist } from './typist';
 
 /** Which way the person left a field: past its ends with the arrows, with Tab, or with Escape. */
@@ -69,6 +70,7 @@ const KEEP = /^(move(To(Previous|Next)(Char|Word)|To(Group|Mathfield)(Start|End)
 
 /** Somebody typed on real keys, so the ones on the screen would only be in the way. */
 let hardware = false;
+let hiding: ReturnType<typeof setTimeout> | undefined;
 let ready = false;
 
 /** Things that MathLive keeps once for the whole page. */
@@ -513,7 +515,7 @@ export class Field {
     if (e.button !== 0) return;
     this.#look();
     if (!this.hasFocus) this.#sink.focus({ preventScroll: true });
-    if (e.pointerType === 'touch') showKeyboard();
+    if (touch.isLast) showKeyboard();
   }
 
   #moveout(e: Event): void {
@@ -529,6 +531,7 @@ export class Field {
   }
 
   #focused(): void {
+    if (touch.isLast) showKeyboard();
     this.#options.focus?.();
   }
 
@@ -544,15 +547,23 @@ export class Field {
  * Shows the keys for fingers. Whether there is a real keyboard cannot be asked, only noticed: the
  * field never calls up the keyboard of the system, so a key that arrives comes from a real one.
  */
-export function showKeyboard(): void {
+function showKeyboard(): void {
+  clearTimeout(hiding);
   if (hardware) return;
   layOut(window.mathVirtualKeyboard);
   window.mathVirtualKeyboard.show({ animate: true });
 }
 
+/** Not at once: from one line to the next the keys stay where they are. */
 function hideKeyboard(): void {
-  if (window.mathVirtualKeyboard.visible) window.mathVirtualKeyboard.hide({ animate: true });
+  clearTimeout(hiding);
+  hiding = setTimeout(() => {
+    if (window.mathVirtualKeyboard.visible) window.mathVirtualKeyboard.hide({ animate: true });
+  }, 50);
 }
+
+/** How much of the screen the keys cover, from below, in CSS pixels. */
+export const keysHeight = (): number => window.mathVirtualKeyboard.boundingRect.height;
 
 function handled(e: Event): void {
   e.preventDefault();

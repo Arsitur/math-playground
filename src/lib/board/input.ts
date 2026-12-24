@@ -74,6 +74,8 @@ export class Input {
   #touch = { most: 0, since: 0, moved: false };
   #pinch: { ids: [number, number]; apart: number; under: Point; z: number; far: boolean } | null =
     null;
+  /** A finger of the pinch has moved, and the camera has not followed yet. */
+  #pinched = false;
   #space = false;
   /** Where the mouse is over the board, or null when it is somewhere else. */
   #mouse: Point | null = null;
@@ -312,8 +314,11 @@ export class Input {
         this.#trail.push({ at, time: performance.now() });
         if (this.#trail.length > 8) this.#trail.shift();
       }
-    } else if (c.role === 'pinch') this.#movePinch();
-    else if (c.role === 'tool' && this.#tool) {
+    } else if (c.role === 'pinch') {
+      // the two fingers are heard one after the other, but only make sense together
+      this.#pinched = true;
+      this.desk.ask();
+    } else if (c.role === 'tool' && this.#tool) {
       this.#latest = e;
       const samples = (e.getCoalescedEvents?.() ?? []).map((s) => this.#sample(s));
       if (samples.length === 0) samples.push(this.#sample(e));
@@ -327,8 +332,12 @@ export class Input {
     }
   }
 
-  /** Hands the moves that have piled up to the tool. Called at the start of every frame. */
+  /**
+   * Follows the pinch and hands the moves that have piled up to the tool. Called at the start of
+   * every frame.
+   */
   pass(): void {
+    this.#movePinch();
     const waiting = this.#waiting;
     this.#waiting = null;
     if (!waiting || !this.#tool) return;
@@ -353,6 +362,8 @@ export class Input {
     const now = performance.now();
     // a pointer that was taken away does not say where it was
     if (!cancelled) c.now = this.#point(e);
+    // as long as both fingers are there to be asked
+    this.#movePinch();
     this.#contacts.delete(e.pointerId);
     clearTimeout(this.#long);
     if (c.kind === 'pen') this.#pencilAt = now;
@@ -487,6 +498,7 @@ export class Input {
     if (this.#tool) this.#cancelTool();
     a.role = 'pinch';
     b.role = 'pinch';
+    this.#pinched = false;
     const middle = between(a.now, b.now);
     this.#pinch = {
       ids: [a.id, b.id],
@@ -500,7 +512,8 @@ export class Input {
 
   #movePinch(): void {
     const pinch = this.#pinch;
-    if (!pinch) return;
+    if (!pinch || !this.#pinched) return;
+    this.#pinched = false;
     const [a, b] = pinch.ids.map((id) => this.#contacts.get(id));
     if (!a || !b) return;
     // wait until it is clear that this is not a two-finger tap

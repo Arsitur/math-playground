@@ -45,7 +45,7 @@ export function paintSelection(
   }
 
   const box = boundsOf(objects)!;
-  const s = crisp(frameOf(camera.boxToScreen(box), names));
+  const s = crisp(frameOf(camera.boxToScreen(box), objects));
   const line = names[0] === 'a' ? objects[0] : undefined;
   if (!line) {
     ctx.lineWidth = 1.25;

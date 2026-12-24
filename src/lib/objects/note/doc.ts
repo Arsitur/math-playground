@@ -1,5 +1,6 @@
 import { newId } from '../../board/ids';
 import type { Color, NoteDoc, NoteNode } from '../../board/types';
+import { questionIn, stillAsking } from '../../ui/math/question';
 import type { OwnLine } from '../registry';
 
 /**
@@ -57,13 +58,13 @@ function* mathIn(node: NoteNode): Generator<NoteNode> {
 
 const known = new WeakMap<NoteDoc, OwnLine[]>();
 
-/** The lines of math in it, in reading order. */
+/** The lines of math in it as the board sees them, in reading order. */
 export function linesOf(doc: NoteDoc): OwnLine[] {
   let lines = known.get(doc);
   if (!lines) {
     lines = [...mathIn(doc)].map((node, order) => {
       const { id, src, color } = node.attrs as unknown as MathAttrs;
-      return { id, src, order, ...(color ? { color } : {}) };
+      return { id, src: questionIn(src) ?? src, order, ...(color ? { color } : {}) };
     });
     known.set(doc, lines);
   }
@@ -84,18 +85,22 @@ function mapped<T extends NoteNode>(node: T, change: (node: NoteNode) => NoteNod
 }
 
 /** Changes attributes of one line of math. */
-export function withMath(doc: NoteDoc, id: string, attrs: Partial<MathAttrs>): NoteDoc {
+export const withMath = (doc: NoteDoc, id: string, attrs: Partial<MathAttrs>): NoteDoc =>
+  changed(doc, id, () => attrs);
+
+/** Puts another formula in place of one of its lines, as the board sees them. */
+export const withLine = (doc: NoteDoc, id: string, src: string): NoteDoc =>
+  changed(doc, id, (now) => ({ src: stillAsking(now.src, src) }));
+
+function changed(doc: NoteDoc, id: string, how: (now: MathAttrs) => Partial<MathAttrs>): NoteDoc {
   return mapped(doc, (node) => {
     if (!isMath(node) || node.attrs?.id !== id) return node;
-    const now = node.attrs as Record<string, unknown>;
-    if (Object.entries(attrs).every(([k, v]) => Object.is(now[k], v))) return node;
-    return { ...node, attrs: { ...now, ...attrs } };
+    const now = node.attrs as unknown as MathAttrs;
+    const next = { ...now, ...how(now) };
+    const isSame = Object.entries(next).every(([k, v]) => Object.is(now[k as keyof MathAttrs], v));
+    return isSame ? node : { ...node, attrs: next };
   });
 }
-
-/** Puts another formula in place of one of its lines. */
-export const withLine = (doc: NoteDoc, id: string, src: string): NoteDoc =>
-  withMath(doc, id, { src });
 
 /** Adds a line of math above the paragraph or line that holds the given one. */
 export function withLineAbove(doc: NoteDoc, id: string, src: string): NoteDoc {
@@ -123,10 +128,14 @@ export function wordsOf(node: NoteNode): string {
   if (node.text !== undefined) return node.text;
   const parts = (node.content ?? []).map(wordsOf);
   const inline = node.type === 'paragraph' || node.type === 'heading';
-  if (node.type === 'bullet_list') return parts.map((p) => `- ${p}`).join('\n');
-  if (node.type === 'ordered_list') return parts.map((p, i) => `${i + 1}. ${p}`).join('\n');
+  if (node.type === 'bullet_list') return parts.map((p) => item('- ', p)).join('\n');
+  if (node.type === 'ordered_list') return parts.map((p, i) => item(`${i + 1}. `, p)).join('\n');
   return parts.join(inline ? '' : '\n');
 }
+
+/** What belongs to an item of a list stands under its first word. */
+const item = (sign: string, words: string): string =>
+  sign + words.replaceAll('\n', '\n' + ' '.repeat(sign.length));
 
 /**
  * The part worth showing when nobody is writing: without the empty lines at the end, which are

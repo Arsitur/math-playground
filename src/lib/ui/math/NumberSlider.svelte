@@ -24,16 +24,40 @@
 
   const place = $derived(placeOnSlider(value, range, name));
 
+  /** Half of what is round about the thumb, in CSS pixels. */
+  const THUMB = 9;
+  /** The pointer's way over the track, from where the track was when it was pressed. */
+  let way = { left: 0, width: 1 };
+  let moved = false;
+
   function follow(e: PointerEvent, done: boolean) {
-    const { left, width } = track.getBoundingClientRect();
-    onchange(atPlace((e.clientX - left) / width, range, name), done);
+    onchange(atPlace((e.clientX - way.left) / way.width, range, name), done);
   }
 
   function press(e: PointerEvent) {
     if (e.button !== 0) return;
     e.preventDefault();
     track.setPointerCapture(e.pointerId);
+    const { left, width } = track.getBoundingClientRect();
+    // taken by its edge, the thumb does not jump under the pointer
+    const off = e.clientX - (left + place * width);
+    const held = Math.abs(off) <= THUMB;
+    moved = false;
+    way = { left: held ? left + off : left, width };
+    if (!held) follow(e, false);
+  }
+
+  function move(e: PointerEvent) {
+    if (!track.hasPointerCapture(e.pointerId)) return;
+    moved = true;
     follow(e, false);
+  }
+
+  function release(e: PointerEvent) {
+    if (!track.hasPointerCapture(e.pointerId)) return;
+    // a click on the thumb changes nothing, not even to a rounder number
+    if (moved && e.type === 'pointerup') follow(e, true);
+    else onchange(value, true);
   }
 
   function key(e: KeyboardEvent) {
@@ -99,9 +123,9 @@
     aria-valuemax={range[1]}
     aria-valuenow={value}
     onpointerdown={press}
-    onpointermove={(e) => track.hasPointerCapture(e.pointerId) && follow(e, false)}
-    onpointerup={(e) => track.hasPointerCapture(e.pointerId) && follow(e, true)}
-    onpointercancel={(e) => track.hasPointerCapture(e.pointerId) && onchange(value, true)}
+    onpointermove={move}
+    onpointerup={release}
+    onpointercancel={release}
     onkeydown={key}
   >
     <span class="rail"></span>

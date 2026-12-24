@@ -5,6 +5,7 @@ import {
   type BoardObject,
   type Camera,
   type MathRow,
+  type NetData,
   type NoteDoc,
   type NoteNode,
   type ObjectOf,
@@ -152,6 +153,13 @@ function writing(v: unknown): NoteDoc {
 type Own<T extends ObjectType> = Omit<ObjectOf<T>, 'type' | 'id' | 'idea' | 'born'>;
 const box = { x: place, y: place, w: side, h: side };
 
+/** Neurons in every layer: whole numbers, an input and an output at least, and not too many. */
+const layers: Check<number[]> = (v) => {
+  const all = list(number(1, 512), 16)(v);
+  const numbers = all.reduce((sum, to, l) => (l === 0 ? 0 : sum + (all[l - 1] + 1) * to), 0);
+  return all.length >= 2 && all.every(Number.isInteger) && numbers <= 400_000 ? all : unfit();
+};
+
 const points: Check<number[]> = (v) => {
   const pts = list(number(-FAR, FAR), 300_000)(v);
   return pts.length >= 3 && pts.length % 3 === 0 ? pts : unfit();
@@ -194,10 +202,19 @@ const CHECKS: { [T in ObjectType]: Check<Own<T>> } = {
     range,
     rows,
     ranges: record(range, 500),
+    same: maybe((v) => (v === true ? v : range(v))),
     at: real,
+    step: maybe(real),
     mode: oneOf('point', 'neighbours', 'all')
   }),
-  table: fields<Own<'table'>>({ ...box, name, values: list(real, 5000), rows }),
+  table: fields<Own<'table'>>({
+    ...box,
+    name,
+    values: list(real, 5000),
+    typed: maybe(record(name, 5000)),
+    rows,
+    changes: maybe(flag)
+  }),
   cells: fields<Own<'cells'>>({
     ...box,
     rows,
@@ -210,17 +227,19 @@ const CHECKS: { [T in ObjectType]: Check<Own<T>> } = {
   net: fields<Own<'net'>>({
     ...box,
     name,
-    layers: list(number(1, 512), 16),
+    layers,
     activation: oneOf('tanh', 'relu', 'sigmoid', 'linear'),
     params: list(real, 400_000),
-    data: fields({
-      kind: oneOf('circle', 'xor', 'moons', 'spiral', 'line', 'curve'),
-      src: maybe(source),
-      noise: real,
-      seed: real
+    data: fields<NetData>({
+      kind: oneOf('circle', 'xor', 'moons', 'spiral', 'line', 'curve', 'board'),
+      noise: number(0, 1e6),
+      seed: real,
+      row: maybe(row),
+      range: maybe(range)
     }),
-    rate: real,
-    step: real,
+    rate: number(0, 1e6),
+    adam: maybe(flag),
+    step: number(0, 1e15),
     history: list(real, 100_000)
   }),
   ink: fields<Own<'ink'>>({
@@ -256,7 +275,8 @@ const CHECKS: { [T in ObjectType]: Check<Own<T>> } = {
     a: id,
     b: id,
     label: text(500),
-    kind: oneOf('link', 'branch', 'view')
+    kind: oneOf('link', 'branch', 'view'),
+    lines: maybe(list(pair(id, id), 20_000))
   })
 };
 

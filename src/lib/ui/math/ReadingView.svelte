@@ -6,12 +6,12 @@
   import Check from '@lucide/svelte/icons/check';
   import Closer from '@lucide/svelte/icons/chevrons-down-up';
   import Cross from '@lucide/svelte/icons/x';
-  import Partly from '@lucide/svelte/icons/equal-approximately';
   import Unknown from '@lucide/svelte/icons/circle-question-mark';
-  import type { Component } from 'svelte';
+  import { untrack } from 'svelte';
   import type { Reading } from '../../math/world-types';
-  import { answersOf } from './answer';
+  import { answersOf, lateIn, type Mood } from './answer';
   import { markup } from './render';
+  import { sentence } from './sentence';
   import { sparkline } from './values';
 
   interface Props {
@@ -22,19 +22,48 @@
     compact?: boolean;
     /** The line ends with `=` already. */
     asked?: boolean;
+    /** The line as it is written, in LaTeX. What would only repeat it is left out. */
+    src?: string;
     /** Adds a line above this one. Without it nothing is offered. */
     onadd?: (latex: string) => void;
   }
-  let { reading, typing = false, compact = false, asked = false, onadd }: Props = $props();
+  let { reading, typing = false, compact = false, asked = false, src, onadd }: Props = $props();
 
-  const bits = $derived(answersOf(reading, { typing, compact, asked }));
+  /**
+   * How long something has to stay the same before it is said (ms). Longer than the time between
+   * two keys, or what is left of a step while a number is played.
+   */
+  const CALM = { typing: 300, moving: 600 };
+  let calm = $state.raw<ReadonlySet<string>>(new Set(untrack(() => lateIn(reading))));
+  $effect(() => {
+    const late = lateIn(reading);
+    if (late.every((text) => untrack(() => calm).has(text))) return;
+    const wait = setTimeout(() => (calm = new Set(late)), CALM[typing ? 'typing' : 'moving']);
+    return () => clearTimeout(wait);
+  });
+
+  const bits = $derived(answersOf(reading, { typing, compact, asked, calm, src }));
+
+  /** A fraction fits into the space between two lines, but a matrix needs lines of its own. */
+  const isLow = (latex: string) => !latex.includes('\\begin');
 
   const SPARK = { w: 56, h: 14 };
-  const MOODS = { yes: Check, no: Cross, partly: Partly, closer: Closer, unknown: Unknown };
+  const MOODS = { yes: Check, no: Cross, closer: Closer, unknown: Unknown };
 </script>
 
-{#snippet mood(Icon: Component<{ size?: number | string; strokeWidth?: number | string }>)}
-  <span class="mood"><Icon size="1em" strokeWidth={2.25} /></span>
+{#snippet mark(mood: Mood)}
+  {#if mood === 'partly'}
+    <span class="half"></span>
+  {:else}
+    {const Icon = $derived(MOODS[mood])}
+    <span class="mood"><Icon size="1em" strokeWidth={2.25} /></span>
+  {/if}
+{/snippet}
+
+{#snippet words(say: string)}
+  <span>
+    {#each sentence(say, src) as { text, isName }, i (i)}{#if isName}<i>{text}</i>{:else}{text}{/if}{/each}
+  </span>
 {/snippet}
 
 {#if bits.length > 0}
@@ -43,22 +72,28 @@
       {#if bit.k === 'number'}
         <span class="number">{#if bit.sign}{bit.sign}&nbsp;{/if}{bit.text}</span>
       {:else if bit.k === 'math'}
-        <span class="math">{#if bit.sign}{bit.sign}&nbsp;{/if}{@html markup(bit.latex, !compact)}</span>
+        <span class={['math', { low: isLow(bit.latex) }]}>
+          {#if bit.sign}{bit.sign}&nbsp;{/if}{@html markup(bit.latex, !compact)}
+        </span>
       {:else if bit.k === 'text'}
         <span>{bit.text}</span>
       {:else if bit.k === 'aside'}
-        <span class="aside">{bit.text}</span>
+        <span class="aside">{@render words(bit.text)}</span>
+      {:else if bit.k === 'guess'}
+        <span class={['aside', { low: isLow(bit.latex) }]}>
+          looks like {@html markup(bit.latex, true)}
+        </span>
       {:else if bit.k === 'spark'}
         <svg class="spark" viewBox="-1 -1 {SPARK.w + 2} {SPARK.h + 2}" aria-hidden="true">
           <path d={sparkline(bit.data, SPARK.w, SPARK.h)} />
         </svg>
       {:else if bit.k === 'verdict'}
         <span class={['verdict', bit.is]} title={compact ? bit.say : undefined}>
-          {@render mood(MOODS[bit.is])}{#if !compact}{bit.say}{/if}
+          {@render mark(bit.is)}{#if !compact}{@render words(bit.say)}{/if}
         </span>
       {:else if bit.k === 'problem'}
         <span class="problem" title={compact ? bit.say : undefined}>
-          <span class="dot"></span>{#if !compact}{bit.say}{/if}
+          <span class="dot"></span>{#if !compact}{@render words(bit.say)}{/if}
         </span>
       {:else}
         <span class="missing">
@@ -103,6 +138,11 @@
     color: var(--faint);
   }
 
+  /* an exact form comes and goes with the numbers, and must not push the lines below around */
+  .low {
+    margin-block: -0.4em;
+  }
+
   .reading :global(.ML__latex) {
     user-select: text;
     -webkit-user-select: text;
@@ -138,11 +178,18 @@
   .no .mood {
     color: var(--c-red);
   }
-  .partly .mood {
-    color: var(--c-yellow);
-  }
   .closer .mood {
     color: var(--c-blue);
+  }
+
+  /* sometimes true, sometimes not */
+  .half {
+    width: 0.62em;
+    height: 0.62em;
+    align-self: center;
+    border: 0.09em solid var(--c-yellow);
+    border-radius: 50%;
+    background: linear-gradient(90deg, var(--c-yellow) 50%, transparent 50%);
   }
 
   .dot {
@@ -155,8 +202,9 @@
 
   .missing {
     display: inline-flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    gap: 0.5em;
+    gap: 0.3em 0.5em;
   }
 
   .offer {
@@ -168,6 +216,7 @@
     color: var(--ink);
     font: inherit;
     line-height: 1.5;
+    white-space: nowrap;
     transition: background var(--fast);
   }
 

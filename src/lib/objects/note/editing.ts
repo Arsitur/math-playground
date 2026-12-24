@@ -20,14 +20,14 @@ import { newId } from '../../board/ids';
 import type { Gesture } from '../../board/store.svelte';
 import type { Color, NoteDoc, NoteNode, NoteObject, Point } from '../../board/types';
 import { automath, HOLE, startsDefinition, type Part } from '../../math/automath';
-import type { Caret, Exit } from '../../ui/math/field';
+import { keysHeight, type Caret, type Exit } from '../../ui/math/field';
 import { knownNames } from '../../ui/math/known';
 import type { Range } from '../../ui/math/numbers';
 import { readLine, written } from '../../ui/math/scribe';
 import { changeTo } from './change-to';
 import { heading, ink, toggle } from './commands';
 import { hintFor, isEmpty, wordsOf, type MathAttrs } from './doc';
-import { MathView, type MathHost } from './math-view.svelte';
+import { farKey, isMac, MathView, type MathHost } from './math-view.svelte';
 import { renewed, sliceOfText, withFormulas } from './paste';
 import { fromJson, schema, toJson } from './schema';
 
@@ -137,6 +137,7 @@ export class Editing implements MathHost {
   // ——— the board ———
 
   #dispatch(tr: Transaction): void {
+    const { selection: before } = this.view.state;
     const { state, transactions } = this.view.state.applyTransaction(tr);
     this.view.updateState(state);
     this.#state.set(state);
@@ -151,6 +152,10 @@ export class Editing implements MathHost {
     } else if (tr.selectionSet) this.commit();
     const { selection } = state;
     if (this.#fresh !== selection.head) this.#fresh = null;
+    // whatever is typed next would take the place of a formula that is selected as a whole
+    if (selection instanceof NodeSelection && !tr.getMeta(SHOWN) && this.view.hasFocus()) {
+      this.#into(selection.node, before.head > selection.from ? -1 : 1);
+    }
     this.#places.set(
       this.#shown,
       selection instanceof NodeSelection
@@ -354,9 +359,10 @@ export class Editing implements MathHost {
     const box = line.caretBox;
     if (!box) return;
     const { w, h } = board.camera.screen;
+    const free = h - keysHeight();
     const past = (from: number, to: number, size: number) =>
       from < MARGIN ? MARGIN - from : to > size - MARGIN ? size - MARGIN - to : 0;
-    const by = { x: past(box.left, box.right, w), y: past(box.top, box.bottom, h) };
+    const by = { x: past(box.left, box.right, w), y: past(box.top, box.bottom, free) };
     if (by.x !== 0 || by.y !== 0) board.camera.panBy(by.x, by.y);
   }
 
@@ -377,7 +383,16 @@ export class Editing implements MathHost {
 
   #key(e: KeyboardEvent): boolean {
     if (e.isComposing) return false;
+    believeCaret(this.view);
     const third = e.getModifierState('AltGraph');
+    const byWord = isMac ? e.altKey && !e.metaKey : e.ctrlKey && !e.altKey;
+    if (byWord && e.key === 'ArrowLeft') return this.#jump(-1, e.shiftKey);
+    if (byWord && e.key === 'ArrowRight') return this.#jump(1, e.shiftKey);
+    const far = farKey(e);
+    if (far) {
+      this.far(far);
+      return true;
+    }
     if ((e.ctrlKey || e.metaKey) && !third) return !e.altKey && this.#shortcut(e);
     if (e.altKey && !third) return false;
     switch (e.key) {
@@ -480,6 +495,34 @@ export class Editing implements MathHost {
     if (!$head.parent.inlineContent || $head.parentOffset !== edge) return false;
     const next = Selection.findFrom(doc.resolve(dir < 0 ? $head.before() : $head.after()), dir);
     return next instanceof NodeSelection && this.#into(next.node, dir);
+  }
+
+  /**
+   * Word by word. Within a line the browser knows best, but a formula is one word for us, and at
+   * the ends of a note Chromium goes on to look for a word outside of it and comes back at the
+   * other end.
+   */
+  #jump(dir: -1 | 1, extend: boolean): boolean {
+    const { doc, selection, tr } = this.view.state;
+    if (selection instanceof AllSelection && !extend) {
+      this.far(dir);
+      return true;
+    }
+    if (!(selection instanceof TextSelection)) return false;
+    const { $anchor, $head } = selection;
+    const beside = dir < 0 ? $head.nodeBefore : $head.nodeAfter;
+    if (beside?.type === nodes.imath) {
+      const to = $head.pos + dir * beside.nodeSize;
+      tr.setSelection(TextSelection.create(doc, extend ? $anchor.pos : to, to));
+      this.view.dispatch(tr.scrollIntoView());
+      return true;
+    }
+    if ($head.parentOffset !== (dir < 0 ? 0 : $head.parent.content.size)) return false;
+    if (!extend && this.#sideways(dir)) return true;
+    const outside = doc.resolve(dir < 0 ? $head.before() : $head.after());
+    if (Selection.findFrom(outside, dir, true)) return false;
+    if (!extend) this.view.dispatch(tr.setSelection(TextSelection.create(doc, $head.pos)));
+    return true;
   }
 
   /** Into a formula, from the side that `dir` comes from. */
@@ -905,6 +948,10 @@ export class Editing implements MathHost {
     this.#lines.get(made.attrs.id)?.focus('end');
   }
 
+  far(dir: -1 | 1): void {
+    this.#to(dir < 0 ? 0 : this.view.state.doc.content.size, dir < 0 ? 1 : -1);
+  }
+
   gone(line: MathView): void {
     if (this.#lines.get(line.attrs.id) === line) this.#lines.delete(line.attrs.id);
   }
@@ -925,6 +972,15 @@ export class Editing implements MathHost {
     this.run('Colour', ink(color));
     return true;
   }
+}
+
+/**
+ * For a moment after it got the keyboard, ProseMirror takes a caret at the very beginning for a
+ * mistake of the browser and puts it back where it was. After a key it is there on purpose.
+ */
+function believeCaret(view: EditorView): void {
+  const { input } = view as unknown as { input?: { lastFocus: number } };
+  if (input) input.lastFocus = 0;
 }
 
 /** What `# ` and the like turn a line into. */

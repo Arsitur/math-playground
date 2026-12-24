@@ -1,7 +1,7 @@
 import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { orderDiff, replay, reorder, type Change } from '../../../src/lib/board/changes';
-import { Log } from '../../../src/lib/board/log';
+import { amend, join, Log } from '../../../src/lib/board/log';
 import { BoardStore, type Gesture } from '../../../src/lib/board/store.svelte';
 import type { BoardObject } from '../../../src/lib/board/types';
 import { file, idea, knowKinds, note, rect, thread } from './make';
@@ -192,6 +192,44 @@ describe('the log', () => {
     step(3, 5100);
     expect(log.length).toBe(2);
     expect(log.steps[1].changes[0]).toMatchObject({ before: { x: 2 }, after: { x: 3 } });
+  });
+
+  it('takes in a size that text found, whatever the step before was', () => {
+    const board = new BoardStore();
+    board.open(file());
+    const [a, b, c] = board.add([note(0, 0, 'l1'), note(0, 99, 'l2'), note(0, 198, 'l3')]);
+    board.measured(b, { h: 77 });
+    expect(board.log.length).toBe(1);
+    expect(board.log.steps[0].changes.map((x) => [x.id, x.before, x.after?.h, x.index])).toEqual([
+      [a, null, 32, [null, 0]],
+      [b, null, 77, [null, 1]],
+      [c, null, 32, [null, 2]]
+    ]);
+    board.update(a, { x: 40 });
+    board.measured(c, { h: 50 });
+    expect(board.log.steps[1].changes.map((x) => x.id)).toEqual([a, c]);
+    // back to what it was before that step: nothing happened to it
+    board.measured(c, { h: 32 });
+    expect(board.log.steps[1].changes.map((x) => x.id)).toEqual([a]);
+  });
+
+  it('joins changes that leave the order alone the quick way, with the same result', () => {
+    const at = (x: number): BoardObject => ({ ...rect(x, 0), id: 'o', idea: null, born: 1 }) as BoardObject;
+    const object = fc.constantFrom(at(0), at(1), at(2));
+    const names = fc.constantFrom('a', 'b', 'c', 'd');
+    const plain: fc.Arbitrary<Change> = fc.record({ id: names, before: object, after: object });
+    const moved: fc.Arbitrary<Change> = plain.map((c) => ({ ...c, index: [3, 1] }));
+    /** Each object at most once, and only if something happened to it. */
+    const several = (change: fc.Arbitrary<Change>) =>
+      fc
+        .uniqueArray(change, { selector: (c) => c.id })
+        .map((list) => list.filter((c) => c.index || c.before !== c.after));
+    fc.assert(
+      fc.property(several(fc.oneof(plain, moved)), several(plain), (first, second) => {
+        const places = new Map(first.flatMap((c) => (c.index ? [[c.id, c.index] as const] : [])));
+        expect(amend(first, second)).toEqual(join(first, second, places));
+      })
+    );
   });
 
   it('does not let a burst go on for ever', () => {

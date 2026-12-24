@@ -1,6 +1,6 @@
 import { mount, unmount } from 'svelte';
 import type { Node } from 'prosemirror-model';
-import type { NodeView } from 'prosemirror-view';
+import type { NodeView, ViewMutationRecord } from 'prosemirror-view';
 import type { Caret, Exit } from '../../ui/math/field';
 import MathLine from '../../ui/math/MathLine.svelte';
 import type { Range } from '../../ui/math/numbers';
@@ -27,6 +27,8 @@ export interface MathHost {
   words(view: MathView, typed: string): void;
   /** `$$`: the formula wants a line of its own. */
   alone(view: MathView): void;
+  /** To the very beginning of the note, or to its end. */
+  far(dir: -1 | 1): void;
   /** It is not on the page any more. */
   gone(view: MathView): void;
 }
@@ -103,8 +105,12 @@ export class MathView implements NodeView {
   stopEvent(): boolean {
     return true;
   }
-  ignoreMutation(): boolean {
-    return true;
+  /**
+   * Except for a selection that the browser puts in here while the words have the keyboard: whatever
+   * is typed next would land somewhere else.
+   */
+  ignoreMutation(mutation: ViewMutationRecord): boolean {
+    return mutation.type !== 'selection';
   }
 
   destroy(): void {
@@ -162,6 +168,12 @@ export class MathView implements NodeView {
   #key(e: KeyboardEvent): void {
     const command = (e.ctrlKey || e.metaKey) && !e.getModifierState('AltGraph');
     if (e.isComposing || /^(Shift|CapsLock|AltGraph|Dead)$/.test(e.key)) return;
+    const far = farKey(e);
+    if (far) {
+      take(e);
+      this.#host.far(far);
+      return;
+    }
     if (this.attrs.src === '') this.#typed = '';
     if (command || (e.key.length > 1 && e.key !== 'Backspace' && e.key !== 'Enter')) {
       this.#typed = null;
@@ -198,4 +210,13 @@ export class MathView implements NodeView {
 function take(e: Event): void {
   e.preventDefault();
   e.stopPropagation();
+}
+
+export const isMac = /Mac|iPhone|iPad/.test(navigator.platform);
+
+/** Whether a key goes to the very beginning (-1) or the end (1) of everything that is written. */
+export function farKey(e: KeyboardEvent): -1 | 1 | null {
+  if (e.shiftKey || e.altKey || !(isMac ? e.metaKey : e.ctrlKey)) return null;
+  const [up, down] = isMac ? ['ArrowUp', 'ArrowDown'] : ['Home', 'End'];
+  return e.key === up ? -1 : e.key === down ? 1 : null;
 }

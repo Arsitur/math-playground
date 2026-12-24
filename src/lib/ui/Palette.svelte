@@ -10,19 +10,20 @@ is written on it. Typing narrows it down, arrows move, Enter chooses.
   import { showAll } from './actions';
   import { allCommands, keysOf, possible, type Command } from './commands';
   import Dialog from './Dialog.svelte';
+  import { excerpt, oneLine, type Piece } from './excerpt';
   import { fuzzy, plain } from './fuzzy';
   import { shown } from './keys';
+  import { markup } from './math/render';
 
   let { onclose }: { onclose: () => void } = $props();
 
   interface Row {
     key: string;
-    text: string;
+    /** What it says, with the letters that were searched for marked. */
+    text: Piece[];
     hint?: string;
     keys?: string;
     icon?: Component<{ size?: number | string; strokeWidth?: number | string }>;
-    /** Which letters to stress. */
-    at: number[];
     score: number;
     section: 'Actions' | 'On this board';
     run: () => void;
@@ -40,7 +41,7 @@ is written on it. Typing narrows it down, arrows move, Enter chooses.
   const words = board.order.flatMap((id) => {
     const object = board.objects.get(id)!;
     const kind = findKind(object.type);
-    const text = kind?.words?.(object).replace(/\s+/g, ' ').trim();
+    const text = oneLine(kind?.words?.(object) ?? '');
     return text ? [{ id, text, icon: kind!.icon }] : [];
   });
 
@@ -56,11 +57,9 @@ is written on it. Typing narrows it down, arrows move, Enter chooses.
     for (const { id, text, icon } of words) {
       const match = fuzzy(query, text);
       if (!match) continue;
-      const cut = excerpt(text, match.at);
       texts.push({
         key: `object ${id}`,
-        text: cut.text,
-        at: cut.at,
+        text: excerpt(text, match.at),
         score: match.score,
         icon,
         section: 'On this board',
@@ -83,39 +82,14 @@ is written on it. Typing narrows it down, arrows move, Enter chooses.
     if (!match && !other) return null;
     return {
       key: id,
-      text: label,
+      text: excerpt(label, match?.at ?? []),
       hint,
       keys: keysOf(id),
       icon,
-      at: match?.at ?? [],
       score: match?.score ?? other!.score - 10,
       section: 'Actions',
       run
     };
-  }
-
-  /** The part of a long text around the first match. */
-  function excerpt(text: string, at: readonly number[]): { text: string; at: number[] } {
-    const first = at[0] ?? 0;
-    const from = text.length <= 70 || first < 40 ? 0 : text.lastIndexOf(' ', first - 20) + 1;
-    const lead = from > 0 ? '… ' : '';
-    return {
-      text: lead + text.slice(from, from + 90),
-      at: at.map((i) => i - from + lead.length).filter((i) => i >= 0)
-    };
-  }
-
-  /** The text in pieces, those that match marked. */
-  function pieces(text: string, at: readonly number[]): { text: string; hit: boolean }[] {
-    const hits = new Set(at);
-    const parts: { text: string; hit: boolean }[] = [];
-    [...text].forEach((letter, i) => {
-      const hit = hits.has(i);
-      const last = parts.at(-1);
-      if (last && last.hit === hit) last.text += letter;
-      else parts.push({ text: letter, hit });
-    });
-    return parts;
   }
 
   $effect(() => {
@@ -126,6 +100,15 @@ is written on it. Typing narrows it down, arrows move, Enter chooses.
   $effect(() => {
     list?.querySelector(`[data-row="${chosen}"]`)?.scrollIntoView({ block: 'nearest' });
   });
+
+  /** A formula as HTML, or null when it cannot be drawn: anything may stand on the board. */
+  function drawn(latex: string): string | null {
+    try {
+      return markup(latex, false);
+    } catch {
+      return null;
+    }
+  }
 
   function go(row: Row | undefined) {
     if (!row) return;
@@ -185,8 +168,10 @@ is written on it. Typing narrows it down, arrows move, Enter chooses.
         >
           <span class="icon">{#if Icon}<Icon size={17} strokeWidth={1.75} />{/if}</span>
           <span class="text">
-            {#each pieces(row.text, row.at) as piece, k (k)}
-              {#if piece.hit}<b>{piece.text}</b>{:else}{piece.text}{/if}
+            {#each row.text as { text, math, hit }, k (k)}
+              {const html = $derived(math ? drawn(text) : null)}
+              {#if html}<span class={{ hit }}>{@html html}</span>
+              {:else if hit}<span class="hit">{text}</span>{:else}{text}{/if}
             {/each}
             {#if row.hint}<span class="hint">{row.hint}</span>{/if}
           </span>
@@ -290,9 +275,8 @@ is written on it. Typing narrows it down, arrows move, Enter chooses.
     color: var(--faint);
   }
 
-  b {
+  .hit {
     color: var(--accent);
-    font-weight: inherit;
   }
 
   .keys {

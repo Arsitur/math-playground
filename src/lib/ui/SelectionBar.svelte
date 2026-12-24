@@ -1,7 +1,7 @@
 <!--
 @component Floats above what is selected: colour and size, what its kind brings along, copy,
 order, delete. Never covers the selection as long as there is room elsewhere, and steps aside
-while something moves.
+while something moves. On a narrow screen what its kind brings along can be pushed sideways.
 -->
 <script lang="ts">
   import Copy from '@lucide/svelte/icons/copy-plus';
@@ -27,6 +27,8 @@ while something moves.
 
   /** Free space between the bar and what it belongs to. */
   const GAP = 14;
+  /** On screens narrower than this, copying and deleting are only in the menu. */
+  const NARROW = 560;
 
   let bar = $state<HTMLElement>();
   let width = $state(0);
@@ -43,6 +45,7 @@ while something moves.
   );
   const one = $derived(objects.length === 1 ? objects[0] : null);
   const Bar = $derived(one && findKind(one.type)?.bar);
+  const tight = $derived(Bar && board.camera.screen.w < NARROW);
   const color = $derived(objects.some((o) => 'color' in o) ? currentColor() : undefined);
 
   /** Which sizes can be chosen: all selected things have to be of one sort. */
@@ -64,7 +67,7 @@ while something moves.
   }
 
   const box = $derived(boundsOf(objects));
-  const still = $derived(!board.camera.moving && !board.busy && board.past === null);
+  const still = $derived(!board.camera.moving && board.past === null);
   /** While writing this would only be in the way, unless there are words selected to change. */
   let writing = $state(false);
   const look = () => {
@@ -139,17 +142,23 @@ while something moves.
       </button>
     {/if}
     {#if one && Bar}
-      {#key one.id}<Bar object={one} />{/key}
+      <div class="own">
+        {#key one.id}
+          <svelte:boundary onerror={(error) => console.error(error)}><Bar object={one} /></svelte:boundary>
+        {/key}
+      </div>
     {/if}
     {#if color !== undefined || Bar}<span class="line"></span>{/if}
-    <IconButton icon={Copy} label="Duplicate" keys={keysOf('duplicate')} onclick={duplicate} />
-    <IconButton
-      icon={Trash}
-      label="Delete"
-      keys={keysOf('delete')}
-      danger
-      onclick={removeSelection}
-    />
+    {#if !tight}
+      <IconButton icon={Copy} label="Duplicate" keys={keysOf('duplicate')} onclick={duplicate} />
+      <IconButton
+        icon={Trash}
+        label="Delete"
+        keys={keysOf('delete')}
+        danger
+        onclick={removeSelection}
+      />
+    {/if}
     <span bind:this={more}>
       <IconButton icon={More} label="More" expanded={menu} onclick={() => (menu = !menu)} />
     </span>
@@ -240,6 +249,15 @@ while something moves.
       var(--c-yellow) 0 75%,
       var(--c-red) 0
     );
+  }
+
+  .own {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    overflow-x: auto;
+    scrollbar-width: none;
+    overscroll-behavior: contain;
   }
 
   .line {

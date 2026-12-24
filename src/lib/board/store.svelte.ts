@@ -401,19 +401,41 @@ export class BoardStore {
   undo(): void {
     if (this.#frozen()) return;
     this.finish();
-    const entry = this.#back.pop();
-    if (!entry) return;
-    this.#forward.push(entry);
-    this.#replay(entry, 0);
+    // a new note without its first words cannot be seen, so it goes along with them
+    do {
+      const entry = this.#back.pop();
+      if (!entry) return;
+      // one that never got any is not worth bringing back
+      if (this.#forward.length > 0 || !this.#blank(entry)) this.#forward.push(entry);
+      this.#replay(entry, 0);
+    } while (this.#unseen(this.#back.at(-1)));
   }
 
   redo(): void {
     if (this.#frozen()) return;
     this.finish();
-    const entry = this.#forward.pop();
-    if (!entry) return;
-    this.#back.push(entry);
-    this.#replay(entry, 1);
+    do {
+      const entry = this.#forward.pop();
+      if (!entry) return;
+      this.#back.push(entry);
+      this.#replay(entry, 1);
+    } while (this.#unseen(this.#back.at(-1)));
+  }
+
+  /** The object, if all this did was to put down something to write in that is still empty. */
+  #blank(entry: Entry): BoardObject | null {
+    if (entry.changes.length !== 1) return null;
+    const [{ id, before }] = entry.changes;
+    const object = before === null ? this.#objects.get(id) : undefined;
+    if (!object) return null;
+    const kind = findKind(object.type);
+    return kind?.resize === 'width' && kind.words?.(object).trim() === '' ? object : null;
+  }
+
+  /** An empty one is only seen by whoever has the caret in there. */
+  #unseen(entry: Entry | undefined): boolean {
+    const blank = entry && this.#blank(entry);
+    return !!blank && this.#inside.get() !== blank.id;
   }
 
   /** The step being shown while looking at the past, or null in the present. */

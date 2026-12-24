@@ -75,16 +75,19 @@ function pastePacked(packed: string, where?: Point): boolean {
 }
 
 /** New writing on the board, by way of the editor so that it is read like anything typed. */
-export function pasteText(text: string, at: Point = target()): void {
+export async function pasteText(text: string, at: Point = target()): Promise<void> {
   const words = text.replace(/\r\n?/g, '\n').trimEnd();
   if (!words.trim()) return;
   if (words.length > 100_000) {
     toast({ text: 'This text is too long for one note.', tone: 'problem' });
     return;
   }
-  surface()?.now(() => put(board, 'note', 'text', at));
+  let note: string | null = null;
+  surface()?.now(() => (note = put(board, 'note', 'text', at)));
+  // an editor may take the keyboard only when everything else is on the page
+  await Promise.resolve();
   const editor = document.activeElement;
-  if (!isTyping(editor) || !editor) return;
+  if (note === null || board.inside !== note || !isTyping(editor) || !editor) return;
   const data = new DataTransfer();
   data.setData('text/plain', words);
   const event = new ClipboardEvent('paste', {
@@ -231,7 +234,7 @@ export function listenToClipboard(quiet: () => boolean): () => void {
     }
     const text = data.getData('text/plain');
     if (memory && text === memory.words && pastePacked(memory.packed)) return;
-    pasteText(text);
+    void pasteText(text);
   });
   // Safari only copies without selected text when it is told that there is something to copy
   for (const type of ['beforecopy', 'beforecut', 'beforepaste']) {

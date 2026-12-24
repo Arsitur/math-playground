@@ -1,6 +1,10 @@
-<!-- @component One object on the board: puts its view in the right place. -->
+<!--
+@component One object on the board: puts its view in the right place, and keeps the others out of
+trouble when it fails.
+-->
 <script lang="ts">
   import { findKind } from '../objects/registry';
+  import Broken from './Broken.svelte';
   import { board } from './current.svelte';
 
   let { id, place }: { id: string; place: number } = $props();
@@ -20,7 +24,10 @@
     style:height="{object.h}px"
     style:z-index={place}
   >
-    <View {object} />
+    <svelte:boundary onerror={(error) => console.error(error)}>
+      <View {object} />
+      {#snippet failed(_, retry)}<Broken {object} {retry} />{/snippet}
+    </svelte:boundary>
   </div>
 {/if}
 

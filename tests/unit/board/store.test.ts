@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { BoardStore, type News } from '../../../src/lib/board/store.svelte';
-import type { BoardObject, ShapeObject } from '../../../src/lib/board/types';
+import type { BoardObject, NoteObject, ShapeObject } from '../../../src/lib/board/types';
 import { file, idea, knowKinds, note, rect, thread } from './make';
 
 knowKinds();
@@ -279,6 +279,62 @@ describe('undo', () => {
     board.select([b]);
     board.undo();
     expect(board.selection).toEqual([a]);
+  });
+
+  it('takes a new note along with its first words, and brings both back', () => {
+    const written = (src: string) => ({ doc: (note(0, 0, 'l1', src) as NoteObject).doc }) as object;
+    const [other] = board.add(rect(0, 0));
+    const [a] = board.add(note(0, 0, 'l1', ''));
+    board.enter(a);
+    board.update(a, written('x=1'), 'Typing');
+    // with the caret in there, only the words go
+    board.undo();
+    expect(board.order).toEqual([other, a]);
+    expect(board.get(a)).toMatchObject(written(''));
+    board.redo();
+    later();
+    board.update(a, written('x=12'), 'Typing');
+    board.leave();
+
+    board.undo();
+    expect(board.get(a)).toMatchObject(written('x=1'));
+    board.undo();
+    expect(board.order).toEqual([other]);
+    board.redo();
+    expect(board.get(a)).toMatchObject(written('x=1'));
+    board.redo();
+    expect(board.get(a)).toMatchObject(written('x=12'));
+    expect(board.canRedo).toBe(false);
+    expectLogMatches();
+    // two for the note, one for what was there before
+    board.undo();
+    board.undo();
+    board.undo();
+    expect([board.order, board.canUndo]).toEqual([[], false]);
+    expectLogMatches();
+  });
+
+  it('does the same while the caret is in another note', () => {
+    const written = (src: string) => ({ doc: (note(0, 0, 'l1', src) as NoteObject).doc }) as object;
+    const [other] = board.add(note(300, 0));
+    const [a] = board.add(note(0, 0, 'l1', ''));
+    board.update(a, written('x=1'), 'Typing');
+    board.enter(other);
+    board.undo();
+    expect(board.order).toEqual([other]);
+    board.redo();
+    expect(board.get(a)).toMatchObject(written('x=1'));
+  });
+
+  it('forgets a note that never got any words', () => {
+    const [other] = board.add(rect(0, 0));
+    board.enter(board.add(note(0, 0, 'l1', ''))[0]);
+    board.undo();
+    expect(board.order).toEqual([other]);
+    expect([board.canUndo, board.canRedo]).toEqual([true, false]);
+    board.redo();
+    expect(board.order).toEqual([other]);
+    expectLogMatches();
   });
 
   it('does not stop at an object finding out its own size', () => {

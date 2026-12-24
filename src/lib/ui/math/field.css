@@ -15,7 +15,6 @@ math-field {
   --text-font-family: var(--font-board);
 
   display: inline-block;
-  min-width: 0.4em;
   margin: 0;
   padding: 0;
   border: 0;
@@ -29,6 +28,11 @@ math-field {
   user-select: text;
   -webkit-user-select: text;
   cursor: text;
+}
+
+/* room to click into. An `i` is narrower than this, so only while there is nothing in it. */
+math-field[data-empty] {
+  min-width: 0.4em;
 }
 
 math-field::part(container) {

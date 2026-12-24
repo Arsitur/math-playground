@@ -364,7 +364,7 @@ export class SelectTool implements Tool {
     const names = handlesOf(objects);
     const box = names.length > 0 ? boundsOf(objects) : null;
     if (!box) return null;
-    const s = frameOf(board.camera.boxToScreen(box), names);
+    const s = frameOf(board.camera.boxToScreen(box), objects);
     const radius = kind === 'mouse' ? 8 : kind === 'pen' ? 12 : 22;
     const line = names[0] === 'a' ? objects[0] : undefined;
     let best: HandleName | null = null;

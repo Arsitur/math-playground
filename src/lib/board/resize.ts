@@ -149,12 +149,14 @@ export function resized(
 const fixedWidth = (o: BoardObject): Partial<BoardObject> =>
   o.type === 'note' ? { fixed: true } : {};
 
-/** The frame around a selection, in CSS pixels: a little outside it, more so for tiny things. */
-export function frameOf(s: Box, handles: readonly HandleName[]): Box {
-  if (handles[0] === 'a') return s;
-  const pad = 4;
+/**
+ * The frame around a selection, in CSS pixels: a little outside it, more so for tiny things. Text
+ * fills its box to the last letter, and the handles at its sides should not touch it.
+ */
+export function frameOf(s: Box, objects: readonly BoardObject[]): Box {
+  const text = objects.length === 1 && findKind(objects[0].type)?.resize === 'width';
   const least = 16;
-  const x = Math.max(pad, (least - s.w) / 2);
-  const y = Math.max(pad, (least - s.h) / 2);
+  const x = Math.max(text ? 8 : 4, (least - s.w) / 2);
+  const y = Math.max(4, (least - s.h) / 2);
   return { x: s.x - x, y: s.y - y, w: s.w + 2 * x, h: s.h + 2 * y };
 }

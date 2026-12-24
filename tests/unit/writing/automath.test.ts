@@ -186,6 +186,20 @@ describe('becomes math', () => {
     ['integral of x squared dx is', '⟨\\int x^{2}dx⟩ is']
   ])('%s', (sentence, written) => expect(type(sentence)).toBe(written));
 
+  it.each([
+    ['2+3=\n', '⟨2+3=⟩'],
+    ['deci 12/4 = \n', 'deci ⟨12/4=⟩'],
+    ['10-12=\n', '⟨10-12=⟩'],
+    ['(1.5+2)*3=\n', '⟨(1.5+2)*3=⟩'],
+    ['x^2=\n', '⟨x^2=⟩'],
+    ['cat e 2+3=? ', 'cat e ⟨2+3=⟩? '],
+    ['radical din 2 =\n', '⟨\\sqrt{2}=⟩'],
+    ['suma din x^2 dx =\n', 'suma din ⟨x^2dx=⟩'],
+    // the rest may be on its way
+    ['2+3= ', '2+3= '],
+    ['1+1=2 ', '⟨1+1=2⟩ ']
+  ])('%j, which asks for the answer', (sentence, written) => expect(type(sentence)).toBe(written));
+
   it('takes names of the board for what they are', () => {
     expect(type('aici loss=3 este', ['loss'])).toBe('aici ⟨loss=3⟩ este');
     expect(type('aici loss=3 este')).toBe('aici loss=3 este');
@@ -214,6 +228,11 @@ describe('stays text', () => {
     'un x si un y ', 'x si y ', 'a fost - a zis ', 'x - y ', '3 < 5 ', 'vitamina A + B ', 'de la 0 la 3 ',
     'from 0 to 3 ', 'a la carte ', 'nota 10 = maxim ', 'pret = 3 lei ', '5! ', 'wow!! ', 'x? ', 'ok. '
   ])('%s', (sentence) => expect(type(sentence)).toBe(sentence));
+
+  it.each(['A/B=\n', 'href=\n', 'user_id=\n', 'and/or=\n', '==\n', '=\n', 'pag. 5=\n', 'pret =\n', '3 lei=\n'])(
+    '%j, which asks nothing',
+    (sentence) => expect(type(sentence)).toBe(sentence.trimEnd())
+  );
 
   it('does not touch numbers that are still being typed', () => {
     expect(type('x=3.')).toBe('x=3.');

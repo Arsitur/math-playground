@@ -36,12 +36,35 @@ export function automath(
   key: string,
   known?: ReadonlySet<string>
 ): Found | null {
+  if (!/[\s.,;:!?]/.test(key)) return null;
+  // after a space, the answer may still be typed: 2 + 3 = 5
+  if (key !== ' ' && /=\s*$/.test(before)) return question(before, formulas, known);
   const last = before.at(-1);
-  if (last === undefined || /\s/.test(last) || !/[\s.,;:!?]/.test(key)) return null;
+  if (last === undefined || /\s/.test(last)) return null;
   // 3.5, 3,5 and x_train.csv are still being typed; the space after them will tell
   if (key === '.' ? last !== ')' : key === ',' && /\d/.test(last)) return null;
   const text = new Text(before, formulas, known);
   return phrase(text, key) ?? chain(text) ?? token(text) ?? sign(text);
+}
+
+/** Only numbers and signs: `12/4`, `3 - 5`. With an equals sign after it, it is no range and no date. */
+const ARITHMETIC = /(?<![^\s(])\(*\d[\d.]*\)*(?:\s*[-+*/^]\s*\(*\d[\d.]*\)*)+$/;
+
+/** `2+3=` wants to know how much that is. */
+function question(
+  before: string,
+  formulas: readonly string[],
+  known: ReadonlySet<string> | undefined
+): Found | null {
+  const text = before.replace(/\s*=\s*$/, '');
+  const to = text.length;
+  const sum = ARITHMETIC.exec(text);
+  let found = sum && { from: sum.index, to, put: [{ typed: sum[0] }] as readonly Part[] | string };
+  // it has become a formula already, with the space before the sign
+  if (text.endsWith(HOLE)) found = { from: to - 1, to, put: [{ latex: formulas.at(-1) ?? '' }] };
+  found ??= automath(text, formulas, '\n', known);
+  if (!found || typeof found.put === 'string' || found.to < to) return null;
+  return { from: found.from, to: before.length, put: [...found.put, { typed: '=' }] };
 }
 
 /**
@@ -82,7 +105,8 @@ export function startsSentence(typed: string, key: string, known?: ReadonlySet<s
   if (words.some((word) => STEP.test(word))) return false;
   const strange = words.filter((word) => word.length > 1 && !meansMath(word));
   const long = Math.max(0, ...strange.map((word) => word.length));
-  if (words.length === 1) return long > 3 && /[\n.:!?]/.test(key);
+  // a sum alone says nothing, but infinity is all there is to say
+  if (words.length === 1) return long > 3 && words[0] !== 'infinit' && /[\n.:!?]/.test(key);
   return strange.length > 1 && long > 2;
 }
 

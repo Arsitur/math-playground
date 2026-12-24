@@ -24,7 +24,11 @@
     const made = new Editing(host, object);
     editing = made;
     writing.now = made;
-    made.start(entrance());
+    const at = entrance();
+    // a formula can only become a field after this update, which is still before the next key
+    queueMicrotask(() => {
+      if (editing === made) made.start(at);
+    });
     return () => {
       editing = undefined;
       if (writing.now === made) writing.now = null;

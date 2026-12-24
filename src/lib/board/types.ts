@@ -149,8 +149,12 @@ export interface MapsObject extends Base {
   rows: MathRow[];
   /** Visible range of each line below the first; missing means automatic. */
   ranges: Record<string, [number, number]>;
-  /** The point being followed, and how many neighbours to show around it. */
+  /** One range for all lines, so that lengths can be compared: `true` finds it by itself. */
+  same?: true | [number, number];
+  /** The point being followed, for as long as `name` is not a number on the board. */
   at: number;
+  /** The small step away from it, when the board has none. Missing means automatic. */
+  step?: number;
   mode: 'point' | 'neighbours' | 'all';
 }
 
@@ -159,7 +163,11 @@ export interface TableObject extends Base {
   /** First column: the quantity that is given different values. */
   name: string;
   values: number[];
+  /** How a value was typed, when not as a plain number: `pi/2`. By the number itself. */
+  typed?: Record<string, string>;
   rows: MathRow[];
+  /** Shows the change from one row to the next as well. */
+  changes?: boolean;
 }
 
 /** A matrix shown as coloured cells. */
@@ -180,12 +188,30 @@ export interface NetObject extends Base {
   /** Neurons per layer, inputs and outputs included. */
   layers: number[];
   activation: 'tanh' | 'relu' | 'sigmoid' | 'linear';
-  /** Weights then biases, layer by layer. */
+  /** Weights then biases, layer by layer. As many as the layers need; otherwise it starts anew. */
   params: number[];
-  data: { kind: 'circle' | 'xor' | 'moons' | 'spiral' | 'line' | 'curve'; src?: string; noise: number; seed: number };
+  data: NetData;
+  /** The learning rate: how far one step goes. */
   rate: number;
+  /** Every weight finds a pace of its own (Adam). Otherwise they all go straight downhill. */
+  adam?: boolean;
+  /** Steps so far. */
   step: number;
+  /** The loss on the way, evenly spaced: see `math/net/history.ts`. */
   history: number[];
+}
+
+/** What a network learns: points that come with the app, or a function from the board. */
+export interface NetData {
+  kind: 'circle' | 'xor' | 'moons' | 'spiral' | 'line' | 'curve' | 'board';
+  /** How far the points are away from where they belong, on average. */
+  noise: number;
+  /** Another one gives other points. */
+  seed: number;
+  /** Of `board`: the function, tied to the line where it is written. */
+  row?: MathRow;
+  /** Of `board`: where it is looked at, the same for every input. Missing means automatic. */
+  range?: [number, number];
 }
 
 export interface InkObject extends Base {
@@ -233,6 +259,8 @@ export interface ThreadObject extends Base {
   label: string;
   /** `branch`: b started as a copy of a. `view`: b shows a. `link`: drawn by hand. */
   kind: 'link' | 'branch' | 'view';
+  /** Of a branch: the lines that were copied, each with its copy, to tell what has changed since. */
+  lines?: [was: string, is: string][];
 }
 
 export type BoardObject =

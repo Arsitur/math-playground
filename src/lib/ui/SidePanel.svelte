@@ -38,7 +38,12 @@ sheet from the bottom on narrow screens.
       <IconButton icon={X} label="Close" small onclick={() => (closed = object.id)} />
     </header>
     <div class="body">
-      {#key object.id}<Panel {object} />{/key}
+      {#key object.id}
+        <svelte:boundary onerror={(error) => console.error(error)}>
+          <Panel {object} />
+          {#snippet failed()}<p>These settings cannot be shown.</p>{/snippet}
+        </svelte:boundary>
+      {/key}
     </div>
   </aside>
 {/if}
@@ -74,6 +79,11 @@ sheet from the bottom on narrow screens.
     padding: 8px 16px 16px;
     overflow-y: auto;
     overscroll-behavior: contain;
+  }
+
+  p {
+    margin: 0;
+    color: var(--muted);
   }
 
   .sheet {

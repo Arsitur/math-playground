@@ -9,24 +9,37 @@
   import Eye from '@lucide/svelte/icons/eye';
   import Shrink from '@lucide/svelte/icons/chevrons-down-up';
   import { flushSync, onDestroy, untrack } from 'svelte';
-  import { live } from '../../board/current.svelte';
+  import { board, live } from '../../board/current.svelte';
   import type { Color } from '../../board/types';
+  import { nameOf } from '../../math/format';
+  import { parse } from '../../math/parse';
   import type { Reading, Sweep, Token } from '../../math/world-types';
   import { cssColor } from '../../theme/theme.svelte';
   import { tip } from '../tip.svelte';
   import Popover from '../Popover.svelte';
   import { answersOf } from './answer';
-  import type { Caret, Exit } from './field';
+  import { keysHeight, type Caret, type Exit } from './field';
   import { gripAt } from './grip';
   import MathField from './MathField.svelte';
   import NumberSlider from './NumberSlider.svelte';
-  import { decimalsNeeded, isNudge, rangeFor, type Range } from './numbers';
+  import {
+    decimalsNeeded,
+    isNudge,
+    rangeFor,
+    roomFor,
+    stepped,
+    widthOf,
+    type Range
+  } from './numbers';
   import { approach, bounce, Player } from './play';
   import PlayButton from './PlayButton.svelte';
+  import { questionIn } from './question';
   import ReadingView from './ReadingView.svelte';
   import { markup, type Mark } from './render';
   import { see } from './see.svelte';
+  import { Steady } from './steady';
   import SweepView from './SweepView.svelte';
+  import { touch } from './touch.svelte';
   import { onBoard, Tuner, type Source } from './tuning';
 
   interface Props {
@@ -40,8 +53,8 @@
     size?: number;
     /** On a line of its own, or inside a sentence. */
     display?: boolean;
-    /** Show what the board says about it. */
-    reading?: boolean;
+    /** Show what the board says about it: next to it, or under it where there is little room. */
+    reading?: boolean | 'below';
     /** A click starts writing in it. Off where something else decides that. */
     editable?: boolean;
     /** What it is in is selected: shows the slider without hovering. */
@@ -63,8 +76,8 @@
     onblur?: () => void;
     /** Adds a line above this one: the board offers to give a name a value. */
     onadd?: (latex: string) => void;
-    /** "See it". Without it, whatever is in `see.it` is used. */
-    onsee?: (line: string, from: Element) => void;
+    /** "See it". Without it, whatever is in `see.it` is used. With null it is not offered. */
+    onsee?: ((line: string, from: Element) => void) | null;
     /** A number was clicked, not dragged. */
     ontap?: (e: PointerEvent) => void;
   }
@@ -99,11 +112,52 @@
   let editing = $state(false);
   let typing = $state(false);
   let over = $state(false);
+  /** Pointed at. A finger cannot do that, so for it this is the line it has tapped into. */
+  const near = $derived(editing ? touch.isLast && !typing : over);
 
-  const said = $derived(live.read(id));
+  const steady = new Steady();
+  const said = $derived.by(() => {
+    const reading = steady.keep(live.read(id), basis, () => live.moving);
+    if (reading.state !== 'incomplete' || editing) return reading;
+    // the world says nothing about these, because most of them are still being written
+    const parsed = parse(src);
+    return parsed.ok ? reading : { ...reading, problem: { message: parsed.message } };
+  });
+  let complete: Reading | undefined;
+  /**
+   * What stands next to it. While somebody types `1/3+1/6`, there is an answer after every number
+   * and none after every sign. It stays until the next one, so that it does not blink.
+   */
+  const shown = $derived.by(() => {
+    if (said.state !== 'incomplete') complete = said;
+    return editing && typing ? (complete ?? said) : said;
+  });
   /** `2+3=` asks for the answer, also in the middle of a sentence. */
-  const asked = $derived(/=\s*$/.test(src));
+  const asked = $derived(questionIn(src) !== null);
   const part = $derived(said.parts.length === 1 ? said.parts[0] : undefined);
+
+  /** Every line that this one is built on, the nearest first. */
+  function* behind(): Generator<string> {
+    const seen = new Set([id]);
+    const next = [...live.sources(id)];
+    for (let line = next.shift(); line !== undefined; line = next.shift()) {
+      if (seen.has(line)) continue;
+      seen.add(line);
+      yield line;
+      next.push(...live.sources(line));
+    }
+  }
+
+  /** What a formula in this line depends on. Which numbers its names stand for makes no difference. */
+  function basis(): string {
+    const texts = [src];
+    for (const line of behind()) {
+      const { parts } = live.read(line);
+      const isPlain = parts.every(({ kind }) => kind === 'number' || kind === 'running');
+      texts.push(isPlain ? line : (onBoard(line)?.read() ?? ''));
+    }
+    return texts.join('\n');
+  }
 
   // ——— at rest ———
 
@@ -116,6 +170,8 @@
       ...numbers.map((t, i) => ({ at: t.at, id: String(i) }))
     ];
   });
+  /** Lines with sums and fractions need air between them. */
+  const tall = $derived(/\\(d?frac|sum|prod|i?int|lim|begin)(?![a-zA-Z])/.test(src));
   /** What the person coloured is a name when it defines one, and the whole formula otherwise. */
   const tint = $derived(color && color !== 'ink' && !part?.name ? cssColor(color) : undefined);
 
@@ -138,16 +194,22 @@
     field?.focus(at);
   }
 
-  /** Types this into the line, as if it came from the keyboard. */
+  /** Types this where the caret is, or at the end, as if it came from the keyboard. */
   export function type(text: string): void {
-    focus();
+    goOn();
     field?.type(text);
   }
 
   /** Presses one key in it: a character, `Backspace`, `Delete` … */
   export function press(key: string): void {
-    focus();
+    goOn();
     field?.press(key);
+  }
+
+  /** Starts writing at the end, or goes on where the caret is. */
+  function goOn() {
+    if (editing) field?.focus();
+    else focus();
   }
 
   /** Reads the last word and closes what is still open, as leaving it does. */
@@ -160,6 +222,20 @@
     return field?.caretBox();
   }
 
+  /** Room to keep between the line and the keys on the screen. */
+  const ABOVE_KEYS = 28;
+
+  function entered() {
+    onfocus?.();
+    // the caret is put in its place first, by where it was tapped
+    queueMicrotask(() => {
+      const keys = keysHeight();
+      const box = keys > 0 && root?.closest('[data-object]') && field?.caretBox();
+      const over = box ? box.bottom - (innerHeight - keys - ABOVE_KEYS) : 0;
+      if (over > 0) board.camera.panBy(0, -over);
+    });
+  }
+
   function changed(latex: string) {
     typing = true;
     clearTimeout(idle);
@@ -167,12 +243,17 @@
     onchange?.(latex);
   }
 
+  /** Whatever comes next is not a key. */
+  function typed() {
+    clearTimeout(idle);
+    typing = false;
+  }
+
   function left() {
     // also happens because the field is being taken off the page, in the middle of an update
     untrack(() => {
       field?.finish();
-      clearTimeout(idle);
-      typing = false;
+      typed();
       editing = false;
       onblur?.();
     });
@@ -184,7 +265,21 @@
     if (mark !== undefined && numbers[Number(mark)]) return hold(e, numbers[Number(mark)]);
     if (!editable) return;
     e.preventDefault();
-    focus({ x: e.clientX, y: e.clientY });
+    const at = { x: e.clientX, y: e.clientY };
+    // the board gets this press after us, and has to find the formula where it was pressed
+    afterPress(() => root?.isConnected && focus(at));
+  }
+
+  /** Runs once everyone has seen the press that is on its way, but before anything else happens. */
+  function afterPress(run: () => void) {
+    const now = () => {
+      clearTimeout(late);
+      window.removeEventListener('pointerdown', now);
+      run();
+    };
+    window.addEventListener('pointerdown', now);
+    // somebody may keep it from getting that far
+    const late = setTimeout(now);
   }
 
   // ——— dragging a number ———
@@ -193,7 +288,19 @@
   const PER_STEP = 6;
   const SLOP = 3;
 
-  let drag: { tuner: Tuner; x: number; far: boolean; exact: number; decimals: number } | null = null;
+  interface Drag {
+    tuner: Tuner;
+    /** Where the pointer was last. */
+    x: number;
+    /** It has moved, so this is not a click. */
+    far: boolean;
+    /** Digits after the point that the number had, which is how finely it moves. */
+    decimals: number;
+    nudge: boolean;
+    /** What is left of the way after the last whole step, in steps. */
+    rest: number;
+  }
+  let drag: Drag | null = null;
   let dragging = $state(false);
 
   /** Takes hold of a number in this line, or in another one that this line is about. */
@@ -216,7 +323,9 @@
     stop();
     root?.setPointerCapture(e.pointerId);
     const { decimals } = gripAt(src, token.at);
-    drag = { tuner, x: e.clientX, far: false, exact: tuner.value, decimals };
+    const owner = said.parts.find((p) => p.tune?.at[1] === token.at[1]);
+    const nudge = isNudge(owner?.name);
+    drag = { tuner, x: e.clientX, far: false, decimals, nudge, rest: 0 };
   }
 
   function pull(e: PointerEvent) {
@@ -226,10 +335,13 @@
     drag.far = true;
     dragging = true;
     drag.x = e.clientX;
-    const finer = e.shiftKey ? 1 : 0;
-    const factor = e.shiftKey ? 0.1 : e.ctrlKey || e.metaKey ? 10 : 1;
-    drag.exact += (by / PER_STEP) * factor * 10 ** -drag.decimals;
-    if (!drag.tuner.set(drag.exact, drag.decimals + finer)) drag = null;
+    drag.rest += (by / PER_STEP) * (e.ctrlKey || e.metaKey ? 10 : 1);
+    const steps = Math.trunc(drag.rest);
+    if (steps === 0) return;
+    drag.rest -= steps;
+    const decimals = drag.decimals + (e.shiftKey ? 1 : 0);
+    const value = stepped(drag.tuner.value, steps, decimals, drag.nudge);
+    if (!drag.tuner.set(value, Math.max(decimals, decimalsNeeded(value)))) drag = null;
   }
 
   function release(e: PointerEvent) {
@@ -248,23 +360,40 @@
   /** The number, when it is all there is to the line. */
   const tune = $derived(part?.tune && fits({ ...part.tune, k: 'number' }, src) ? part.tune : undefined);
   const drive = $derived(part?.drive);
-  const slides = $derived((tune !== undefined || drive !== undefined) && (over || active || editing));
+  let player = $state.raw<Player | null>(null);
+  const below = $derived(reading === 'below');
+  /** Under the line it is always there: rows must not get higher when a pointer passes by. */
+  const slides = $derived(
+    (tune !== undefined || drive !== undefined) && (below || over || active || editing)
+  );
 
   const ends = $derived.by((): Range => {
     if (range) return range;
     const value = tune?.value ?? 0;
+    // `dx=0` on the way to `dx=0.5` says nothing about how far it should go
+    if (typing) remembered.delete(id);
     const known = remembered.get(id);
-    // stays where it is while the number moves, and only makes room when it has to
-    if (known && value >= known[0] && value <= known[1]) return known;
+    // stays as it is while the number moves, and only makes room when it has to
+    const fits = known && value >= known[0] && value <= known[1];
+    if (known && (fits || dragging || player)) return known;
     const fresh = rangeFor(value, part?.name);
     remembered.set(id, fresh);
     return fresh;
+  });
+
+  /** How far the slider stands away, so that it stays in its place when the number gets longer. */
+  const room = $derived.by(() => {
+    if (!tune) return 0;
+    const free = roomFor(ends, part?.name) - widthOf(src.slice(...gripAt(src, tune.at).at));
+    // there is a gap before the slider that one more digit fits into
+    return Math.max(-0.5, free);
   });
 
   let sliding: Tuner | null = null;
 
   function slide(value: number, done: boolean) {
     stop();
+    typed();
     sliding ??= tune ? tunerFor(tune.line, tune.at) : null;
     sliding?.set(value, decimalsNeeded(value));
     if (!done) return;
@@ -274,7 +403,6 @@
 
   // ——— play ———
 
-  let player = $state.raw<Player | null>(null);
   let played: Tuner | null = null;
 
   function toggle() {
@@ -289,13 +417,16 @@
       : tune;
     const tuner = moved ? tunerFor(moved.line, moved.at) : null;
     if (!moved || !tuner) return;
+    typed();
     const shrinks = drive !== undefined || isNudge(part?.name);
     // played to the end already: start over from where it began
     const again = shrinks ? begun.get(moved.line) : undefined;
     const from = again?.end === tuner.value ? again.from : tuner.value;
     played = tuner;
+    // the end of the slider is as small as it gets
+    const near = drive ? 0 : Math.min(...ends.map(Math.abs));
     player = new Player(
-      shrinks ? approach(from, drive?.to ?? 0) : bounce(from, ends, part?.name),
+      shrinks ? approach(from, drive?.to ?? 0, near) : bounce(from, ends, part?.name),
       (value) => tuner.set(value, decimalsNeeded(value)),
       () => {
         if (shrinks) begun.set(moved.line, { from, end: tuner.value });
@@ -313,26 +444,24 @@
 
   // ——— what else can be done with it ———
 
-  const says = $derived(answersOf(said).length > 0);
-  const show = $derived(onsee ?? see.it);
-  const nudge = $derived(over && !editing && said.state === 'ok' ? nudgeOf(said) : undefined);
-  const acts = $derived(over && !editing && !slides && said.state === 'ok' && !!(show || nudge));
+  const says = $derived(answersOf(said, { src }).length > 0);
+  const show = $derived(onsee === undefined ? see.it : onsee);
+  const nudge = $derived(near && said.state === 'ok' ? nudgeOf(said) : undefined);
+  const acts = $derived(near && !slides && said.state === 'ok' && !!(show || nudge));
+  /** Otherwise the field would close, and take the button away before it is let go. */
+  const keepFocus = (e: MouseEvent) => e.preventDefault();
+
+  /** What a button brings up needs the room that the keys on the screen take. */
+  function leaveKeys() {
+    if (editing) (document.activeElement as HTMLElement | null)?.blur();
+  }
 
   /** The nudge that a line depends on, however far back. */
   function nudgeOf({ parts }: Reading): string | undefined {
     if (!parts.some((p) => p.kind === 'expression' || p.kind === 'definition')) return undefined;
-    const seen = new Set<string>();
-    let next = live.sources(id);
-    for (let depth = 0; depth < 6 && next.length > 0; depth++) {
-      const further: string[] = [];
-      for (const line of next) {
-        if (seen.has(line)) continue;
-        seen.add(line);
-        const found = live.read(line).parts.find((p) => p.tune && isNudge(p.name));
-        if (found) return found.name;
-        further.push(...live.sources(line));
-      }
-      next = further;
+    for (const line of behind()) {
+      const found = live.read(line).parts.find((p) => p.tune && isNudge(p.name));
+      if (found) return found.name;
     }
     return undefined;
   }
@@ -353,6 +482,29 @@
   /** Where a nudge that has been played to its end came from. */
   const begun = new Map<string, { from: number; end: number }>();
 </script>
+
+{#snippet answer()}
+  <ReadingView
+    reading={shown}
+    typing={editing && typing}
+    compact={!display}
+    {asked}
+    {src}
+    {onadd}
+  />
+{/snippet}
+
+{#snippet tools()}
+  {#if slides}
+    {#if below}
+      <span class="settings">{@render slider()}</span>
+    {:else}
+      <span class="beside" style:margin-left="{room}em">{@render slider()}</span>
+    {/if}
+  {:else if acts}
+    <span class="beside">{@render actions()}</span>
+  {/if}
+{/snippet}
 
 {#snippet slider()}
   {#if tune}
@@ -376,17 +528,30 @@
 {#snippet actions()}
   <span class="acts" data-grab>
     {#if show}
-      <button type="button" onclick={() => root && show(id, root)} {@attach tip('See it')}>
+      <button
+        type="button"
+        onmousedown={keepFocus}
+        onclick={() => {
+          leaveKeys();
+          if (root) show(id, root);
+        }}
+        {@attach tip('See it')}
+      >
         <Eye size="1.1em" strokeWidth={1.75} /><span class="hidden">See it</span>
       </button>
     {/if}
     {#if nudge}
       <button
         type="button"
-        onclick={() => (sweep = sweep ? null : live.sweep(id, nudge))}
-        {@attach tip(`Shrink ${nudge}`)}
+        onmousedown={keepFocus}
+        onclick={() => {
+          sweep = sweep ? null : live.sweep(id, nudge);
+          leaveKeys();
+        }}
+        {@attach tip(`Shrink ${nameOf(nudge).text}`)}
       >
-        <Shrink size="1.1em" strokeWidth={1.75} /><span class="hidden">Shrink {nudge}</span>
+        <Shrink size="1.1em" strokeWidth={1.75} />
+        <span class="hidden">Shrink {nameOf(nudge).text}</span>
       </button>
     {/if}
   </span>
@@ -395,7 +560,7 @@
 <!-- the keyboard has its own way in: the field, and the owner's arrow keys -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <span
-  class={['line', { display, dragging, editable, writing: editing }]}
+  class={['line', { display, asked, below, dragging, editable, tall, writing: editing }]}
   bind:this={root}
   data-line={id}
   style:font-size={size ? `${size}px` : undefined}
@@ -405,7 +570,7 @@
   onpointerup={release}
   onpointercancel={release}
 >
-  <span class="formula" style:color={tint} onpointerdown={down}>
+  <span class={['formula', { empty: src === '' }]} style:color={tint} onpointerdown={down}>
     {#if editing}
       <MathField
         bind:this={field}
@@ -419,33 +584,26 @@
         {onselectmore}
         {onundo}
         {onredo}
-        {onfocus}
+        onfocus={entered}
         onblur={left}
       />
     {:else}
       {@html markup(src, display, marks)}
     {/if}
   </span>
-  {#if reading && (display || asked)}
-    <ReadingView
-      reading={said}
-      typing={editing && typing}
-      compact={!display}
-      {asked}
-      {onadd}
-    />
+  {#if below}
+    <span class="under">{@render answer()}{@render tools()}</span>
+  {:else if display}
+    {#if reading}{@render answer()}{/if}
+    {@render tools()}
+  {:else if reading && asked}
+    {@render answer()}
   {/if}
-  {#if display}
-    {#if slides}
-      <span class="beside">{@render slider()}</span>
-    {:else if acts}
-      <span class="beside">{@render actions()}</span>
-    {/if}
-  {:else if over && !editing && (slides || acts || (reading && !asked && says))}
+  {#if !display && near && (slides || acts || (reading && !asked && says))}
     <!-- a sentence stays a sentence; what the board says about its formulas waits underneath -->
     <span class="peek" data-grab>
       <span class="floating">
-        {#if reading && !asked}<ReadingView reading={said} {onadd} />{/if}
+        {#if reading && !asked}<ReadingView reading={said} {src} {onadd} />{/if}
         {#if slides}{@render slider()}{:else if acts}{@render actions()}{/if}
       </span>
     </span>
@@ -468,14 +626,23 @@
     white-space: nowrap;
   }
 
-  /* inside a sentence the answer stays close, like a word */
-  .line:not(.display) {
+  .display.tall {
+    margin-block: 0.15em;
+  }
+
+  /* inside a sentence the answer stays close, like a word, and after an equals sign too */
+  .line:not(.display),
+  .line.asked {
     gap: 0 0.3em;
   }
 
   .editable .formula {
-    min-width: 0.6em;
     cursor: text;
+  }
+
+  /* only an empty one: others can be narrower than this, and must not push the words after them */
+  .editable .empty {
+    min-width: 0.6em;
   }
 
   .line :global([data-mark]) {
@@ -518,6 +685,30 @@
     padding-left: 0.6em;
     translate: 0 -50%;
     animation: appear var(--fast);
+  }
+
+  .below {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .under {
+    position: relative;
+    display: inline-flex;
+    align-items: baseline;
+    max-width: 100%;
+    white-space: normal;
+  }
+
+  .under > :global(.reading) {
+    white-space: normal;
+  }
+
+  /* the first of its labels has room around it, to be hit more easily */
+  .settings {
+    display: inline-flex;
+    margin-left: -0.3em;
   }
 
   @keyframes appear {

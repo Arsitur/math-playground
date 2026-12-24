@@ -86,6 +86,7 @@ export function knowKinds(): void {
     resize: 'width',
     inside: true,
     lines: (o) => (o.doc.content ?? []).map((n, i) => ({ id: String(n.attrs?.id), src: String(n.attrs?.src), order: i })),
+    words: (o) => (o.doc.content ?? []).map((n) => String(n.attrs?.src)).join('\n'),
     rename: (o, fresh) => ({
       ...o,
       doc: {

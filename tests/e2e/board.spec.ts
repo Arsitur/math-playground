@@ -260,6 +260,25 @@ test('copies between boards, and lists, finds, renames and deletes them', async 
   await expect(page.locator('.card')).toHaveCount(1);
 });
 
+test('text from somewhere else becomes a note, and one undo takes it away', async ({ page }) => {
+  await page.mouse.move(500, 400);
+  await page.evaluate(() => {
+    const clipboardData = new DataTransfer();
+    clipboardData.setData('text/plain', 'The area under a curve\nis a sum of thin rectangles');
+    const event = new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true });
+    document.body.dispatchEvent(event);
+  });
+  await expect(page.getByText('is a sum of thin rectangles')).toBeVisible();
+  const [note, ...others] = await desk.objects();
+  expect(note.type).toBe('note');
+  expect(others).toEqual([]);
+  // selected, and nobody is left writing in it
+  expect(await desk.selected()).toEqual([note.id]);
+  await expect(page.getByRole('textbox', { name: 'Note' })).toHaveCount(0);
+  await page.keyboard.press('Control+z');
+  expect(await desk.objects()).toEqual([]);
+});
+
 test('exports a board and reads it back, and explains a file that is not one', async ({ page }) => {
   await page.keyboard.press('y');
   await desk.drag([300, 300], [600, 320]);
@@ -312,6 +331,39 @@ test('everything can be found and done from the keyboard', async ({ page }) => {
   await expect(list).toBeHidden();
   // Escape only closed what was on top
   expect(await desk.selected()).toHaveLength(1);
+});
+
+test('one thing that cannot be shown does not take the others along', async ({ page }) => {
+  const swap = (broken: boolean) =>
+    page.evaluate(
+      async ([file, broken]) => {
+        const { findKind, register } = await import(file as string);
+        const kind = findKind('shape');
+        const view = () => {
+          throw new Error('broken on purpose');
+        };
+        register(broken ? { ...kind, view, whole: kind.view } : { ...kind, view: kind.whole });
+      },
+      ['/src/lib/objects/registry.ts', broken] as const
+    );
+  await page.keyboard.press('r');
+  await desk.drag([300, 300], [500, 400]);
+  await swap(true);
+  await page.keyboard.press('o');
+  await desk.drag([600, 300], [900, 400]);
+  const [whole, broken] = await desk.objects();
+  await expect(page.locator(`[data-object="${broken.id}"]`)).toContainText('cannot be shown');
+  await expect(page.locator(`[data-object="${whole.id}"] rect`)).toBeVisible();
+
+  // it is an object like any other, and gets another chance when it changes
+  await swap(false);
+  await desk.drag([750, 350], [750, 500]);
+  expect((await desk.objects())[1]).toMatchObject({ id: broken.id, y: broken.y + 150 });
+  await expect(page.locator(`[data-object="${broken.id}"] ellipse`)).toBeVisible();
+
+  // whoever wrote the view is told
+  expect(problems.length).toBeGreaterThan(0);
+  problems = problems.filter((p) => !p.includes('broken on purpose'));
 });
 
 test('zooms around the pointer and never past its limits', async ({ page }) => {

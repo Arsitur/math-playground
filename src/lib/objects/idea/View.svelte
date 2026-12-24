@@ -11,8 +11,15 @@
 
   const editing = $derived(board.inside === object.id);
   const mood = $derived(MOODS.find((m) => m.value === object.mood));
-  // from far away the title is what one looks for, so it never gets smaller than this on screen
-  const size = $derived(Math.max(21, 14 / board.camera.rest));
+  /** How wide it is on the screen. */
+  const width = $derived(object.w * board.camera.rest);
+  // from far away the title is what one looks for, so it never gets smaller than this on screen,
+  // except where that would only cover the title of the idea around it
+  const size = $derived(
+    object.idea !== null && width < 120 ? 21 : Math.max(21, 14 / board.camera.rest)
+  );
+  // it may be longer than the idea, but not when others are likely to be right next to it
+  const longest = $derived(width < 64 ? object.w : Math.max(object.w, size * 8));
   // the same for its frame: a hairline that is thinner than a pixel disappears
   const line = $derived(Math.max(1.5, 1 / board.camera.rest));
 
@@ -57,7 +64,7 @@
   class="title"
   data-idea-title={object.id}
   style:font-size="{size}px"
-  style:max-width="{Math.max(object.w, size * 8)}px"
+  style:max-width="{longest}px"
 >
   {#if mood}
     {const Icon = $derived(mood.icon)}

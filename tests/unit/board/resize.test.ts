@@ -40,9 +40,17 @@ describe('handles', () => {
   });
 
   it('keep their distance on something tiny', () => {
-    const f = frameOf({ x: 50, y: 50, w: 2, h: 0 }, ['nw', 'ne', 'se', 'sw']);
+    const f = frameOf({ x: 50, y: 50, w: 2, h: 0 }, [real(rect(0, 0, 2, 0))]);
     expect(f.w).toBeGreaterThanOrEqual(16);
     expect(f.x + f.w / 2).toBe(51);
+  });
+
+  it('do not touch the letters of a note', () => {
+    const s = { x: 100, y: 100, w: 300, h: 60 };
+    const [text, other] = [frameOf(s, [real(note(0, 0))]), frameOf(s, [real(rect(0, 0))])];
+    expect(text.x).toBeLessThan(other.x);
+    expect(text.x + text.w).toBeGreaterThan(other.x + other.w);
+    expect([text.y, text.h]).toEqual([other.y, other.h]);
   });
 });
 

@@ -95,9 +95,10 @@ export class Log {
     this.#order = replay(this.#objects, this.#order, changes);
 
     if (last && this.#extends(last, changes, joins, at)) {
-      const start = reorder(before, last.changes, 0);
-      const places = orderDiff(start, this.#order);
-      const joined = join(last.changes, changes, places, this.#objects);
+      const start = () => reorder(before, last.changes, 0);
+      const joined = changes.some((c) => c.index)
+        ? join(last.changes, changes, orderDiff(start(), this.#order), this.#objects)
+        : amend(last.changes, changes);
       // "Add note" says more about a note that was made and then written in than "Write"
       const made = last.changes.some((c) => c.before === null);
       const step: Step = {
@@ -166,4 +167,20 @@ export function join(
     joined.push(index ? { id, before, after, index } : { id, before, after });
   }
   return joined;
+}
+
+/**
+ * The same when the second ones left the order alone. Text that finds its size is that simple, and
+ * it happens to each of the thousand notes that one import brought, while the camera is moving.
+ */
+export function amend(first: readonly Change[], second: readonly Change[]): Change[] {
+  const later = new Map(second.map((c) => [c.id, c.after]));
+  const joined: Change[] = [];
+  for (const c of first) {
+    const after = later.get(c.id);
+    if (after === undefined) joined.push(c);
+    else if (c.index || !same(c.before, after)) joined.push({ ...c, after });
+    later.delete(c.id);
+  }
+  return [...joined, ...second.filter((c) => later.has(c.id))];
 }

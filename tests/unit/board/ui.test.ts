@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { ago } from '../../../src/lib/ui/ago';
+import { excerpt, oneLine } from '../../../src/lib/ui/excerpt';
 import { fuzzy } from '../../../src/lib/ui/fuzzy';
 import { matches, shown, written, type KeyPress } from '../../../src/lib/ui/keys';
 import { placeBeside } from '../../../src/lib/ui/place';
@@ -80,6 +81,45 @@ describe('searching', () => {
     expect(fuzzy('camp', 'Câmp vectorial')?.at).toEqual([0, 1, 2, 3]);
     expect(fuzzy('integrală', 'Integrala definita')).not.toBeNull();
     expect(fuzzy('zf', 'Zoom to fit')?.at).toEqual([0, 8]);
+  });
+});
+
+describe('showing what was found', () => {
+  const found = (query: string, text: string) => excerpt(text, fuzzy(query, text)!.at);
+
+  it('marks the letters that matched', () => {
+    expect(found('ring', 'Each ring is thin')).toEqual([
+      { text: 'Each ', math: false, hit: false },
+      { text: 'ring', math: false, hit: true },
+      { text: ' is thin', math: false, hit: false }
+    ]);
+    expect(excerpt('Export board', [])).toEqual([{ text: 'Export board', math: false, hit: false }]);
+  });
+
+  it('gives formulas in one piece, to be drawn', () => {
+    const line = 'volume $4\\pi r^2$ and $$\\int f$$ too';
+    expect(found('pi', line)).toEqual([
+      { text: 'volume ', math: false, hit: false },
+      { text: '4\\pi r^2', math: true, hit: true },
+      { text: ' and ', math: false, hit: false },
+      { text: '\\int f', math: true, hit: false },
+      { text: ' too', math: false, hit: false }
+    ]);
+  });
+
+  it('starts shortly before the first match of a long text, never inside a formula', () => {
+    const long = `${'so many words '.repeat(12)}and here is the limit of it all`;
+    const text = found('limit', long).map((p) => p.text).join('');
+    expect(text).toMatch(/^… /);
+    expect(text).toContain('limit of it all');
+    expect(text.length).toBeLessThan(60);
+
+    const sum = `$${'a + '.repeat(20)}b$ = limit`;
+    expect(found('limit', sum)[0]).toMatchObject({ math: true, text: `${'a + '.repeat(20)}b` });
+  });
+
+  it('puts several lines on one', () => {
+    expect(oneLine('  Cut it\n  into   rings \n\n')).toBe('Cut it · into rings');
   });
 });
 

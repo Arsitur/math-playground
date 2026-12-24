@@ -32,6 +32,7 @@
     color: var(--faint);
     font: 500 24px/1.6 var(--font-board);
     text-align: center;
+    text-wrap: balance;
     pointer-events: none;
     user-select: none;
     -webkit-user-select: none;

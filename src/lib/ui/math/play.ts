@@ -1,4 +1,4 @@
-import { atPlace, decimalsNeeded, placeOnSlider, type Range } from './numbers';
+import { atPlace, decimalsNeeded, placeOnSlider, rounder, roundTo, type Range } from './numbers';
 
 /** Something that changes a number over time. Null: it has arrived. */
 export type Motion = (elapsed: number) => number | null;
@@ -21,19 +21,32 @@ export function bounce(value: number, range: Range, name?: string): Motion {
 
 /** Time to look at one step (ms). */
 const STEP = 700;
-const HALVINGS = 12;
+/** So often every piece is cut exactly in two. After that they are too thin to see it happen. */
+const HALVINGS = 4;
+/** The rest of the way goes over 0.02, 0.01, 0.005 …, so that a number to read is left behind. */
+const ROUND = 8;
 
 /**
- * Half as far from where it is going with every step, so that each step cuts every piece in two.
- * Towards infinity it doubles instead. Exact halves: 0.1 over 3 stays a whole number of pieces.
+ * About half as far from where it is going with every step, until it is exactly `near`. Towards
+ * infinity it doubles instead.
  */
-export function approach(from: number, to: number): Motion {
+export function approach(from: number, to: number, near = 0): Motion {
+  const far = Number.isFinite(to) ? from - to : 1 / from;
+  const sizes = [Math.abs(far)];
+  const steps = near > 0 ? 40 : HALVINGS + ROUND;
+  for (let i = 0; i < steps && sizes[i] > near; i++) {
+    const next = i < HALVINGS ? sizes[i] / 2 : rounder(sizes[i]);
+    sizes.push(Math.max(next, near));
+  }
   return (elapsed) => {
-    const step = Math.floor(elapsed / STEP);
-    if (step > HALVINGS) return null;
-    if (!Number.isFinite(to)) return from * 2 ** step;
-    const value = to + (from - to) / 2 ** step;
-    return decimalsNeeded(value) > 15 ? null : value;
+    const size = sizes[Math.floor(elapsed / STEP)];
+    if (!size) return null;
+    if (!Number.isFinite(to)) return roundTo(Math.sign(far) / size, 9);
+    const value = to + Math.sign(far) * size;
+    const places = Math.max(decimalsNeeded(to), decimalsNeeded(size));
+    // π/2 has no last digit: enough of them to see how close it is
+    const enough = places > 15 ? Math.max(0, Math.ceil(-Math.log10(size))) + 2 : places;
+    return enough > 15 ? null : roundTo(value, enough);
   };
 }
 

@@ -9,8 +9,9 @@ import { schema, type MarkName } from './schema';
 
 const { nodes, marks } = schema;
 
+/** Words that only partly have it get it everywhere, as the button for it says they do not. */
 export const toggle = (mark: 'strong' | 'em' | 'underline' | 'strike'): Command =>
-  toggleMark(marks[mark]);
+  toggleMark(marks[mark], null, { removeWhenPresent: false });
 
 /** Colours words and formulas; `ink` takes the colour away. */
 export const ink = (color: Color): Command => painted('color', color === 'ink' ? null : color);

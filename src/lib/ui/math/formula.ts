@@ -215,6 +215,7 @@ export class Formula {
 
   /** Draws now instead of on the next frame, so that a key and its glyph share one. */
   draw(): void {
+    this.field.toggleAttribute('data-empty', this.last === 0);
     this.#tighten();
     const field = inner(this.field);
     field.dirty = true;

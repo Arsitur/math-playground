@@ -42,7 +42,6 @@
     <rect
       width={object.w}
       height={object.h}
-      rx={Math.min(3, object.w / 2, object.h / 2)}
       stroke-dasharray={dash}
       class={{ fill: object.fill }}
     />

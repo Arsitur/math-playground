@@ -1,4 +1,5 @@
-import type { Part, Reading } from '../../math/world-types';
+import { COUNTING } from '../../math/ast';
+import type { Family, Part, Reading } from '../../math/world-types';
 import { isShape } from '../../math/value';
 import { numberLatex, numberText } from './numbers';
 import { countOf, familyText, isWordy, valueLatex } from './values';
@@ -11,8 +12,10 @@ export type Bit =
   | { k: 'math'; sign: '=' | ''; latex: string }
   /** Plain words: `3000 pieces`. */
   | { k: 'text'; text: string }
-  /** Less important than the rest: a remark, a guess. */
+  /** Less important than the rest: a remark. */
   | { k: 'aside'; text: string }
+  /** What it may be. Nothing has proven it. */
+  | { k: 'guess'; latex: string }
   /** The shape of a family of numbers. */
   | { k: 'spark'; data: Float64Array }
   | { k: 'verdict'; is: Mood; say: string }
@@ -29,6 +32,13 @@ export interface How {
   compact?: boolean;
   /** The line itself ends with `=`, so the answer does not have to start with one. */
   asked?: boolean;
+  /**
+   * What was found out late, see `lateIn`, and has not changed for a moment. The rest of it waits,
+   * because between two keys it would only flash by. Without this, everything is said at once.
+   */
+  calm?: ReadonlySet<string>;
+  /** The line as it is written. What only repeats it is not said. */
+  src?: string;
 }
 
 /** What to say about a line, from what the world knows about it. */
@@ -39,11 +49,29 @@ export function answersOf(reading: Reading, how: How = {}): Bit[] {
   return [{ ...first, sign: '' }, ...bits.slice(1)];
 }
 
+/**
+ * Everything in a reading that takes the board a moment to find out: other forms of a number,
+ * formulas, guesses, and that a name is missing. A value on its own is there at once.
+ */
+export function lateIn({ state, parts, problem }: Reading): string[] {
+  const found = parts.flatMap(({ exact, formula, hint }) => [exact, formula, hint?.latex]);
+  const late = found.filter((latex) => latex !== undefined);
+  return state === 'open' && late.length === 0 ? [missingIn(problem)] : late;
+}
+
+const missingIn = (problem: Reading['problem']): string => problem?.missing?.join(', ') ?? '';
+
+const isCalm = (text: string | undefined, { calm }: How): text is string =>
+  text !== undefined && (!calm || calm.has(text));
+
 function said(reading: Reading, how: How): Bit[] {
   switch (reading.state) {
     case 'empty':
-    case 'incomplete':
       return [];
+    case 'incomplete':
+      // somebody left it like this, and may wonder why it has no answer
+      if (!reading.problem || how.typing || how.compact) return [];
+      return [{ k: 'aside', text: reading.problem.message }];
     case 'error':
       if (how.typing) return [];
       return [{ k: 'problem', say: reading.problem?.message ?? 'This cannot be worked out.' }];
@@ -56,19 +84,42 @@ function said(reading: Reading, how: How): Bit[] {
 
 function openBits({ parts, problem }: Reading, how: How): Bit[] {
   // a formula was found all the same, so nothing has to be done about the names
-  const known = parts.flatMap((part) => (part.exact ? [exact(part.exact)] : []));
-  if (known.length > 0 || how.typing || how.compact) return known;
+  if (parts.some((part) => part.exact || part.hint)) {
+    return parts.flatMap((part) => (part.exact ? formBits(part.exact, how) : guessBits(part, how)));
+  }
+  if (how.typing || how.compact || !isCalm(missingIn(problem), how)) return [];
   const names = problem?.missing ?? [];
   if (names.length === 0) return problem ? [{ k: 'aside', text: problem.message }] : [];
   const say = names.length === 1 ? 'has no value yet' : 'have no value yet';
-  return [{ k: 'missing', say, names: names.map(nameLatex), offers: offersFor(names[0]) }];
+  return [{ k: 'missing', say, names: names.map(nameLatex), offers: offersFor(names[0], how) }];
 }
 
-/** The two ways to give a name something to be: one value, or many. */
-const offersFor = (name: string): string[] =>
-  [`${nameLatex(name)}=1`, `${nameLatex(name)}=0\\to3`];
+/** Two ways to give a name something to be: one value or many, or a rule where it is used like one. */
+function offersFor(name: string, { src = '' }: How): string[] {
+  const latex = nameLatex(name);
+  const line = bare(src);
+  const at = line.indexOf(`${latex}(`);
+  // the g in `\\log(` is not a name
+  const isRule = at >= 0 && !/[a-zA-Z]/.test(line[at - 1] ?? '');
+  if (isRule) return [`${latex}\\left(x\\right)=x^2`, `${latex}=1`];
+  return COUNTING.has(name) ? [`${latex}=5`, `${latex}=1\\to10`] : [`${latex}=1`, `${latex}=0\\to3`];
+}
 
 const exact = (latex: string): Bit => ({ k: 'math', sign: '=', latex });
+
+/** A formula that says more than the line itself, once it is sure. */
+const formBits = (latex: string | undefined, how: How): Bit[] =>
+  isCalm(latex, how) && !repeats(latex, how) ? [exact(latex)] : [];
+
+const bare = (latex: string): string =>
+  latex.replace(/\\(left|right|mleft|mright)(?![a-zA-Z])|\\[,:;! ]|\s/g, '');
+
+/** `(1,2)` as the answer to `v=(1,2)`. */
+function repeats(latex: string, { src }: How): boolean {
+  if (!src) return false;
+  const [said, written] = [bare(latex), bare(src)];
+  return written === said || written.endsWith(`=${said}`) || written.includes(`=${said},`);
+}
 
 function partBits(part: Part, how: How): Bit[] {
   const { kind, verdict } = part;
@@ -81,9 +132,14 @@ function partBits(part: Part, how: How): Bit[] {
     return [{ k: 'verdict', is: mood, say: verdict.say }];
   }
   const bits = kind === 'running' ? runningBits(part) : resultBits(part, how);
-  if (part.hint && !how.compact) bits.push({ k: 'aside', text: `looks like ${part.hint.text}` });
+  bits.push(...guessBits(part, how));
   if (!how.compact) for (const text of part.notes ?? []) bits.push({ k: 'aside', text });
   return bits;
+}
+
+function guessBits({ hint }: Part, how: How): Bit[] {
+  if (!hint || how.compact || !isCalm(hint.latex, how) || repeats(hint.latex, how)) return [];
+  return [{ k: 'guess', latex: hint.latex }];
 }
 
 const MOODS: Readonly<Record<NonNullable<Part['verdict']>['is'], Mood>> = {
@@ -104,39 +160,52 @@ function runningBits({ axes: [axis] }: Part): Bit[] {
 }
 
 function resultBits(part: Part, how: How): Bit[] {
-  const { value, family, total } = part;
-  if (family) {
-    if (how.compact) return total ? [{ k: 'text', text: totalText(total) }] : [];
-    const bits: Bit[] = [{ k: 'text', text: familyText(family) }];
+  const { formula, family } = part;
+  if (family) return familyBits(part, family, how);
+  // `ds/dt = 3t² + 3t dt + dt²` first, and then what that comes to
+  return [...(how.compact ? [] : formBits(formula, how)), ...valueBits(part, how)];
+}
+
+function familyBits(part: Part, family: Family, how: How): Bit[] {
+  const { total } = part;
+  if (how.compact && total) return [{ k: 'text', text: totalText(total) }];
+  const bits = formBits(part.exact, how);
+  if (!how.compact) {
+    bits.push({ k: 'text', text: familyText(family) });
     if (family.data instanceof Float64Array && family.dims.length === 1 && family.data.length > 1) {
       bits.push({ k: 'spark', data: family.data });
     }
     if (total) bits.push({ k: 'text', text: totalText(total) });
-    return bits;
   }
-  if (value === undefined) return part.exact ? [exact(part.exact)] : [];
-  if (typeof value === 'number') return numberBits(value, part.exact);
+  return bits;
+}
+
+function valueBits(part: Part, how: How): Bit[] {
+  const { value, total } = part;
+  if (value === undefined) return formBits(part.exact, how);
+  if (typeof value === 'number') return numberBits(value, part.exact, how);
   if (typeof value === 'boolean') return [{ k: 'verdict', is: value ? 'yes' : 'no', say: String(value) }];
   if (isWordy(value)) {
-    if (part.exact) return [exact(part.exact)];
+    if (part.exact) return formBits(part.exact, how);
     if (!isShape(value) || how.compact) return [];
     const bits: Bit[] = [{ k: 'text', text: countOf([value]) }];
     if (total) bits.push({ k: 'text', text: totalText(total) });
     return bits;
   }
-  return [exact(part.exact ?? valueLatex(value))];
+  const latex = isCalm(part.exact, how) ? part.exact : valueLatex(value);
+  return repeats(latex, how) ? [] : [exact(latex)];
 }
 
-function numberBits(value: number, form: string | undefined): Bit[] {
+function numberBits(value: number, form: string | undefined, how: How): Bit[] {
   if (Number.isNaN(value)) return [{ k: 'text', text: 'not defined here' }];
   // 1.2 × 10⁻⁷ needs real superscripts
   const text = numberText(value);
   const plain: Bit = text.includes('10') && /[⁰¹²³⁴⁵⁶⁷⁸⁹]/.test(text)
     ? { k: 'math', sign: '=', latex: numberLatex(value) }
     : { k: 'number', sign: '=', text };
-  if (!form || form.replace(/\s/g, '') === numberLatex(value)) return [plain];
-  const about: Bit = { k: 'number', sign: '≈', text };
-  return [exact(form), about];
+  const other = form && bare(form) !== numberLatex(value) ? formBits(form, how) : [];
+  if (other.length === 0) return [plain];
+  return [...other, { k: 'number', sign: '≈', text }];
 }
 
 const totalText = ({ value, what }: NonNullable<Part['total']>): string =>
