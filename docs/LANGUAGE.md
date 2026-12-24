@@ -43,6 +43,24 @@ that one.
 **The axes of a plane have names too.** On axes `t` and `s`, `t^2` is a curve and `s < 2` a
 region. When there is a function `s`, then `s(t)` and `s'(t)` are still about it.
 
+**Letters next to each other** are multiplied: `ab` is `a` times `b`. On the left of an equals
+sign `ab = 5` gives something the name `ab`, except where it can only be about a product:
+
+| You write | It means |
+| --- | --- |
+| `ab = 5` with `a = 2`, `b = 3` | a claim about `a` times `b`: false, it is 6 |
+| `ab = ba`, `Av = λv` | about both letters, because they stand on their own on the other side |
+| `Ax = b` with a matrix `A` | an equation for `x` |
+| `AB = B - A`, `AB = segment(A, B)` | a name for what lies between two points |
+
+**`d`, `e` and `i` are letters like any other** where a line goes through the alphabet: in
+`[a, b; c, d]`, in `(ax + by, cx + dy)`, in a matrix from `a` to `i`. Everywhere else `dy` is a
+nudge, and `e` and `i` are the numbers they always are.
+
+**Functions are made of functions.** `f + g`, `f g`, `f'`, `|f|` and `f(g)` are functions again, so
+`(f g)'(2)` has a value and `h = f + g` can be called. Where only a number makes sense, as in
+`int_0^1 f dx`, `lim_{x->2} f` or `f dx`, a function means its value `f(x)`.
+
 ---
 
 ## 2. Running quantities
@@ -246,6 +264,36 @@ An equation that is not a definition is a claim, and the board checks it.
 "Always true" means it held at many points chosen to break it, or that the two sides reduce to
 the same expression. The board says which of the two it was.
 
+**A capital letter without a value may be a matrix**, and `u`, `v`, `w` may be vectors. What holds
+for numbers is tried with those as well, in the plane and in space.
+
+| You write | The board says |
+| --- | --- |
+| `A B = B A` | true for numbers, but not for matrices |
+| `(A B)^T = B^T A^T` | true for all matrices tried |
+| `A^2 = -I` | never true for numbers, but for some matrices, like `A = [0, -1; 1, 0]` |
+| `u . (u xx v) = 0` | true for vectors in space, but not for vectors in the plane |
+| `det(A) = A_{11} A_{22} - A_{12} A_{21}` | true for 2 × 2 matrices, but not for 3 × 3 matrices |
+
+**A function nobody has written stands for any function.** Rules that can be proven are, the
+others are tried with functions everybody knows.
+
+| You write | The board says |
+| --- | --- |
+| `(f g)' = f' g + f g'` | always true |
+| `(f g)' = f' g'` | not always: with `x²` and `x³` it is 5 and 6 at `x = 1` |
+| `f' = f` | true for some functions, like `f(x) = e^x`, but not for `f(x) = x²` |
+| `f(a b) = f(a) + f(b)` | true for some functions, like `f(x) = ln x`, but not for `f(x) = x²` |
+
+**Equations are solved**, also those for vectors, matrices and the numbers in front of them.
+
+| Given | You write | The board says |
+| --- | --- | --- |
+| `A = [2, 1; 1, 3]`, `b = (3, 4)` | `A x = b` | true for `x = (1, 1)` |
+| `B = [1, 2; 2, 4]` | `B v = λ v` | true for `λ = 5` with `v` along (1, 2), `λ = 0` with `v` along (2, −1) |
+| same | `B x = (1, 3)` | no `x` can make this true |
+| | `x (1, 3) + y (2, 4) = (5, 11)` | true for `x = 1`, `y = 2` |
+
 ---
 
 ## 8. Vectors, matrices, lists
@@ -261,7 +309,8 @@ the same expression. The board says which of the two it was.
 | `[1,2;3,4]^-1` | [-2, 1; 1.5, -0.5] |
 | `A^T` | transpose |
 | `\|v\|` | length |
-| `v_1`, `A_{1,2}` | entries, counted from 1 |
+| `v_1`, `A_{12}` | entries, counted from 1: row 1, column 2 |
+| `sum_k A_{1k} B_{k2}` | what stands in row 1, column 2 of `A B` |
 | `[1, 4, 9]` | a list |
 | `[1 ... 5]`, `[0, 0.5 ... 2]` | lists that count, both ends included |
 | `[1,2,3] + 1` | lists work member by member: [2, 3, 4] |
@@ -271,6 +320,10 @@ the same expression. The board says which of the two it was.
 | `reshape(v, 2, 3)` | the same numbers row by row, 2 by 3 |
 
 A function of several numbers accepts a vector: if `L(x, y)` then `L(w)` works for `w = (3, 2)`.
+
+**Matrices can be made of letters.** With `M = [a, b; c, d]`, `det M` is `ad - bc`, and `M^-1`,
+`M^2` and `M (x, y)` are written out as well. `v = (v_1, v_2)` names the entries, so `v . v` is
+`v_1^2 + v_2^2`. Next to a `v` that has a value, `v_1 = 5` is a claim about it.
 
 ---
 
@@ -294,3 +347,11 @@ A function of several numbers accepts a vector: if `L(x, y)` then `L(w)` works f
 A name that has no value is not an error. The line stays open, and if it can be simplified
 as a formula, it is (`d/dx x^3` gives `3x^2`). The board suggests giving the name a value or
 letting it run.
+
+**Three things that are no ordinary number** are told apart:
+
+| Expression | |
+| --- | --- |
+| `1/0`, `ln 0`, `tan(pi/2)` | not defined. So is everything built on them |
+| `lim_{x->0} 1/x^2`, `sum_{n=1}^oo 1/n` | ∞: it grows without end |
+| `200!` | 7.886579 × 10^374, which is only too large for a computer's numbers |

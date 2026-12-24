@@ -8,6 +8,9 @@ const near = (x: unknown, y: number, digits = 1e-9) => {
   expect(Math.abs((x as number) - y)).toBeLessThanOrEqual(digits * Math.max(1, Math.abs(y)));
 };
 
+/** What the board says about a claim. */
+const says = (line: string, ...given: string[]): string | undefined => new Sheet(...given).part(line).verdict?.say;
+
 describe('1. Naming things', () => {
   test('a = 2 is a number that can be dragged', () => {
     const { kind, tune, value, name } = new Sheet().part('a = 2');
@@ -75,6 +78,29 @@ describe('1. Naming things', () => {
     expect(sheet.part('a', { owner: 'mine', idea: 'inner', ...at(900) }).value).toBe(4);
     sheet.write('g(a) = 10a', { owner: 'open' });
     expect(sheet.part('g(5)', { owner: 'open' }).value).toBe(50);
+  });
+
+  test('letters next to each other are a product, or a name on the left of =', () => {
+    expect(new Sheet('ab = 5').number('ab')).toBe(5);
+    const sheet = new Sheet('a = 2', 'b = 3');
+    expect(sheet.read(sheet.tex('ab=5')).parts[0].verdict!.say).toBe('false: 6 and 5, off by 1');
+    expect(says('ab = ba')).toBe('always true');
+    expect(new Sheet('A = (1, 2)', 'B = (4, 6)', 'AB = B - A').value('AB')).toEqual([3, 4]);
+  });
+
+  test('d, e and i are letters where a line goes through the alphabet', () => {
+    const sheet = new Sheet('M = [a, b; c, d]', 'v = (x, y)');
+    expect(sheet.part('M v = (ax + by, cx + dy)').verdict).toMatchObject({ is: 'always' });
+    expect(new Sheet('N = [a, b, c; d, e, f; g, h, i]').ask('trace(N)').parts[0].exact).toBe('a+e+i');
+    near(new Sheet('x = 3', 'dx = 0.01').number('d(x^2)'), 0.0601);
+  });
+
+  test('functions are made of functions', () => {
+    const sheet = new Sheet('f(x) = x^2', 'g(x) = 2x + 1', 'h = f + g');
+    expect(sheet.number('h(3)')).toBe(16);
+    expect(sheet.number("(f g)'(2)")).toBe(4 * 5 + 4 * 2);
+    near(sheet.number('int_0^1 f dx'), 1 / 3);
+    expect(sheet.number('lim_{x->2} f')).toBe(4);
   });
 
   test('defining twice in one note is a claim', () => {
@@ -434,6 +460,27 @@ describe('7. Claims', () => {
     expect(sheet.ask('b = 1 + 1 = 3').parts[1].verdict).toMatchObject({ is: 'false' });
   });
 
+  test.each<[string, string, ...string[]]>([
+    ['A B = B A', 'true for numbers, but not for matrices'],
+    ['(A B)^T = B^T A^T', 'true for all matrices tried'],
+    ['A^2 = -I', 'never true for numbers, but for some matrices, like A = [0, −1; 1, 0]'],
+    ['u . (u xx v) = 0', 'true for vectors in space, but not for vectors in the plane'],
+    ['det(A) = A_{11} A_{22} - A_{12} A_{21}', 'true for 2 × 2 matrices, but not for 3 × 3 matrices'],
+    ["(f g)' = f' g + f g'", 'always true'],
+    [
+      "(f g)' = f' g'",
+      'true for constant functions, but not always: with f(x) = x², g(x) = x³ it is 5 and 6 at x = 1'
+    ],
+    ["f' = f", 'true for some functions, like f(x) = e^x, but not for f(x) = x²'],
+    ['f(a b) = f(a) + f(b)', 'true for some functions, like f(x) = ln x, but not for f(x) = x²'],
+    ['A x = b', 'true for x = (1, 1)', 'A = [2, 1; 1, 3]', 'b = (3, 4)'],
+    ['B v = λ v', 'true for λ = 5 with v along (1, 2), λ = 0 with v along (2, −1)', 'B = [1, 2; 2, 4]'],
+    ['B x = (1, 3)', 'no x can make this true', 'B = [1, 2; 2, 4]'],
+    ['x (1, 3) + y (2, 4) = (5, 11)', 'true for x = 1, y = 2']
+  ])('%s: %s', (line, answer, ...given) => {
+    expect(says(line, ...given)).toBe(answer);
+  });
+
   test('false for every dr, true in the end', () => {
     const sheet = new Sheet('r = 0 -> 3', 'dr = 0.1');
     expect(sheet.part('sum 2 pi r dr = 9 pi').verdict).toMatchObject({ is: 'limit' });
@@ -520,6 +567,18 @@ describe('8. Vectors, matrices, lists', () => {
     expect(sheet.number('M_{2,1}')).toBe(4);
   });
 
+  test('entries, and matrices made of letters', () => {
+    const sheet = new Sheet('A = [1, 2; 3, 4]', 'B = [0, 1; 1, 1]', 'v = (3, 4)');
+    expect(sheet.number('A_{12}')).toBe(2);
+    expect(sheet.number('sum_k A_{1k} B_{k2}')).toBe(3);
+    expect(sheet.part('v_1 = 5').verdict).toMatchObject({ is: 'false' });
+    const letters = new Sheet('M = [a, b; c, d]', 'w = (w_1, w_2)');
+    const formula = (text: string) => letters.ask(text).parts[0].exact;
+    expect(formula('det(M)')).toBe('ad-bc');
+    expect(formula('M^-1')).toBe('\\frac{1}{ad-bc}\\begin{bmatrix}d&-b\\\\-c&a\\end{bmatrix}');
+    expect(formula('w . w')).toBe('w_{1}^{2}+w_{2}^{2}');
+  });
+
   test('a function of several numbers accepts a vector', () => {
     const sheet = new Sheet('L(x, y) = x y', 'w = (3, 2)');
     expect(sheet.number('L(w)')).toBe(6);
@@ -591,5 +650,13 @@ describe('10. When something is missing', () => {
     const { state, problem } = new Sheet().ask('2a + b');
     expect(state).toBe('open');
     expect(problem!.missing).toEqual(['a', 'b']);
+  });
+
+  test('not defined, without end, and too large', () => {
+    const sheet = new Sheet();
+    for (const nowhere of ['1/0', 'ln 0', 'tan(pi/2)']) expect(sheet.number(nowhere)).toBeNaN();
+    expect(sheet.number('lim_{x->0} 1/x^2')).toBe(Infinity);
+    expect(sheet.number('sum_{n=1}^oo 1/n')).toBe(Infinity);
+    expect(sheet.part('200!').exact).toBe('7.886579 \\times 10^{374}');
   });
 });
