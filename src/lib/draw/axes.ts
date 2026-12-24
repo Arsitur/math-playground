@@ -152,14 +152,20 @@ export function paintNumbers(ctx: Ctx, frame: Frame, look: AxesLook, colors: Col
     }
   }
   const ink = { colors, color: colors.ink };
-  const [first, second] = look.names;
-  if (hasX) paintText(ctx, first, w - 8, oy + (isLow ? -16 : 17), ink, { size: NAME, italic: true });
-  if (hasY) {
-    const isRight = ox > w - 26;
-    paintText(ctx, second, ox + (isRight ? -13 : 13), 9, ink, {
-      size: NAME,
-      italic: true,
-      align: isRight ? 'right' : 'left'
-    });
-  }
+  axisNames(frame).forEach((at, k) => {
+    if (at) paintText(ctx, look.names[k], at.x, at.y, ink, { size: NAME, italic: true, align: at.align });
+  });
+}
+
+/** Where the axes have their names. Nothing for an axis that is not on the picture. */
+export function axisNames(frame: Frame) {
+  const { w, h } = frame;
+  const { ox, oy, hasX, hasY } = crossing(frame, frame);
+  const isRight = ox > w - 26;
+  return [
+    hasX ? ({ x: w - 8, y: oy + (oy > h - 22 ? -16 : 17), align: 'center' } as const) : null,
+    hasY
+      ? ({ x: ox + (isRight ? -13 : 13), y: 9, align: isRight ? 'right' : 'left' } as const)
+      : null
+  ];
 }

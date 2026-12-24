@@ -566,8 +566,8 @@ suite('laws', () => {
     maxLength: 9
   });
 
-  test('det(A Aᵀ) is the square of det(A)', () => {
-    fc.assert(
+  test('det(A Aᵀ) is the square of det(A)', async () => {
+    await fc.assert(
       fc.property(threeByThree, (a) => {
         const product = run('apply', a, run('transpose', a));
         expect(run('det', product)).toBeCloseTo((run('det', a) as number) ** 2, 5);
@@ -575,8 +575,8 @@ suite('laws', () => {
     );
   });
 
-  test('rank and kernel share the columns', () => {
-    fc.assert(
+  test('rank and kernel share the columns', async () => {
+    await fc.assert(
       fc.property(threeByThree, (a) => {
         const kernel = run('kernel', a) as ListValue;
         expect((run('rank', a) as number) + kernel.items.length).toBe(3);
@@ -585,8 +585,8 @@ suite('laws', () => {
     );
   });
 
-  test('turning keeps area and length', () => {
-    fc.assert(
+  test('turning keeps area and length', async () => {
+    await fc.assert(
       fc.property(fc.double({ min: -9, max: 9, noNaN: true }), (a) => {
         const corner = make.polygon([O, [3, 0], [3, 1], [1, 1], [1, 4], [0, 4]]);
         const turned = run('rotate', corner, a, v(1, 1));
@@ -596,8 +596,8 @@ suite('laws', () => {
     );
   });
 
-  test('softmax gives chances, and does not mind a shift', () => {
-    fc.assert(
+  test('softmax gives chances, and does not mind a shift', async () => {
+    await fc.assert(
       fc.property(scores, fc.integer({ min: -100, max: 100 }), (xs, by) => {
         const p = run('softmax', vector(xs));
         expect(run('sum', p)).toBeCloseTo(1, 12);
@@ -610,8 +610,8 @@ suite('laws', () => {
     );
   });
 
-  test('diff undoes cumsum, and sorting changes no total', () => {
-    fc.assert(
+  test('diff undoes cumsum, and sorting changes no total', async () => {
+    await fc.assert(
       fc.property(fc.array(number, { minLength: 1 }), (xs) => {
         const total = run('cumsum', list(xs));
         expect(run('diff', total)).toEqual(list(xs.slice(1)));

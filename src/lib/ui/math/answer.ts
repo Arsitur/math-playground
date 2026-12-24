@@ -3,7 +3,7 @@ import type { Family, Part, Reading } from '../../math/world-types';
 import { isShape } from '../../math/value';
 import { numberLatex, numberText } from './numbers';
 import { countOf, familyText, isWordy, valueLatex } from './values';
-import { nameLatex } from './words';
+import { nameLatex } from '../../math/parse';
 
 /** One thing said about a line. The view only has to draw these, in this order. */
 export type Bit =

@@ -112,12 +112,19 @@ function partFor(world: World, entry: Entry, quick: boolean): Part {
     case 'show': {
       const kind = role === 'value' ? 'definition' : 'expression';
       const part: Part = { kind, name, axes: [] };
-      if (open || bound!.arity > 0) {
-        if (quick || bound!.arity > 0) return part;
+      const { arity, axes, reads } = bound!;
+      if (arity > 0) {
+        // what is written next to axes and does not mention them is a value like any other
+        const isValue = !open && !axes.length && !reads.some((slot) => slot < arity);
+        if (!isValue) return part;
+        return valuePart(world, entry, part, quick, plotted(world, entry, bound!, [])());
+      }
+      if (open) {
+        if (quick) return part;
         return { ...part, exact: clearer(world, entry), hint: patternOf(world, entry) };
       }
       const notes = notesOnNudges(entry);
-      if (bound!.axes.length) return familyPart(world, entry, { ...part, notes }, quick);
+      if (axes.length) return familyPart(world, entry, { ...part, notes }, quick);
       return valuePart(world, entry, { ...part, notes }, quick);
     }
   }
@@ -125,8 +132,14 @@ function partFor(world: World, entry: Entry, quick: boolean): Part {
 
 // ------------------------------------------------------------------ one value
 
-function valuePart(world: World, entry: Entry, part: Part, quick: boolean): Part {
-  const { value, body, line } = entry;
+function valuePart(
+  world: World,
+  entry: Entry,
+  part: Part,
+  quick: boolean,
+  value = entry.value
+): Part {
+  const { body, line } = entry;
   const said: Part = { ...part, value };
   if (isShape(value)) said.total = totalOfShapes([value]);
   if (!quick && body && isAboutChange(world, line, body)) {

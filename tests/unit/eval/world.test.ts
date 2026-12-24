@@ -320,6 +320,32 @@ describe('lines that show another line', () => {
   });
 });
 
+describe('a line that is written next to axes', () => {
+  const beside = (sheet: Sheet, src: string) => sheet.read(sheet.write(src, { coords: ['x', 'y'] })).parts[0];
+
+  test('is worth something when it does not mention them', () => {
+    const sheet = new Sheet('f(x) = x^2', 'a = 2', 'x = 0 -> 3');
+    expect(beside(sheet, 'a + 1').value).toBe(3);
+    const area = beside(sheet, 'int_0^a f(x) dx');
+    expect(area.value).toBeCloseTo(8 / 3, 12);
+    expect(area.exact).toBe('\\frac{8}{3}');
+  });
+
+  test('is a curve when it does', () => {
+    const sheet = new Sheet('a = 2');
+    expect(beside(sheet, 'a x')).not.toHaveProperty('value');
+    expect(beside(sheet, 'b + 1')).not.toHaveProperty('value');
+  });
+
+  test('follows the names in it', () => {
+    const sheet = new Sheet('a = 2');
+    const id = sheet.write('a^2', { coords: ['x', 'y'] });
+    expect(sheet.read(id).parts[0].value).toBe(4);
+    sheet.rewrite('line0', 'a = 3');
+    expect(sheet.read(id).parts[0].value).toBe(9);
+  });
+});
+
 describe('the axes a line would choose for itself', () => {
   const axes = (...lines: string[]) => {
     const sheet = new Sheet(...lines);

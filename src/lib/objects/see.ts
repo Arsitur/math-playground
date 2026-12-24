@@ -1,19 +1,12 @@
-import type { Component } from 'svelte';
-import { see } from '../ui/math/see.svelte';
+import { see, type Sight } from '../ui/math/see.svelte';
 
-/** A way to look at a line of math: on a plane, in space, as a table … */
-export interface Way {
-  id: string;
-  /** What a click does: "On a plane". */
-  label: string;
-  icon: Component<{ size?: number | string; strokeWidth?: number | string }>;
+/** A way to look at a line of math that some kind of object offers: on a plane, as a table … */
+export interface Way extends Sight {
   /**
    * How well it suits a line: 0 when there is nothing to see, 1 when it can be done, 2 when it is
    * what most people would mean. Must be quick, it is asked whenever a pointer passes by.
    */
   rank(line: string): 0 | 1 | 2;
-  /** Shows the line on the board, next to where it is written. */
-  show(line: string): void;
 }
 
 const ways = new Map<string, Way>();
@@ -29,4 +22,4 @@ export const waysFor = (line: string): Way[] =>
     .sort((a, b) => b.rank - a.rank)
     .map(({ way }) => way);
 
-see.it = (line) => waysFor(line)[0]?.show(line);
+see.ways = waysFor;

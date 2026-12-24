@@ -6,7 +6,6 @@
   gets a slider. Used by notes, planes and tables alike: whoever shows it keeps the source.
 -->
 <script lang="ts">
-  import Eye from '@lucide/svelte/icons/eye';
   import Shrink from '@lucide/svelte/icons/chevrons-down-up';
   import { flushSync, onDestroy, untrack } from 'svelte';
   import { board, live } from '../../board/current.svelte';
@@ -76,8 +75,8 @@
     onblur?: () => void;
     /** Adds a line above this one: the board offers to give a name a value. */
     onadd?: (latex: string) => void;
-    /** "See it". Without it, whatever is in `see.it` is used. With null it is not offered. */
-    onsee?: ((line: string, from: Element) => void) | null;
+    /** Offers the ways in which it can be looked at. Off where it is being looked at already. */
+    offers?: boolean;
     /** A number was clicked, not dragged. */
     ontap?: (e: PointerEvent) => void;
   }
@@ -103,7 +102,7 @@
     onfocus,
     onblur,
     onadd,
-    onsee,
+    offers = true,
     ontap
   }: Props = $props();
 
@@ -445,9 +444,9 @@
   // ——— what else can be done with it ———
 
   const says = $derived(answersOf(said, { src }).length > 0);
-  const show = $derived(onsee === undefined ? see.it : onsee);
   const nudge = $derived(near && said.state === 'ok' ? nudgeOf(said) : undefined);
-  const acts = $derived(near && !slides && said.state === 'ok' && !!(show || nudge));
+  const ways = $derived(offers && near && !slides && said.state === 'ok' ? see.ways(id) : []);
+  const acts = $derived(near && !slides && said.state === 'ok' && (ways.length > 0 || !!nudge));
   /** Otherwise the field would close, and take the button away before it is let go. */
   const keepFocus = (e: MouseEvent) => e.preventDefault();
 
@@ -527,19 +526,19 @@
 
 {#snippet actions()}
   <span class="acts" data-grab>
-    {#if show}
+    {#each ways as { id: way, label, icon: Icon, show } (way)}
       <button
         type="button"
         onmousedown={keepFocus}
         onclick={() => {
           leaveKeys();
-          if (root) show(id, root);
+          show(id);
         }}
-        {@attach tip('See it')}
+        {@attach tip(label)}
       >
-        <Eye size="1.1em" strokeWidth={1.75} /><span class="hidden">See it</span>
+        <Icon size="1.1em" strokeWidth={1.75} /><span class="hidden">{label}</span>
       </button>
-    {/if}
+    {/each}
     {#if nudge}
       <button
         type="button"

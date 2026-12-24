@@ -132,20 +132,6 @@ export function lettersOf(command: string): string | undefined {
 /** Can stand on the left of a definition as it is: `\theta`, `d\theta`, but not `\sum`. */
 export const isName = (pieces: readonly Piece[]): boolean => pieces.every((p) => p.greek === true);
 
-/** A name as it would be typed, in LaTeX: `x_0`, `theta`, `dtheta`, `v_max`. */
-export function nameLatex(name: string): string {
-  const greek = (text: string): string | undefined => {
-    const word = words.get(text);
-    return word?.greek ? word.latex : undefined;
-  };
-  const part = (text: string): string => {
-    const nudged = text[0] === 'd' ? greek(text.slice(1)) : undefined;
-    return greek(text) ?? (nudged ? `d${nudged}` : text);
-  };
-  const [base, ...below] = name.split('_');
-  return below.length > 0 ? `${part(base)}_{${below.map(part).join(',')}}` : part(base);
-}
-
 const piece = (text: string, word: Word): Piece =>
   word.greek ? { text, latex: word.latex, greek: true } : { text, latex: word.latex };
 

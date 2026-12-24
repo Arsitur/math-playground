@@ -93,9 +93,11 @@ export class Scene {
   });
 
   /** Everything there is to paint, back to front. */
-  readonly drawn = $derived.by((): Drawn[] =>
-    this.#rows.flatMap((row) => (row.hidden ? [] : this.#draw(row)))
-  );
+  readonly drawn = $derived.by((): Drawn[] => {
+    const all = this.#rows.flatMap((row) => (row.hidden ? [] : this.#draw(row)));
+    const edges = all.filter(({ view }) => view.edge);
+    return edges.length ? [...edges, ...all.filter(({ view }) => !view.edge)] : all;
+  });
 
   /** There is a map on it, which can be played. */
   readonly moves = $derived(this.drawn.some(({ view }) => view.k === 'map'));

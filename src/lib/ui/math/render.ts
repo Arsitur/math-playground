@@ -1,5 +1,6 @@
 import { convertLatexToMarkup } from 'mathlive';
 import type { Span } from '../../math/ast';
+import { paint } from '../../math/parse';
 
 /** Something to point out in a line: a name in its colour, a number that can be dragged. */
 export interface Mark {
@@ -39,32 +40,18 @@ export function markup(latex: string, display: boolean, marks: readonly Mark[] =
   return html;
 }
 
-/**
- * Wraps the marked parts so that they can be found and coloured, and closes the gaps before
- * brackets. There are no braces around a mark: they would make it one block and take away the
- * space around the signs next to it.
- */
+/** Marks the parts so that they can be found and coloured, and closes the gaps before brackets. */
 export function prepare(latex: string, marks: readonly Mark[]): string {
-  const edits = tightBrackets(latex).map((at) => ({ from: at, to: at, text: 'm' }));
-  for (const { at, color, id } of marks) {
-    const [from, to] = at;
-    if (to <= from || to > latex.length) continue;
-    let text = latex.slice(from, to);
-    if (id !== undefined) text = `\\htmlData{mark=${id},grab=1}{${text}}`;
-    if (color) text = `\\textcolor{${color}}{${text}}`;
-    // x^2 takes one thing for its power
-    if (/[\^_]\s*$/.test(latex.slice(0, from))) text = `{${text}}`;
-    edits.push({ from, to, text });
-  }
-  edits.sort((a, b) => a.from - b.from);
+  const painted = marks.length
+    ? paint(latex, marks.map(({ id, ...mark }) => (id === undefined ? mark : { ...mark, id: `${id},grab=1` })))
+    : latex;
   let out = '';
   let done = 0;
-  for (const { from, to, text } of edits) {
-    if (from < done) continue;
-    out += latex.slice(done, from) + text;
-    done = to;
+  for (const at of tightBrackets(painted)) {
+    out += `${painted.slice(done, at)}m`;
+    done = at;
   }
-  return out + latex.slice(done);
+  return out + painted.slice(done);
 }
 
 const VALUES =

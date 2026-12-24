@@ -21,7 +21,6 @@ end to write in. A line that lives in a note is the same line here: changing it 
   import IconButton from '../../ui/IconButton.svelte';
   import type { Exit } from '../../ui/math/field';
   import MathLine from '../../ui/math/MathLine.svelte';
-  import ReadingView from '../../ui/math/ReadingView.svelte';
   import { markup } from '../../ui/math/render';
   import Popover from '../../ui/Popover.svelte';
   import Segmented from '../../ui/Segmented.svelte';
@@ -142,7 +141,7 @@ end to write in. A line that lives in a note is the same line here: changing it 
         {/if}
       {/if}
       <div class="what">
-        <div class="formula">
+        <div class="line">
           {#if isNew && hint && writing !== next}
             <span class="hint">{@html markup(hint, true)}</span>
           {/if}
@@ -150,8 +149,9 @@ end to write in. A line that lives in a note is the same line here: changing it 
             bind:this={fields[row.id]}
             id={what.id}
             src={what.src}
-            reading={false}
-            onsee={() => {}}
+            reading={isNew ? false : 'below'}
+            offers={false}
+            onadd={(latex) => add(i, latex)}
             onchange={(src) => write(row, src)}
             onenter={() => enter(i)}
             onexit={(way) => exit(i, way)}
@@ -164,16 +164,6 @@ end to write in. A line that lives in a note is the same line here: changing it 
             onblur={() => done(row)}
           />
         </div>
-        {#if !isNew}
-          <div class="reading">
-            <ReadingView
-              reading={live.read(row.id)}
-              typing={writing === row.id}
-              src={what.src}
-              onadd={(latex) => add(i, latex)}
-            />
-          </div>
-        {/if}
       </div>
       {#if !isNew}
         <div class="acts">
@@ -228,7 +218,7 @@ end to write in. A line that lives in a note is the same line here: changing it 
     grid-template-columns: auto minmax(0, 1fr) auto;
     align-items: start;
     gap: 6px;
-    padding: 5px 4px 5px 8px;
+    padding: 2px 4px 2px 8px;
     border-radius: var(--r-s);
   }
 
@@ -270,38 +260,32 @@ end to write in. A line that lives in a note is the same line here: changing it 
     opacity: 0.45;
   }
 
-  .formula {
+  .line {
     position: relative;
-    min-height: 28px;
-    overflow-x: auto;
-    overflow-y: hidden;
-    padding: 2px 0;
+    min-height: 32px;
     font-family: var(--font-board);
     font-size: 18px;
-    scrollbar-width: none;
   }
 
   .hint {
     position: absolute;
+    padding: 2px 0;
     color: var(--faint);
     pointer-events: none;
   }
 
   /* everywhere in the row is a place to start writing */
-  .formula :global(.line) {
-    min-width: 100%;
+  .line :global([data-line]) {
+    width: 100%;
   }
 
-  .formula :global(.line > .formula) {
-    min-width: 100%;
-  }
-
-  .reading {
-    font-size: 15px;
-  }
-
-  .reading :global(.reading) {
-    white-space: normal;
+  /* a formula that is too long can be moved, and what is said about it stays in its place */
+  .line :global([data-line] > .formula) {
+    width: 100%;
+    overflow-x: auto;
+    overflow-y: hidden;
+    padding: 2px 0;
+    scrollbar-width: none;
   }
 
   .acts {

@@ -13,7 +13,10 @@ export function curve({ f, along, name }: ViewOf<'curve'>, setting: Setting): Pi
   const area = once(() => toPath2D(traced.paths.map((p) => toAxis(p, frame, along))));
   const other = setting.name ?? setting.names[along === 'x' ? 1 : 0];
   return {
-    ...(as === 'fill' && { fill: (ctx, b) => fillSides(ctx, area(), frame, along, b) }),
+    ...(as === 'fill' && {
+      fill: (ctx, b) => fillSides(ctx, area(), frame, along, b),
+      covers: under(f, frame, along)
+    }),
     line(ctx, b) {
       stroke(ctx, line(), b);
       drawHoles(ctx, traced.holes, b);
@@ -34,14 +37,24 @@ export function area({ f, along, from, to }: ViewOf<'area'>, { frame }: Setting)
   const [start, end] = along === 'x' ? [w.x0, w.x1] : [w.y0, w.y1];
   const [low, high] = [Math.max(Math.min(from, to), start), Math.min(Math.max(from, to), end)];
   if (!(high > low)) return {};
-  const { paths } = graph((u) => (u >= low && u <= high ? f(u) : NaN), frame, along, [low, high]);
+  const inside = (u: number) => (u >= low && u <= high ? f(u) : NaN);
+  const { paths } = graph(inside, frame, along, [low, high]);
   const shape = once(() => toPath2D(paths.map((p) => toAxis(p, frame, along))));
   return {
     fill(ctx, b) {
       fillSides(ctx, shape(), frame, along, b);
-    }
+    },
+    covers: under(inside, frame, along)
   };
 }
+
+/** Whether a place is between the axis and the values of `f`. */
+const under = (f: (u: number) => number, frame: Frame, along: 'x' | 'y') => (x: number, y: number) => {
+  const [u, v] = [frame.u(x), frame.v(y)];
+  const [input, height] = along === 'x' ? [u, v] : [v, u];
+  const value = f(input);
+  return height > 0 ? height < value : height > value;
+};
 
 export function trace({ f, domain, name }: ViewOf<'trace'>, { frame, names }: Setting): Picture {
   const traced = path(f, frame, domain);

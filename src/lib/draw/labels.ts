@@ -159,14 +159,35 @@ function covered(paths: readonly Path[], { x, y, w, h }: Box): number {
   return length;
 }
 
+/** What a name should keep clear of. */
+export interface InTheWay {
+  paths?: readonly Path[];
+  /** Whether a place is filled with colour. */
+  covers?: (x: number, y: number) => boolean;
+}
+
+/** How many places in a box are looked at to see how much of it is filled. */
+const [ACROSS, DOWN] = [6, 2];
+
+/** How much of a box is filled with colour, from 0 to 1. */
+function filled(covers: (x: number, y: number) => boolean, { x, y, w, h }: Box): number {
+  let count = 0;
+  for (let i = 0; i < ACROSS; i++) {
+    for (let j = 0; j < DOWN; j++) {
+      if (covers(x + (w * (i + 0.5)) / ACROSS, y + (h * (j + 0.5)) / DOWN)) count++;
+    }
+  }
+  return count / (ACROSS * DOWN);
+}
+
 /**
  * Gives every name a place on the picture where it covers none of the others, and as little as
- * possible of the lines.
+ * possible of what is drawn. A whole name on a filled place is as bad as a line through all of it.
  */
 export function place<T extends Label>(
   labels: readonly T[],
   frame: Size,
-  paths: readonly Path[] = []
+  { paths = [], covers }: InTheWay = {}
 ): (T & Pick<Box, 'x' | 'y'>)[] {
   const taken: Box[] = [];
   const isFree = (box: Box) => !taken.some((other) => meet(box, other));
@@ -177,9 +198,9 @@ export function place<T extends Label>(
     let least = Infinity;
     for (const it of boxes) {
       if (!isInside(it) || !isFree(it)) continue;
-      const covers = covered(paths, it);
-      if (covers < least) [box, least] = [it, covers];
-      if (covers === 0) break;
+      const hidden = covered(paths, it) + (covers ? filled(covers, it) * it.w : 0);
+      if (hidden < least) [box, least] = [it, hidden];
+      if (hidden === 0) break;
     }
     if (!box) {
       // nowhere is good: the first one, inside, and below whatever is there already

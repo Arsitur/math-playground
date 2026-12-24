@@ -33,8 +33,8 @@ describe('the part of a plane that is visible', () => {
     expect(shifted(w, 0.1, 0.25)).toEqual({ x0: -1, x1: 9, y0: 1, y1: 5 });
   });
 
-  it('keeps the place under the pointer when it is zoomed', () => {
-    fc.assert(
+  it('keeps the place under the pointer when it is zoomed', async () => {
+    await fc.assert(
       fc.property(window, fc.double({ min: 0.1, max: 10, noNaN: true }), (w, k) => {
         const [u, v] = [w.x0 + 0.3 * (w.x1 - w.x0), w.y0 + 0.8 * (w.y1 - w.y0)];
         const next = scaled(w, { u, v }, [k, k]);

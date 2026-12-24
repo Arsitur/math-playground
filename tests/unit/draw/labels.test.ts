@@ -61,8 +61,22 @@ describe('names next to each other', () => {
   it('keep clear of the lines when they can', () => {
     const spots = spotsAt(200, 150);
     // passes through the place above on the right
-    const [name] = place([{ spots, ...size }], frame, [[200, 150, 400, 0]]);
+    const [name] = place([{ spots, ...size }], frame, { paths: [[200, 150, 400, 0]] });
     expect(name.x < 200 || name.y > 150).toBe(true);
+  });
+
+  it('keep off what is filled when they can', () => {
+    const spots = spotsAt(200, 150);
+    // everything above the point is filled
+    const [name] = place([{ spots, ...size }], frame, { covers: (_, y) => y < 150 });
+    expect(name.y).toBeGreaterThanOrEqual(150);
+  });
+
+  it('take a place that is partly filled before one that is filled', () => {
+    const spots = spotsAt(200, 150);
+    const [name] = place([{ spots, ...size }], frame, { covers: (x, y) => x > 170 || y > 160 });
+    expect(name.x).toBeLessThan(170);
+    expect(name.y).toBeLessThan(150);
   });
 
   it('always end up inside', () => {

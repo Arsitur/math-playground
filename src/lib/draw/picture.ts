@@ -61,6 +61,8 @@ export interface Picture {
   spots?: readonly Spot[];
   /** Its lines, for names that keep clear of them. */
   paths?: readonly Path[];
+  /** Whether it fills a place with so much colour that a name there is hard to read. */
+  covers?(x: number, y: number): boolean;
 }
 
 /** Works something out the first time it is needed. */

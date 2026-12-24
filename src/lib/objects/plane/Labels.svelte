@@ -2,11 +2,12 @@
 <script lang="ts">
   import { untrack } from 'svelte';
   import { SvelteMap } from 'svelte/reactivity';
+  import { axisNames } from '../../draw/axes';
   import { place } from '../../draw/labels';
   import type { Path } from '../../draw/sample';
   import { cssColor } from '../../theme/theme.svelte';
   import { markup } from '../../ui/math/render';
-  import { nameLatex } from '../../ui/math/words';
+  import { nameLatex } from '../../math/parse';
   import { written } from '../show';
   import type { Drawn, Scene } from './scene.svelte';
 
@@ -43,11 +44,21 @@
       const { w, h } = sizes.get(text) ?? guess(text);
       return [{ id: row.id, text, color, spots: picture.spots, w, h }];
     });
-    return place(named.reverse(), scene.frame, inTheWay());
+    const fills = scene.drawn.flatMap(({ picture }) => picture.covers ?? []);
+    return place(named.reverse(), scene.frame, {
+      paths: inTheWay(),
+      covers: fills.length ? (x, y) => fills.some((covers) => covers(x, y)) : undefined
+    });
   });
 
   /** More pieces of lines than this take too long to go through while something moves. */
   const MOST = 9000;
+
+  /** The name of an axis, as a line through it at one height. */
+  const across = ({ x, y, align }: NonNullable<ReturnType<typeof axisNames>[0]>, dy: number): Path => {
+    const from = x - { left: 0, center: 8, right: 16 }[align];
+    return [from, y + dy, from + 16, y + dy];
+  };
 
   /** What names should not stand on: the axes with their numbers, and the lines. */
   function inTheWay(): Path[] {
@@ -59,7 +70,8 @@
           [0, oy, w, oy],
           [0, oy + 14, w, oy + 14],
           [ox, 0, ox, h],
-          [ox - 16, 0, ox - 16, h]
+          [ox - 16, 0, ox - 16, h],
+          ...axisNames(frame).flatMap((at) => (at ? [across(at, -5), across(at, 5)] : []))
         ]
       : [];
     let count = 0;

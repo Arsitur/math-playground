@@ -68,6 +68,8 @@ const REMEMBER = 200;
 
 const KEEP = /^(move(To(Previous|Next)(Char|Word)|To(Group|Mathfield)(Start|End)|Up|Down)|extend|delete|selectAll)/;
 
+/** The one with the caret, which the keys on the screen write in. */
+let current: Field | undefined;
 /** Somebody typed on real keys, so the ones on the screen would only be in the way. */
 let hardware = false;
 let hiding: ReturnType<typeof setTimeout> | undefined;
@@ -230,6 +232,7 @@ export class Field {
 
   destroy(): void {
     if (this.hasFocus) hideKeyboard();
+    if (current === this) current = undefined;
     this.#off.abort();
     this.element.remove();
   }
@@ -343,7 +346,6 @@ export class Field {
     field.addEventListener('pointerdown', (e) => this.#pointerdown(e), first);
     field.addEventListener('move-out', (e) => this.#moveout(e), { signal });
     field.addEventListener('contextmenu', (e) => e.stopImmediatePropagation(), first);
-    field.addEventListener('math-key', (e) => this.key((e as CustomEvent<string>).detail), { signal });
     // whatever else MathLive changed by itself, such as with a drag and drop
     field.addEventListener('input', () => this.#look(), { signal });
     this.#sink.addEventListener('focus', () => this.#focused(), { signal });
@@ -531,6 +533,7 @@ export class Field {
   }
 
   #focused(): void {
+    current = this;
     if (touch.isLast) showKeyboard();
     this.#options.focus?.();
   }
@@ -538,6 +541,7 @@ export class Field {
   #blurred(): void {
     // the browser window lost focus, not the field
     if (!document.hasFocus()) return;
+    if (current === this) current = undefined;
     hideKeyboard();
     this.#options.blur?.();
   }
@@ -550,7 +554,7 @@ export class Field {
 function showKeyboard(): void {
   clearTimeout(hiding);
   if (hardware) return;
-  layOut(window.mathVirtualKeyboard);
+  layOut(window.mathVirtualKeyboard, (key) => current?.key(key));
   window.mathVirtualKeyboard.show({ animate: true });
 }
 

@@ -343,7 +343,7 @@ class Painter {
       const along = v === this.names[1] && v !== this.names[0] ? 'y' : 'x';
       return [
         { k: 'area', along, f, from: a, to: b, name: v },
-        { k: 'curve', along, f, name: v }
+        { k: 'curve', along, f, name: v, edge: true }
       ];
     }
     if (body.k === 'big' && body.v !== undefined && body.from && body.to) {

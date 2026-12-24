@@ -3,7 +3,7 @@
   import type { Sweep } from '../../math/world-types';
   import { numberText } from './numbers';
   import { markup } from './render';
-  import { nameLatex } from './words';
+  import { nameLatex } from '../../math/parse';
 
   let { sweep }: { sweep: Sweep } = $props();
 

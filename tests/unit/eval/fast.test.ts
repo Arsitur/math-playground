@@ -92,9 +92,9 @@ describe('compiled and walked through give the same', () => {
     )
   }));
 
-  test('for whatever somebody could write', () => {
+  test('for whatever somebody could write', async () => {
     const quiet = vi.spyOn(console, 'error');
-    fc.assert(
+    await fc.assert(
       fc.property(expr, (e) => {
         const lines = ['x = 0 -> 1.5', 'dx = 0.5', 'a = 2', 'y = 0.75', 'f(x) = a x + 1', e];
         const [fast, slow] = both(lines);

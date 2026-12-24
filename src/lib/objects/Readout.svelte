@@ -11,7 +11,7 @@
   import { cssColor } from '../theme/theme.svelte';
   import { numberText } from '../ui/math/numbers';
   import { markup } from '../ui/math/render';
-  import { nameLatex } from '../ui/math/words';
+  import { nameLatex } from '../math/parse';
 
   interface Props {
     near: Pick<Near, 'x' | 'y' | 'says'>;

@@ -213,7 +213,7 @@ describe('the log', () => {
     expect(board.log.steps[1].changes.map((x) => x.id)).toEqual([a]);
   });
 
-  it('joins changes that leave the order alone the quick way, with the same result', () => {
+  it('joins changes that leave the order alone the quick way, with the same result', async () => {
     const at = (x: number): BoardObject => ({ ...rect(x, 0), id: 'o', idea: null, born: 1 }) as BoardObject;
     const object = fc.constantFrom(at(0), at(1), at(2));
     const names = fc.constantFrom('a', 'b', 'c', 'd');
@@ -224,7 +224,7 @@ describe('the log', () => {
       fc
         .uniqueArray(change, { selector: (c) => c.id })
         .map((list) => list.filter((c) => c.index || c.before !== c.after));
-    fc.assert(
+    await fc.assert(
       fc.property(several(fc.oneof(plain, moved)), several(plain), (first, second) => {
         const places = new Map(first.flatMap((c) => (c.index ? [[c.id, c.index] as const] : [])));
         expect(amend(first, second)).toEqual(join(first, second, places));

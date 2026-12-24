@@ -66,6 +66,11 @@ export function strips(view: ViewOf<'strips'>, setting: Setting): Picture {
           ['area', h[i] * axis.step]
         ]
       };
+    },
+    covers(px, py) {
+      const [u, height] = isFlat ? [frame.u(px), frame.v(py)] : [frame.v(py), frame.u(px)];
+      const i = Math.floor((u - Math.min(axis.from, axis.to)) / axis.step);
+      return height > 0 ? height < h[i] : height > h[i];
     }
   };
 }

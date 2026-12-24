@@ -136,7 +136,7 @@ describe('names without a value', () => {
   it('get two offers: one value, or many', () => {
     expect(said(open(['a']))).toBe('a has no value yet [a=1][a=0\\to3]');
     expect(said(open(['theta', 'v_max']))).toBe(
-      '\\theta and v_{max} have no value yet [\\theta=1][\\theta=0\\to3]'
+      '\\theta and v_{\\mathrm{max}} have no value yet [\\theta=1][\\theta=0\\to3]'
     );
     // what counts starts with 1 and goes a little further
     expect(said(open(['n']))).toBe('n has no value yet [n=5][n=1\\to10]');

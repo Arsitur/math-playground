@@ -8,9 +8,11 @@ import type { VirtualKeyboardInterface, VirtualKeyboardKeycap, VirtualKeyboardLa
 
 type Key = Partial<VirtualKeyboardKeycap>;
 
+const KEY = 'math-key';
+
 const key = (label: string, send = label, more: Key = {}): Key => ({
   label,
-  command: ['dispatchEvent', 'math-key', send],
+  command: ['dispatchEvent', KEY, send],
   tooltip: '',
   ...more
 });
@@ -86,10 +88,20 @@ function letters(show: (c: string) => string, other: string): Key[][] {
 
 let laidOut = false;
 
-/** Gives MathLive's on-screen keyboard our keys. It is built the first time it is needed. */
-export function layOut(keyboard: VirtualKeyboardInterface): void {
+/**
+ * Gives MathLive's on-screen keyboard our keys, and `press` what they type. It is built the first
+ * time it is needed.
+ *
+ * The keys are heard here and not in the field: MathLive takes 60 ms to connect a field to them,
+ * and whoever types with two thumbs would lose the first key of every line.
+ */
+export function layOut(keyboard: VirtualKeyboardInterface, press: (key: string) => void): void {
   if (laidOut) return;
   laidOut = true;
   keyboard.layouts = layouts;
   keyboard.editToolbar = 'none';
+  keyboard.addEventListener('math-virtual-keyboard-command', (e) => {
+    const [, event, key] = (e as CustomEvent<readonly string[]>).detail;
+    if (event === KEY && key) press(key);
+  });
 }

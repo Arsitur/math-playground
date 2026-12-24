@@ -195,6 +195,8 @@ interface Drawn {
   member?: Member;
   /** Another way to draw the same thing. Only shown when somebody asks for it. */
   other?: true;
+  /** Where something else ends, like an area. Anything that is there in its own right is on top. */
+  edge?: true;
 }
 
 export type Relation = '=' | '<' | '<=' | '>' | '>=';

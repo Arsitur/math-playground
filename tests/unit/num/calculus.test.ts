@@ -134,8 +134,8 @@ suite('derivative', () => {
     check([['floor at 10⁻⁸', floor, 1e-8, 0]], 5);
   });
 
-  test('of sums and multiples', () => {
-    fc.assert(
+  test('of sums and multiples', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: -3, max: 3, noNaN: true }),
         fc.double({ min: -5, max: 5, noNaN: true }),
@@ -263,8 +263,8 @@ suite('integral', () => {
     near(integral((x) => integral((y) => x * y, 0, x), 0, 1), 1 / 8);
   });
 
-  test('of a slope is the climb', () => {
-    fc.assert(
+  test('of a slope is the climb', async () => {
+    await fc.assert(
       fc.property(
         fc.double({ min: -4, max: 4, noNaN: true }),
         fc.double({ min: -4, max: 4, noNaN: true }),
@@ -284,10 +284,10 @@ suite('integral', () => {
     }
   });
 
-  test('of sums, multiples and parts', () => {
+  test('of sums, multiples and parts', async () => {
     const f: Fn = (x) => abs(x - 0.4) * exp(x);
     const g: Fn = (x) => floor(3 * x);
-    fc.assert(
+    await fc.assert(
       fc.property(
         fc.double({ min: -2, max: 2, noNaN: true }),
         fc.double({ min: -2, max: 2, noNaN: true }),
