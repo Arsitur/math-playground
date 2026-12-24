@@ -1,5 +1,6 @@
 import { flatName, type Node } from '../ast';
 import { derivative, integral, zeros } from '../num/calculus';
+import { lower } from '../num/complex';
 import { truthy } from '../num/ops';
 import {
   complex,
@@ -87,16 +88,18 @@ export function eachEntry(
   const entry = (k: number) => work((u) => numberAt(f(u), k));
   if (isVector(sample)) return vector(sample.v.map((_, k) => entry(k)), sample.col);
   if (isMatrix(sample)) return matrix(sample.rows, sample.cols, sample.d.map((_, k) => entry(k)));
-  if (isComplex(sample)) {
-    const [re, im] = ['re', 'im'] as const;
-    const part = (which: 're' | 'im') => work((u) => partOf(f(u), which));
-    return complex(part(re), part(im));
-  }
   if (isList(sample)) {
     const item = (x: Value, k: number): Value => (isList(x) ? (x.items[k] ?? NaN) : NaN);
     return list(sample.items.map((x, k) => eachEntry(x, (u) => item(f(u), k), work)));
   }
-  return entry(0);
+  // e^(iπx) is a plain number at some places
+  let isTurned = isComplex(sample);
+  const re = work((u) => {
+    const x = f(u);
+    if (isComplex(x)) isTurned = true;
+    return partOf(x, 're');
+  });
+  return isTurned ? lower(complex(re, work((u) => partOf(f(u), 'im')))) : re;
 }
 
 const partOf = (x: Value, which: 're' | 'im'): number =>

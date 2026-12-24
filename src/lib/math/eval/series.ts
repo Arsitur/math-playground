@@ -1,8 +1,9 @@
 import type { Node } from '../ast';
 import { series as endless } from '../num/calculus';
+import { Total } from '../num/total';
 import { MathError, type Value } from '../value';
 import { MOST_PIECES } from './axis';
-import { Adder, mix, type Code } from './code';
+import { mix, type Code } from './code';
 import type { Compiler } from './compile';
 import type { Kept, Locals } from './entry';
 import { withName, type Env, type Frame } from './frame';
@@ -95,9 +96,9 @@ function adderOf(c: Compiler, op: 'sum' | 'prod'): NumberSeries {
       for (let k = 0; k < n; k++) p *= term(a + k);
       return p;
     }
-    const sum = new Adder();
+    const sum = new Total();
     for (let k = 0; k < n; k++) sum.add(term(a + k));
-    return sum.total;
+    return sum.value;
   };
   adders[op].set(c, add);
   return add;

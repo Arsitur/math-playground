@@ -68,6 +68,9 @@ const HOLDS: Readonly<Record<CmpOp, (sign: number) => boolean>> = {
 
 /** Trying may cost this many evaluations. */
 const MOST_TRIES = 6000;
+/** Fewer than this say little. They get more time, because a computer can be busy with other things. */
+const ENOUGH = 40;
+const MORE_TIME = 6;
 
 /** Puts numbers into a claim, until that has taken long enough. */
 export class Trial {
@@ -89,7 +92,8 @@ export class Trial {
   /** Whether this share of what there is to spend has been spent. */
   isPast(share: number): boolean {
     if (this.tries >= share * MOST_TRIES) return true;
-    return performance.now() - this.started > share * this.patience;
+    const patience = this.tries < share * ENOUGH ? MORE_TIME * this.patience : this.patience;
+    return performance.now() - this.started > share * patience;
   }
 
   holds(sign: Sign): boolean {

@@ -1,3 +1,4 @@
+import { settle } from '../num/total';
 import type { Value } from '../value';
 import { sizeOf, type RunningAxis } from './axis';
 import type { Entry, Locals, Run } from './entry';
@@ -193,39 +194,17 @@ export type NumberFn = (...numbers: number[]) => number;
 /** Same text, same function: dragging a number inside a formula does not compile anything. */
 const factories = new Map<string, (pool: unknown[]) => unknown>();
 
-/**
- * Text for adding numbers without losing the small ones (Neumaier). 3000 steps of 0.001 come out
- * as exactly 3.
- */
+/** `Total` as text: adding numbers without losing the small ones. */
 export function addUp(w: Writer): { start: string; add: (x: string) => string; out: string } {
-  const s = w.temp();
-  const c = w.temp();
-  const x = w.temp();
-  const t = w.temp();
+  const [s, c, m, x, a, t] = Array.from({ length: 6 }, () => w.temp());
   return {
-    start: `let ${s}=0,${c}=0;`,
+    start: `let ${s}=0,${c}=0,${m}=0;`,
     add: (value) =>
-      `{const ${x}=${value},${t}=${s}+${x};` +
-      `${c}+=Math.abs(${s})>=Math.abs(${x})?(${s}-${t})+${x}:(${x}-${t})+${s};${s}=${t};}`,
+      `{const ${x}=${value},${a}=Math.abs(${x}),${t}=${s}+${x};` +
+      `${c}+=Math.abs(${s})>=${a}?(${s}-${t})+${x}:(${x}-${t})+${s};${s}=${t};${m}+=${a};}`,
     // once the total is infinite the correction is NaN
-    out: `(${c}===${c}?${s}+${c}:${s})`
+    out: `${w.hold(settle)}(${c}===${c}?${s}+${c}:${s},${m})`
   };
-}
-
-/** The same, for code that is not compiled. */
-export class Adder {
-  private s = 0;
-  private c = 0;
-
-  add(x: number): void {
-    const t = this.s + x;
-    this.c += Math.abs(this.s) >= Math.abs(x) ? this.s - t + x : x - t + this.s;
-    this.s = t;
-  }
-
-  get total(): number {
-    return Number.isNaN(this.c) ? this.s : this.s + this.c;
-  }
 }
 
 /** Every member of a family, packed when they are all numbers. */

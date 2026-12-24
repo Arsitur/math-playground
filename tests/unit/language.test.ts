@@ -420,6 +420,19 @@ describe('6. Sequences', () => {
     const [a, b] = sheet.value('w_10') as number[];
     near(a, 3 * 0.8 ** 10, 1e-6);
     near(b, 2 * 0.8 ** 10, 1e-6);
+    near(sheet.number('w_{10,1}'), a);
+    near(sheet.number('(w_10)_2'), b);
+  });
+
+  test('two that are built from each other', () => {
+    const sheet = new Sheet('x_0 = 1', 'v_0 = 0', 'dt = 0.001', 'x_{n+1} = x_n + v_n dt', 'v_{n+1} = v_n - sin(x_n) dt');
+    // a swing let go at 1 needs a little longer than 2π to come back
+    near(sheet.number('x_{6700}'), 1, 0.01);
+    expect(new Sheet('x_0 = 1', 'x_{n+1} = x_n + v_n', 'v_{n+1} = v_n - x_n').problem('v_n')).toMatch(/^v does not/);
+  });
+
+  test('a rule that says itself how it begins', () => {
+    expect(new Sheet('F_n = {n < 2: n, F_{n-1} + F_{n-2}}').number('F_{10}')).toBe(55);
   });
 });
 
@@ -655,6 +668,7 @@ describe('10. When something is missing', () => {
   test('not defined, without end, and too large', () => {
     const sheet = new Sheet();
     for (const nowhere of ['1/0', 'ln 0', 'tan(pi/2)']) expect(sheet.number(nowhere)).toBeNaN();
+    expect(sheet.number('0.1 + 0.2 - 0.3')).toBe(0);
     expect(sheet.number('lim_{x->0} 1/x^2')).toBe(Infinity);
     expect(sheet.number('sum_{n=1}^oo 1/n')).toBe(Infinity);
     expect(sheet.part('200!').exact).toBe('7.886579 \\times 10^{374}');

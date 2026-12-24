@@ -1,16 +1,16 @@
 import { call, COUNTING, flatName, walk, type Node, type Span } from '../ast';
-import { freeNames } from '../cas';
+import { decimal, freeNames } from '../cas';
 import { isMet, pattern, recognize } from '../discover';
 import { formatNumber, isNowhere, nameOf } from '../format';
 import { builtin, isNudge, spelled } from '../names';
 import { largeIn, writeLarge } from '../num/large';
 import { area, isBody, perimeter } from '../num/shapes';
+import { Total } from '../num/total';
 import { toLatex } from '../parse';
 import { isFn, isShape, list, type Shape } from '../value';
 import type { Hint, Line, Part, Problem, Reading, Verdict } from '../world-types';
 import { snapshot } from './axis';
 import { aboutFunctions, verdictOf } from './claims';
-import { Adder } from './code';
 import type { Entry } from './entry';
 import {
   formulaOf,
@@ -184,7 +184,9 @@ function valuePart(
     const formula = clearerTree(world, entry);
     if (formula && freeNames(formula).size) said.formula = toLatex(formula);
   }
-  if (quick || typeof value !== 'number' || isShort(value)) return said;
+  if (quick || typeof value !== 'number') return said;
+  if (value === 0) return { ...said, value: lostToRounding(world, entry) };
+  if (isShort(value)) return said;
   const exact = exactForm(world, entry, value);
   if (exact) return { ...said, exact };
   // what somebody typed as a formula already says what it is
@@ -269,6 +271,20 @@ const hasSum = (body: Node): boolean => {
 const isShort = (x: number): boolean =>
   !Number.isFinite(x) || Number(formatNumber(x).text.replace(/[^\d.eE+-]/g, '')) === x;
 
+/** `1 + 2^{-52} - 1` is not 0, although the numbers of a computer end about there. */
+function lostToRounding(world: World, entry: Entry): number {
+  const tree = writtenOut(world, entry);
+  return tree && isFraction(tree) ? decimal(tree) || 0 : 0;
+}
+
+/** Only whole numbers and decimals, and what can be done with them without any rounding. */
+const isFraction = (node: Node): boolean => {
+  if (node.k === 'num') return true;
+  if (node.k === 'neg') return isFraction(node.a);
+  if (node.k !== 'bin' || !isFraction(node.a) || !isFraction(node.b)) return false;
+  return '+-*/'.includes(node.op) || (node.op === '^' && Number.isInteger(decimal(node.b)));
+};
+
 /** `256/3` for 85.333…, when the formula really gives that number. */
 function exactForm(world: World, entry: Entry, value: number): string | undefined {
   const tree = formulaOf(world, entry, { numbers: true });
@@ -341,9 +357,9 @@ function familyPart(world: World, entry: Entry, part: Part, quick: boolean): Par
   if (data instanceof Float64Array) {
     // pieces are there to be added up; the values of x^2 on their own are not
     if (axes.some((ax) => hasFactor(entry.body!, `d${ax.name}`))) {
-      const sum = new Adder();
+      const sum = new Total();
       for (const x of data) sum.add(x);
-      said.total = { value: sum.total, what: 'sum' };
+      said.total = { value: sum.value, what: 'sum' };
     }
   } else if (data.length && data.every(isShape)) said.total = totalOfShapes(data);
   return quick ? said : { ...said, exact: clearer(world, entry) };
@@ -351,9 +367,9 @@ function familyPart(world: World, entry: Entry, part: Part, quick: boolean): Par
 
 function totalOfShapes(shapes: readonly Shape[]): Part['total'] {
   const total = (measure: (s: Shape) => number): number => {
-    const sum = new Adder();
+    const sum = new Total();
     for (const shape of shapes) sum.add(measure(shape));
-    return sum.total;
+    return sum.value;
   };
   const size = total(area);
   if (size) return { value: size, what: shapes.every(isBody) ? 'volume' : 'area' };
@@ -369,8 +385,10 @@ function sequencePart(world: World, entry: Entry, quick: boolean): Part {
   const name = entry.name!.slice(0, -1);
   const part: Part = { kind: 'sequence', name, axes: [] };
   if (st.k !== 'recur' || entry.missing.length || bound!.axes.length) return part;
-  const first = firstTerm(world, entry);
   const f = plotted(world, entry, bound!, [0]);
+  let first = firstTerm(entry);
+  // a_n = {n = 1: 3, 2a_{n-1}} begins at 1
+  while (first < 2 && isNowhere(f(first)) && !isNowhere(f(first + 1))) first++;
   const terms = Array.from({ length: FIRST_TERMS }, (_, k) => f(first + k));
   part.value = list(terms.slice(0, SHOWN_TERMS));
   // a formula needs no other formula, but a rule from one to the next may hide one

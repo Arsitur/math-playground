@@ -81,7 +81,7 @@ const MOST_WORK = 6e7;
 class Circle extends Trouble {
   constructor(readonly members: ReadonlySet<Entry>) {
     // the same words, whoever was asked first
-    const names = [...new Set([...members].map((e) => e.name ?? 'this'))].sort();
+    const names = [...new Set([...members].map((e) => e.name?.replace(/_$/, '') ?? 'this'))].sort();
     super(
       names.length === 1
         ? `${names[0]} is defined by itself. Use another name for the new value.`
@@ -970,6 +970,12 @@ export class World implements Host {
         plainNumber(to(frame)),
         step && plainNumber(step(frame))
       );
+      return;
+    }
+    if (bound.begins && !bound.axes.length) {
+      // whether the first step can be made at all: x_{n+1} = x_{n+2} has nothing to go by
+      frame[0] = bound.begins.next;
+      bound.run(frame);
       return;
     }
     const hasValue = entry.role === 'value' || entry.role === 'show' || entry.role === 'drive';

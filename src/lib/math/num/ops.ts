@@ -35,6 +35,7 @@ import { power, powerAnywhere } from './power';
 import { capital, kindOf, textOf } from './say';
 import { group, move, perimeter, point, rotate, scale, transform } from './shapes';
 import { cgamma, factorial as factorialOf, whole } from './special';
+import { minus, plus, settle } from './total';
 
 export { compare, compareNumbers, same, truthy } from './compare';
 export { entry } from './entry';
@@ -100,13 +101,13 @@ const sizeOf = (m: Matrix): string => `${m.rows} by ${m.cols}`;
 // ---------------------------------------------------------------------------------------------
 
 export function add(a: Value, b: Value): Value {
-  if (typeof a === 'number' && typeof b === 'number') return a + b;
+  if (typeof a === 'number' && typeof b === 'number') return plus(a, b);
   if (typeof a === 'string' || typeof b === 'string') return textOf(a) + textOf(b);
   return spread(a, b, add) ?? combine(a, b, 1);
 }
 
 export function sub(a: Value, b: Value): Value {
-  if (typeof a === 'number' && typeof b === 'number') return a - b;
+  if (typeof a === 'number' && typeof b === 'number') return minus(a, b);
   return spread(a, b, sub) ?? combine(a, b, -1);
 }
 
@@ -122,7 +123,7 @@ function combine(a: Value, b: Value, sign: 1 | -1): Value {
         `These vectors have ${p.length} and ${q.length} entries, so they cannot be ${word}.`
       );
     }
-    return vector(p.map((x, i) => x + sign * q[i]), a.col && b.col);
+    return vector(p.map((x, i) => plus(x, sign * q[i])), a.col && b.col);
   }
   if (isMatrix(a) && isMatrix(b)) {
     if (a.rows !== b.rows || a.cols !== b.cols) {
@@ -130,7 +131,7 @@ function combine(a: Value, b: Value, sign: 1 | -1): Value {
         `These matrices are ${sizeOf(a)} and ${sizeOf(b)}, so they cannot be ${word}.`
       );
     }
-    return matrix(a.rows, a.cols, a.d.map((x, i) => x + sign * b.d[i]));
+    return matrix(a.rows, a.cols, a.d.map((x, i) => plus(x, sign * b.d[i])));
   }
   if (isMatrix(a) && isVector(b)) {
     const line = asLine(a);
@@ -142,15 +143,19 @@ function combine(a: Value, b: Value, sign: 1 | -1): Value {
   }
 
   const [p, q] = [asComplex(a), asComplex(b)];
-  if (p && q) return lower(sign === 1 ? cadd(p, q) : csub(p, q));
+  if (p && q) {
+    const { re, im } = sign === 1 ? cadd(p, q) : csub(p, q);
+    const size = cabs(p);
+    return lower(complex(settle(re, size), settle(im, size)));
+  }
   // a number next to a vector is added to every entry, the way biases are
   if (typeof b === 'number') {
-    if (isVector(a)) return vector(a.v.map((x) => x + sign * b), a.col);
-    if (isMatrix(a)) return mapMatrix(a, (x) => x + sign * b);
+    if (isVector(a)) return vector(a.v.map((x) => plus(x, sign * b)), a.col);
+    if (isMatrix(a)) return mapMatrix(a, (x) => plus(x, sign * b));
   }
   if (typeof a === 'number') {
-    if (isVector(b)) return vector(b.v.map((x) => a + sign * x), b.col);
-    if (isMatrix(b)) return mapMatrix(b, (x) => a + sign * x);
+    if (isVector(b)) return vector(b.v.map((x) => plus(a, sign * x)), b.col);
+    if (isMatrix(b)) return mapMatrix(b, (x) => plus(a, sign * x));
   }
   if ((isComplex(a) && isTable(b)) || (isTable(a) && isComplex(b))) throw onlyReal();
   throw new MathError(`${capital(kindOf(a))} and ${kindOf(b)} cannot be ${word}.`);
@@ -164,7 +169,7 @@ function combineShapes(a: Value, b: Value, sign: 1 | -1): Value {
   const [p, q] = [placeOf(a), placeOf(b)];
   if (p && q) {
     const [n, m] = [p.length, q.length];
-    const sum = Array.from({ length: Math.max(n, m) }, (_, i) => (p[i] ?? 0) + sign * (q[i] ?? 0));
+    const sum = Array.from({ length: Math.max(n, m) }, (_, i) => plus(p[i] ?? 0, sign * (q[i] ?? 0)));
     // a point moved by a vector is a point, the way from one point to another is a vector
     const isPoint = isShape(a) !== isShape(b) && (sign === 1 || isShape(a));
     return isPoint ? point(sum) : vector(sum);

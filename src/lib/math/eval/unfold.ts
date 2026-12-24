@@ -36,6 +36,7 @@ import { withoutI } from './identity';
 import { guessing, inputsOf, kindOf, type Inputs, type Kind } from './kinds';
 import { isChangeOf, reread } from './reread';
 import { literal } from './roles';
+import { circleOf } from './sequence';
 
 /** What unfolding needs to know about the board. */
 export interface Names {
@@ -549,7 +550,7 @@ class Unfolder {
     const sequence = this.names.lookup(`${base}_`, s.line);
     if (sequence?.st.k === 'recur') {
       const { index, shift, body } = sequence.st;
-      if (looksBack(body, base)) throw new NoFormula('step by step');
+      if (circleOf(sequence, this.names).length) throw new NoFormula('step by step');
       const at = this.run(node.sub[0], s);
       const n = shift ? sub(at, { k: 'num', v: shift }) : at;
       return this.run(body, { line: sequence.line, bound: new Map(reaching(s)).set(index, n) });
@@ -889,16 +890,6 @@ export function isUnrelated(entry: Entry, v: string, line: Line, names: Names): 
     const input = names.lookup(p, line);
     return !!input && reads(input, wanted, names);
   });
-}
-
-/** Whether the definition of a sequence uses the sequence itself. */
-export function looksBack(body: Node, name: string): boolean {
-  let found = false;
-  walk(body, (n) => {
-    if (n.k === 'index' && flatName(n.of) === name) found = true;
-    return !found;
-  });
-  return found;
 }
 
 export function mentions(node: Node, name: string): boolean {

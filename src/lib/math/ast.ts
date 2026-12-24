@@ -348,11 +348,12 @@ export const isAtPlace = (node: Node): node is Call & { f: Fun } =>
 
 /**
  * `v_{max}` → `v_max`, `x_1` → `x_1`, `x` → `x`. Returns null when the subscript is something to
- * work out (`x_{n+1}`, `A_{1,2}`) rather than a label.
+ * work out (`x_{n+1}`, `A_{1,2}`) rather than a label, and for `(p_n)_1`, which is the first entry
+ * of something that has a name of its own.
  */
 export function flatName(node: Node): string | null {
   if (node.k === 'sym') return node.name;
-  if (node.k !== 'index' || node.sub.length !== 1) return null;
+  if (node.k !== 'index' || node.sub.length !== 1 || node.of.k === 'index') return null;
   const base = flatName(node.of);
   if (base === null) return null;
   const label = labelOf(node.sub[0]);

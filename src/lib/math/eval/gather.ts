@@ -1,9 +1,10 @@
 import { children, COUNTING, flatName, sym, walk, type CmpOp, type Node } from '../ast';
 import { builtin } from '../names';
 import { truthy } from '../num/ops';
+import { Total } from '../num/total';
 import { isList, isMatrix, isVector, MathError, type Value } from '../value';
 import { everyMember, isBorrowed, layAxis, newAxis, type RunningAxis } from './axis';
-import { Adder, mix, spread, type Code, type Js } from './code';
+import { mix, spread, type Code, type Js } from './code';
 import type { Compiler } from './compile';
 import type { Entry, Kept, Locals } from './entry';
 import { throughName, withName, type Env, type Folded, type Frame } from './frame';
@@ -504,10 +505,10 @@ class KeptTotals implements Kept {
   private addUp(): Float64Array {
     const pieces = (this.pieces ??= this.work()) as Float64Array;
     const all = new Float64Array(pieces.length + 1);
-    const sum = new Adder();
+    const sum = new Total();
     pieces.forEach((x, k) => {
       sum.add(x);
-      all[k + 1] = sum.total;
+      all[k + 1] = sum.value;
     });
     return all;
   }

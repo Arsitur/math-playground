@@ -17,6 +17,7 @@ import { cabs } from '../complex';
 import { add, div, odot, sub } from '../ops';
 import { kindOf } from '../say';
 import { group } from '../shapes';
+import { Sum } from '../sum';
 import { Total } from '../total';
 import { entriesIn, inPlaceOf, numbersIn, type Args, type Fn, type Table } from './args';
 import { through } from './each';
@@ -41,18 +42,9 @@ function sumOf(items: readonly Value[]): Value {
   if (items.length && items.every(isShape)) return group(items as readonly Shape[]);
   // text is joined, one piece after the other
   if (items.some(isText)) return items.map(plain).reduce((sum, x) => add(sum, x));
-  const total = new Total();
-  let numbers = 0;
-  let rest: Value | undefined;
-  for (const item of items) {
-    const x = plain(item);
-    if (typeof x === 'number') {
-      total.add(x);
-      numbers++;
-    } else rest = rest === undefined ? x : add(rest, x);
-  }
-  if (rest === undefined) return total.value;
-  return numbers ? add(rest, total.value) : rest;
+  const sum = new Sum();
+  for (const item of items) sum.add(plain(item));
+  return sum.value;
 }
 
 function meanOf(items: readonly Value[]): Value {

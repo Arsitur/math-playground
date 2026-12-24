@@ -1,15 +1,14 @@
 import { flatName, mapChildren, sym, type Index, type Node } from '../ast';
 import { asLetter } from '../names';
 import { entry as entryOf } from '../num/ops';
-import { isMatrix, MathError, type Value } from '../value';
-import { placeIn, type RunningAxis } from './axis';
+import { isMatrix } from '../value';
 import { mix, type Code } from './code';
 import { change } from './change';
 import type { Compiler } from './compile';
 import { inCapitals, isTwelfth, itemOf, pairOf } from './entries';
-import type { Entry, Kept, Locals, Run } from './entry';
-import { Trouble, withName, type Env } from './frame';
-import { looksBack } from './unfold';
+import type { Entry } from './entry';
+import type { Env } from './frame';
+import { earlier } from './sequence';
 
 /**
  * `x_1`, `v_max`, `A_{1,2}`, `x_{n+1}`: a name with a label, an entry of a vector, or a term of a
@@ -22,13 +21,18 @@ export function index(c: Compiler, node: Index, env: Env): Code {
   const base = flatName(node.of);
   const [sub] = node.sub;
   const single = node.sub.length === 1;
-  if (single && env.self && base === env.self.name) return earlier(c, env.self, sub, env);
+  const term = base === null ? undefined : termOf(c, base, env);
+  if (term) {
+    // p_{n,1} and p_{n1}: the first entry of p_n
+    const pair = sub.k === 'sym' && !isGiven(sub.name) ? pairOf(node) : undefined;
+    const [at, ...inside] = (pair ?? node.sub).map((at) => place(c, at, env));
+    const whole = term(at);
+    if (!inside.length) return whole;
+    return mix([whole, ...inside], (v) => entryOf(whole.run(v), inside.map(({ run }) => run(v))));
+  }
 
   const isMatrixName = (name: string) => isGiven(name) && c.kind(sym(name), env) === 'matrix';
   if (base !== null && !env.names.has(base)) {
-    const sequence = single ? c.host.lookup(`${base}_`, env.line) : undefined;
-    if (sequence) return c.invoke(c.procOf(sequence, env), [place(c, sub, env)], env);
-
     const entry = c.host.lookup(base, env.line);
     // a_{12} in A = [a_{11}, a_{12}; …] is a name of its own
     const isOutside = (name: string) => isMatrixName(name) && c.host.lookup(name, env.line) !== c.entry;
@@ -53,6 +57,15 @@ export function index(c: Compiler, node: Index, env: Env): Code {
     }
   }
   return entryIn(c, node, env);
+}
+
+/** `x_n` for any `n`, when there is a sequence called `x`. */
+function termOf(c: Compiler, base: string, env: Env): ((at: Code) => Code) | undefined {
+  const { self } = env;
+  const known = self?.terms.get(base);
+  if (self && known) return (at) => earlier(c, self, known, at, env);
+  const sequence = env.names.has(base) ? undefined : c.host.lookup(`${base}_`, env.line);
+  return sequence && ((at) => c.invoke(c.procOf(sequence, env), [at], env));
 }
 
 /** `v = (v_1, v_2)` gives its numbers names. Then `v_1` is that name, and not an entry of itself. */
@@ -103,129 +116,4 @@ function isJustLabel(c: Compiler, sub: Node, env: Env): boolean {
   if (sub.k === 'num') return false;
   if (sub.k !== 'sym') return true;
   return sub.name.length > 1 && !env.names.has(sub.name) && !c.host.lookup(sub.name, env.line);
-}
-
-/**
- * The terms worked out so far. Asking for `x_1`, `x_2`, `x_3` in turn must not start over every
- * time.
- */
-class KeptTerms implements Kept {
-  private by = new Map<number, Value[]>();
-  private last: readonly Value[] = [];
-  private readonly place: () => number;
-
-  constructor(
-    axes: readonly RunningAxis[],
-    /** Slots whose values the terms depend on. */
-    private readonly outside: readonly number[]
-  ) {
-    this.place = axes.length ? placeIn(axes) : () => 0;
-  }
-
-  at(v: Locals): Value[] {
-    const { outside } = this;
-    if (outside.some((slot, k) => this.last[k] !== v[slot])) {
-      this.by.clear();
-      this.last = outside.map((slot) => v[slot]);
-    }
-    const where = this.place();
-    let known = this.by.get(where);
-    if (!known) this.by.set(where, (known = []));
-    return known;
-  }
-
-  clear(): () => void {
-    const { by, last } = this;
-    this.by = new Map();
-    return () => {
-      this.by = by;
-      this.last = last;
-    };
-  }
-}
-
-const FARTHEST_TERM = 1e6;
-
-/** The definition of a sequence, as a function of `n`, which is in `slot`. */
-export function terms(c: Compiler, entry: Entry, env: Env, slot: number): Code {
-  const { index: n, shift, body } = entry.st as Extract<Entry['st'], { k: 'recur' }>;
-  const name = entry.name!.slice(0, -1);
-  const starts = [...c.host.starts(name, entry.line)].map(
-    ([k, start]) => [k, c.defined(start, { ...env, line: entry.line })] as const
-  );
-  const start = new Map(starts.map(([k, code]) => [k, code.run]));
-  const inside = withName(env, n, slot);
-
-  if (!looksBack(body, name)) {
-    const formula = c.code(body, inside);
-    const run: Run = (v) => {
-      const k = v[slot];
-      if (typeof k !== 'number' || !Number.isInteger(k)) return NaN;
-      const given = start.get(k);
-      if (given) return given(v);
-      v[slot] = k - shift;
-      return formula.run(v);
-    };
-    const { js } = formula;
-    const text =
-      js && !js.bool && !starts.length && shift === 0
-        ? { pre: js.pre, out: `(Number.isInteger(v${slot})?${js.out}:NaN)` }
-        : undefined;
-    return c.without([slot], mix([formula, ...starts.map(([, code]) => code)], run, text));
-  }
-
-  if (!starts.length) {
-    throw new Trouble(
-      `Each ${name} is built from the one before, so it needs a first one. ` +
-        `Add a line like ${name}_0 = 1.`,
-      entry.st.at
-    );
-  }
-  const memo = env.frame.slot();
-  const first = Math.min(...start.keys());
-  const known = `…${name}`;
-  const step = c.code(body, {
-    ...withName(inside, known, memo),
-    self: { name, known, first }
-  });
-  const all = mix([step, ...starts.map(([, code]) => code)], () => NaN);
-  const store = new KeptTerms(
-    all.axes,
-    all.reads.filter((k) => k !== slot && k !== memo)
-  );
-  c.kept.push(store);
-
-  const run: Run = (v) => {
-    const k = v[slot];
-    if (typeof k !== 'number' || !Number.isInteger(k) || k < first) return NaN;
-    const sofar = store.at(v);
-    const at = k - first;
-    if (at < sofar.length) return sofar[at];
-    if (at > FARTHEST_TERM) {
-      throw new MathError(`${name}_${k} is too far away to get there step by step.`);
-    }
-    c.host.spend(at - sofar.length);
-    v[memo] = sofar as unknown as Value;
-    for (let j = first + sofar.length; j <= k; j++) {
-      const given = start.get(j);
-      v[slot] = j - shift;
-      sofar.push(given ? given(v) : step.run(v));
-    }
-    return sofar[at];
-  };
-  return c.without([slot, memo], { ...all, run });
-}
-
-/** `x_{n-1}` inside the definition of `x`. */
-function earlier(c: Compiler, self: NonNullable<Env['self']>, sub: Node, env: Env): Code {
-  const { name, known, first } = self;
-  const at = c.code(sub, env);
-  const { slot } = env.names.get(known)!;
-  return mix([at, c.local(slot)], (v) => {
-    const k = at.run(v);
-    if (typeof k !== 'number' || !Number.isInteger(k) || k < first) return NaN;
-    const sofar = v[slot] as unknown as readonly Value[];
-    if (k - first < sofar.length) return sofar[k - first];
-    throw new MathError(`${name}_${k} is not known yet at that point. Use only earlier terms.`);
-  });
 }

@@ -1,7 +1,8 @@
 import { OPS } from '../num/ops';
 import { call as callBuiltin } from '../num/builtins';
+import { Sum as Adder } from '../num/sum';
 import { isShape, list, MathError, type Shape, type Value } from '../value';
-import { Adder, addUp, type Writer } from './code';
+import { addUp, type Writer } from './code';
 
 export type FoldKind =
   | 'sum'
@@ -43,18 +44,15 @@ export function newPile(kind: FoldKind): Pile {
 const plain = (x: Value): Value => (typeof x === 'boolean' ? Number(x) : x);
 
 class Sum implements Pile {
-  private readonly numbers = new Adder();
-  private rest: Value | undefined;
+  private readonly sum = new Adder();
   private shapes: Shape[] | undefined;
-  private n = 0;
+  private isEmpty = true;
 
   add(given: Value): void {
     const x = plain(given);
-    this.n++;
-    if (typeof x === 'number' && this.rest === undefined && !this.shapes) this.numbers.add(x);
-    else if (this.shapes || (isShape(x) && this.n === 1)) this.addShape(x);
-    else if (this.rest === undefined) this.rest = this.n === 1 ? x : OPS['+'](this.numbers.total, x);
-    else this.rest = OPS['+'](this.rest, x);
+    if (this.shapes || (isShape(x) && this.isEmpty)) this.addShape(x);
+    else this.sum.add(x);
+    this.isEmpty = false;
   }
 
   private addShape(x: Value): void {
@@ -64,7 +62,7 @@ class Sum implements Pile {
 
   get total(): Value {
     if (this.shapes) return { t: 'shape', k: 'group', items: this.shapes };
-    return this.rest ?? this.numbers.total;
+    return this.sum.value;
   }
 }
 

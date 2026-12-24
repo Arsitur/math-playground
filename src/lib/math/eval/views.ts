@@ -412,7 +412,7 @@ class Painter {
     const { world } = this;
     if (entry.st.k !== 'recur') return [];
     const { index } = entry.st;
-    const first = firstTerm(world, entry);
+    const first = firstTerm(entry);
     const counter = world.lookup(index, entry.line);
     let last = first + TERMS - 1;
     if (counter?.axis) {

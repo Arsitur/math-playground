@@ -236,9 +236,13 @@ sum 2 pi r dr                                        27.33, and 9π as dr -> 0
 | `a_n = 1/n^2` | a formula for every `n` |
 | `x_0 = 1`, `x_{n+1} = 1 + 1/x_n` | each one from the one before |
 | `w_0 = (3, 2)`, `w_{n+1} = w_n - 0.1 grad L(w_n)` | gradient descent |
+| `x_{n+1} = x_n + v_n dt`, `v_{n+1} = v_n - sin(x_n) dt` | two that are built from each other: the place and the speed of a swing |
+| `F_n = {n < 2: n, F_{n-1} + F_{n-2}}` | a rule that says itself how it begins |
+| `w_{n,1}`, `(w_n)_1` | the first number in `w_n` |
 
 `x_5` is the sixth value; `x_n` with `n = 0 -> 20` is a family. `x_20` for the second row is
-1.618033985, the golden ratio showing up on its own.
+1.618033985, the golden ratio showing up on its own. When something to begin with is missing, the
+board says which line to add.
 
 ---
 
@@ -348,10 +352,11 @@ A name that has no value is not an error. The line stays open, and if it can be 
 as a formula, it is (`d/dx x^3` gives `3x^2`). The board suggests giving the name a value or
 letting it run.
 
-**Three things that are no ordinary number** are told apart:
+**Numbers that are no ordinary number** are told apart:
 
 | Expression | |
 | --- | --- |
 | `1/0`, `ln 0`, `tan(pi/2)` | not defined. So is everything built on them |
+| `0.1 + 0.2 - 0.3` | 0. What rounding leaves behind when numbers cancel is not an answer |
 | `lim_{x->0} 1/x^2`, `sum_{n=1}^oo 1/n` | ∞: it grows without end |
 | `200!` | 7.886579 × 10^374, which is only too large for a computer's numbers |

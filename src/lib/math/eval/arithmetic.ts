@@ -1,6 +1,7 @@
 import type { Bin, Cases, Cmp, Logic, Node } from '../ast';
 import { call as callBuiltin } from '../num/builtins';
 import { compare as compareValues, dot, neg, OPS, truthy } from '../num/ops';
+import { minus, plus } from '../num/total';
 import { isList, isMatrix, isVector, list, MathError, matrix, vector, type Value } from '../value';
 import { flowOf } from './calculus';
 import { mix, type Code, type Js } from './code';
@@ -67,14 +68,14 @@ export function arithmetic(c: Compiler, op: Bin['op'], a: Code, b: Code): Code {
       run = (v) => {
         const x = ra(v);
         const y = rb(v);
-        return typeof x === 'number' && typeof y === 'number' ? x + y : slow(x, y);
+        return typeof x === 'number' && typeof y === 'number' ? plus(x, y) : slow(x, y);
       };
       break;
     case '-':
       run = (v) => {
         const x = ra(v);
         const y = rb(v);
-        return typeof x === 'number' && typeof y === 'number' ? x - y : slow(x, y);
+        return typeof x === 'number' && typeof y === 'number' ? minus(x, y) : slow(x, y);
       };
       break;
     case '*':
@@ -108,8 +109,9 @@ function arithmeticText(c: Compiler, op: Bin['op'], a: Code, b: Code): Js | unde
   switch (op) {
     case '+':
     case '-':
+      return { pre, out: `${c.w.hold(op === '+' ? plus : minus)}(${x.out},${y.out})` };
     case '/':
-      return { pre, out: `(${x.out}${op}${y.out})` };
+      return { pre, out: `(${x.out}/${y.out})` };
     case '*':
     case 'dot':
     case 'cross':

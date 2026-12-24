@@ -81,6 +81,8 @@ export interface Bound extends Proc {
   graph?: { of: string; proc: Proc };
   /** For `dy/dx = F(x, y)`: that F. */
   slope?: Proc;
+  /** For a sequence that begins somewhere: its first term, and the first that is worked out. */
+  begins?: { first: number; next: number };
   /** For a running quantity: its ends, and its step if somebody gave one. */
   interval?: { from: Run; to: Run; step?: Run };
   /** Something in it is random, so working it out twice gives two different answers. */

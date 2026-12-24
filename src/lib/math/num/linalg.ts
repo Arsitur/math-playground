@@ -7,6 +7,7 @@
 
 import { matrix, type Matrix } from '../value';
 import { kernelWhole, ratio, reduceWhole, toWhole } from './exact';
+import { settle } from './total';
 
 const EPS = Number.EPSILON;
 
@@ -33,13 +34,6 @@ export function transpose(a: Matrix): Matrix {
 export const rowOf = (a: Matrix, i: number): number[] => a.d.slice(i * a.cols, (i + 1) * a.cols);
 export const columnOf = (a: Matrix, j: number): number[] =>
   Array.from({ length: a.rows }, (_, i) => a.d[i * a.cols + j]);
-
-/**
- * A sum of products that cancels down to its own rounding error is zero. Without this, A A⁻¹
- * shows 8.9 · 10⁻¹⁶ where there should be nothing.
- */
-const settle = (sum: number, size: number): number =>
-  Math.abs(sum) <= 4 * EPS * size ? 0 : sum;
 
 /** -0 is a surprise waiting to be divided by. */
 const clean = (x: number): number => (x === 0 ? 0 : x);

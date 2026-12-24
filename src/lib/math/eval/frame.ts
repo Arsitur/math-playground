@@ -3,6 +3,7 @@ import { MathError } from '../value';
 import type { Line } from '../world-types';
 import type { RunningAxis } from './axis';
 import type { Bound, Entry } from './entry';
+import type { Self } from './sequence';
 
 /** What compiled code needs from the world around it. */
 export interface Host {
@@ -83,8 +84,8 @@ export interface Env {
   only?: Entry;
   /** Names whose nudge nobody has given, but which move all the same: `dx` is left open. */
   opened?: ReadonlySet<string>;
-  /** Inside the definition of a sequence: the name under which its earlier terms are kept. */
-  self?: { name: string; known: string; first: number };
+  /** Inside the definition of a sequence: its earlier terms. */
+  self?: Self;
 }
 
 export function withName(env: Env, name: string, slot: number, shallow?: boolean): Env {

@@ -35,6 +35,23 @@ const SOURCES = [
   'a=\\text{Uniform}(0,1)',
   ''
 ];
+/** Sequences that are built from each other: each stands on the other. */
+const CHAINS = [
+  'x_0=1',
+  'v_0=a',
+  'v_0=2',
+  'x_{n+1}=x_n+v_n',
+  'v_{n+1}=v_n-a x_n',
+  'x_{n+1}=v_n+b_n',
+  'b_n=a v_n',
+  'a=1',
+  'a=3',
+  'x_4',
+  'v_3-x_2',
+  'n=0\\to 3',
+  'x_n',
+  's_n=x_n+v_n'
+];
 const OWNERS = ['o1', 'o2', 'o3', 'o4'];
 const IDEAS = ['i1', 'i2', 'i3'];
 
@@ -50,8 +67,8 @@ type Act =
 const small = (max: number) => fc.integer({ min: 0, max });
 const line = small(9);
 const owner = small(OWNERS.length - 1);
-const act: fc.Arbitrary<Act> = fc.oneof(
-  { weight: 5, arbitrary: fc.record({ k: fc.constant('write' as const), line, owner, src: small(SOURCES.length - 1), color: fc.boolean() }) },
+const actOn = (sources: readonly string[]): fc.Arbitrary<Act> => fc.oneof(
+  { weight: 5, arbitrary: fc.record({ k: fc.constant('write' as const), line, owner, src: small(sources.length - 1), color: fc.boolean() }) },
   { weight: 1, arbitrary: fc.record({ k: fc.constant('show' as const), line, owner, ref: line }) },
   { weight: 1, arbitrary: fc.record({ k: fc.constant('delete' as const), line }) },
   { weight: 3, arbitrary: fc.record({ k: fc.constant('move' as const), owner, x: small(3), y: small(3) }) },
@@ -67,6 +84,8 @@ class Paper {
   readonly home = new Map<string, string | null>(OWNERS.map((o) => [o, null]));
   readonly parents = new Map<string, string | null>(IDEAS.map((i) => [i, null]));
 
+  constructor(private readonly sources: readonly string[]) {}
+
   /** Changes what is written, and hands `world` what is different now. */
   do(act: Act, world: World): void {
     const where = (o: string) => ({ owner: o, at: this.at.get(o)!, idea: this.home.get(o)! });
@@ -81,7 +100,7 @@ class Paper {
       const what =
         act.k === 'show'
           ? { src: 'a', ref: `l${act.ref}` }
-          : { src: SOURCES[act.src], ...(act.color && { color: 'red' }) };
+          : { src: this.sources[act.src], ...(act.color && { color: 'red' }) };
       this.lines.set(id, { id, order: act.line, ...where(OWNERS[act.owner]), ...what });
     } else if (act.k === 'delete') {
       this.lines.delete(`l${act.line}`);
@@ -125,10 +144,13 @@ function said(world: World, id: string): string {
 }
 
 describe('a board that was changed in any way', () => {
-  test('says the same as one that is written afresh, and announces what is different', async () => {
+  test.each([
+    ['all kinds of lines', SOURCES],
+    ['sequences that need each other', CHAINS]
+  ])('%s: says the same as one that is written afresh, and announces what is different', async (_, sources) => {
     await fc.assert(
-      fc.property(fc.array(act, { minLength: 5, maxLength: 40 }), (acts) => {
-        const paper = new Paper();
+      fc.property(fc.array(actOn(sources), { minLength: 5, maxLength: 40 }), (acts) => {
+        const paper = new Paper(sources);
         const world = new World();
         world.setIdeas(paper.ideas());
         const heard = new Map<string, string>();
@@ -148,7 +170,7 @@ describe('a board that was changed in any way', () => {
           expect(known(id)).toBe(now);
         }
       }),
-      { numRuns: 400 }
+      { numRuns: Number(process.env.RUNS ?? 400) }
     );
   }, 60_000);
 });

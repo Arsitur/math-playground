@@ -39,7 +39,8 @@ import { beside, overAxes } from './place';
 import { applied, combined } from './functions';
 import { series } from './series';
 import { meant } from './sides';
-import { index, terms } from './terms';
+import { terms } from './sequence';
+import { index } from './terms';
 import { slopeOfAll } from './unfold';
 import { howManyInputs, numberAt, plainNumber, spreadOut, textOf } from './values';
 
@@ -162,8 +163,10 @@ export class Compiler {
         return this.done(frame, params.length, body);
       }
 
-      case 'sequence':
-        return this.done(frame, 1, terms(this, entry, env, frame.slot()));
+      case 'sequence': {
+        const { code, begins } = terms(this, entry, env, frame.slot());
+        return this.done(frame, 1, code, { begins });
+      }
 
       case 'claim':
       case 'relation':
@@ -764,10 +767,10 @@ export class Compiler {
     }
     const { level, folded, only, opened } = env;
     const inside: Env = { line: entry.line, frame, names, level, folded, only, opened };
-    const context = this.ctx;
-    this.ctx = this.contextOf(entry);
     try {
-      const code = sequence ? terms(this, entry, inside, 0) : this.code(entry.body!, inside);
+      const code = this.within(entry, () =>
+        sequence ? terms(this, entry, inside, 0).code : this.code(entry.body!, inside)
+      );
       const proc = this.proc(frame, arity, code, passed);
       finish(unfinished, proc);
       this.procs.set(key, proc);
@@ -775,8 +778,17 @@ export class Compiler {
     } catch (e) {
       this.procs.delete(key);
       throw e;
+    }
+  }
+
+  /** Reads something that was written as part of another definition. */
+  within<T>(entry: Entry, read: () => T): T {
+    const before = this.ctx;
+    this.ctx = this.contextOf(entry);
+    try {
+      return read();
     } finally {
-      this.ctx = context;
+      this.ctx = before;
     }
   }
 

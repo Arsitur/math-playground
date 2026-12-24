@@ -82,6 +82,13 @@ export function kindOf(
       if (builtin(node.name)) return 'function';
       return isLikeMatrix(node.name) ? undefined : 'number';
     case 'index': {
+      const base = flatName(node.of);
+      const sequence = base === null || inputs.has(base) ? undefined : names.lookup(`${base}_`, line);
+      if (sequence && node.sub.length === 1) {
+        // what it begins with says it best
+        const start = names.lookup(`${base}_0`, sequence.line) ?? names.lookup(`${base}_1`, sequence.line);
+        return start ? (start.role === 'value' ? defined(start) : 'number') : defined(sequence);
+      }
       const whole = of(node.of);
       if (whole === 'matrix') return node.sub.length === 1 && !pairOf(node) ? 'vector' : 'number';
       return whole === 'function' ? undefined : 'number';
