@@ -1,4 +1,4 @@
-import { COUNTING, flatName, type Node, type Span, type Statement } from '../ast';
+import { COUNTING, flatName, type Bound, type Node, type Span, type Statement } from '../ast';
 import { interval } from './brackets';
 import { Grammar, shown } from './grammar';
 import { readLatex } from './latex-lexer';
@@ -27,9 +27,13 @@ const isLetter = (tok: Tok | undefined): tok is Extract<Tok, { t: 'letter' | 'wo
   tok?.t === 'letter' || tok?.t === 'word';
 
 /** The statements of a line. Throws a `Problem` when it cannot be read. */
-export function readLine(src: string, words: Vocabulary, text: boolean): Statement[] {
+export function readLine(
+  src: string,
+  words: Vocabulary,
+  text: boolean
+): { parts: Statement[]; bound: Bound[] } {
   let toks = text ? readText(src, words) : readLatex(src);
-  if (toks.length === 0) return [];
+  if (toks.length === 0) return { parts: [], bound: [] };
   // the line itself says what some words are
   const known = words.and(wordsOf(toks, new Grammar(src, words, text)));
   if (text && known !== words) toks = readText(src, known);
@@ -57,7 +61,7 @@ export function readLine(src: string, words: Vocabulary, text: boolean): Stateme
     lines.push(line);
     names = line.k === 'show' && flatName(line.body) !== null ? names + 1 : 0;
   });
-  return lines;
+  return { parts: lines, bound: g.bound };
 }
 
 /** The names a line defines. Works while the right side is still being written. */

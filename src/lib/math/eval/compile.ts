@@ -12,7 +12,9 @@ import { constant, mix, speed, spread, Writer, type Code, type Js } from './code
 import type { Bound, Entry, Kept, Locals, Proc, Run } from './entry';
 import {
   atRest,
+  behind,
   Frame,
+  reaching,
   throughName,
   Trouble,
   withName,
@@ -616,7 +618,7 @@ export class Compiler {
   /** Whether anything in `on` is nudged at this level. */
   moves(on: ReadonlyMap<string, Entry | null>, env: Env): boolean {
     for (const [name, entry] of on) {
-      const base = env.names.get(name)?.base ?? (entry && env.folded.get(entry)?.base) ?? 0;
+      const base = reaching(env, name)?.base ?? (entry && env.folded.get(entry)?.base) ?? 0;
       if (env.level > base && this.hasNudge(name, entry, env)) return true;
     }
     return false;
@@ -630,8 +632,7 @@ export class Compiler {
    */
   follows(on: ReadonlyMap<string, Entry | null>, env: Env): boolean {
     for (const [name, entry] of on) {
-      const local = env.names.get(name);
-      if (local && !local.shallow) return true;
+      if (reaching(env, name)) return true;
       const over = entry && env.folded.get(entry);
       if (over && over.axis !== entry.axis) return true;
     }
@@ -663,11 +664,14 @@ export class Compiler {
 
   /** The same definition, as a function of the names that have been taken over. */
   variant(entry: Entry, bound: Bound, env: Env, shallow = false): Proc {
-    const given: string[] = [];
+    // what it is called here, and what inside
+    const given = new Map<string, string>();
     const take = (name: string) => {
-      const local = env.names.get(name);
-      if (!local || (local.shallow && !shallow)) return;
-      if (!entry.params.includes(name) && !given.includes(name)) given.push(name);
+      if (entry.params.includes(name)) return;
+      const isHeld = env.names.get(name)?.shallow === true;
+      if (env.names.has(name) && (shallow || !isHeld)) given.set(name, name);
+      const before = behind(name);
+      if (isHeld && env.names.has(before)) given.set(before, shallow ? before : name);
     };
     for (const name of bound.on.keys()) {
       take(name);
@@ -680,7 +684,7 @@ export class Compiler {
       env.only?.id,
       env.opened && [...env.opened].join(),
       shallow,
-      ...given.map((n) => `${n}:${env.names.get(n)!.base}`),
+      ...[...given.keys()].map((n) => `${n}:${env.names.get(n)!.base}`),
       ...folds.map(([e, f]) => `${e.id}@${f.axis.tag}:${f.base}`)
     ].join('|');
     const had = this.procs.get(key);
@@ -695,10 +699,11 @@ export class Compiler {
     for (const p of entry.params) names.set(p, { slot: frame.slot(), base: env.level });
     if (sequence) frame.slot();
     const passed = new Map<string, number>();
-    for (const n of given) {
+    for (const [here, there] of given) {
       const slot = frame.slot();
-      passed.set(n, slot);
-      names.set(n, { slot, base: env.names.get(n)!.base, shallow });
+      passed.set(here, slot);
+      const { base, shallow } = env.names.get(here)!;
+      names.set(there, { slot, base, shallow });
     }
     const { level, folded, only, opened } = env;
     const inside: Env = { line: entry.line, frame, names, level, folded, only, opened };

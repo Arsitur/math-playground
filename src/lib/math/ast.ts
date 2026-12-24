@@ -242,6 +242,12 @@ export interface Fun extends Placed {
   k: 'fun';
   params: string[];
   body: Node;
+  /**
+   * Written as a bar and called with what is under it: `x^2|_{x=3}` is `(x \mapsto x^2)(3)`. No
+   * params when nobody said which name gets the value, as in `x^2|_0^3`: then it is the one thing
+   * that can change. `F|_a^b` is a difference of two of these.
+   */
+  bar?: true;
 }
 
 /** Something still to be filled in (`\placeholder{}`). */
@@ -289,8 +295,19 @@ export type Statement =
   /** Just an expression. */
   | { k: 'show'; body: Node; at?: Span };
 
+/** A name written where the tree has no node for it. */
+export interface Bound {
+  name: string;
+  at: Span;
+}
+
 export type Parsed =
-  | { ok: true; parts: Statement[] }
+  | {
+      ok: true;
+      parts: Statement[];
+      /** The `n` under Σ, the `dx` of ∫ and of `d/dx`, the `x` under lim, before ↦ and under a bar. */
+      bound?: Bound[];
+    }
   | {
       ok: false;
       /** `incomplete`: a hole or an unfinished ending, not worth complaining about while typing. */
@@ -301,6 +318,10 @@ export type Parsed =
 
 /** Names used for counting: whole numbers by default, both ends included. */
 export const COUNTING = new Set(['i', 'j', 'k', 'l', 'm', 'n']);
+
+/** `x^2|_{x=3}` */
+export const isAtPlace = (node: Node): node is Call & { f: Fun } =>
+  node.k === 'call' && node.f.k === 'fun' && node.f.bar === true;
 
 /**
  * `v_{max}` → `v_max`, `x_1` → `x_1`, `x` → `x`. Returns null when the subscript is something to

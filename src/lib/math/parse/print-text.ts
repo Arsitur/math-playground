@@ -1,20 +1,23 @@
 import {
   COUNTING,
   flatName,
+  isAtPlace,
   mapChildren,
   type Bin,
   type Call,
   type Deriv,
   type Node
 } from '../ast';
-import { isNameLike, soundsLikeFunction } from './grammar';
+import { isNameLike, soundsLikeFunction, splitsSlope } from './grammar';
 import { Printer, type Tight } from './printer';
 import {
+  BRACKETS,
   flatDeriv,
   hasLooseNudge,
   isCallable,
   isClosed,
   isGradient,
+  isProduct,
   LEVEL,
   looksLikeOperator,
   unitOf
@@ -92,9 +95,10 @@ class TextPrinter extends Printer {
     return SPELLED.get(name) ?? name;
   }
 
-  /** On one line a fraction is a product like any other. */
+  /** On one line a fraction is a product like any other, and a bar belongs to all of one. */
   protected override levelOf(node: Node): number {
-    return isDivision(node) ? LEVEL.product : super.levelOf(node);
+    const isLoose = isDivision(node) || isAtPlace(node) || isSlopeAt(node);
+    return isLoose ? LEVEL.product : super.levelOf(node);
   }
 
   protected tight(node: Tight, follows: boolean): string {
@@ -162,7 +166,7 @@ class TextPrinter extends Printer {
       case 'index':
         return place !== 'sub';
       case 'call':
-        return place !== 'prime' && !isGradient(node);
+        return place !== 'prime' && !isGradient(node) && !isAtPlace(node) && !isSlopeAt(node);
       case 'vec':
       case 'mat':
       case 'bars':
@@ -200,7 +204,9 @@ class TextPrinter extends Printer {
     const right = this.put(b, LEVEL.factor, follows);
     if (op === '/') {
       const isSafe = !looksLikeOperator(a, b, this.words);
-      return `${isSafe ? over : this.round(over)}/${right}`;
+      // df/dx(2) is a slope at a place
+      const under = splitsSlope(a, b) ? this.round(right) : right;
+      return `${isSafe ? over : this.round(over)}/${under}`;
     }
     if (op !== '*') return this.infix(over, this.signs[op as 'dot'], right);
     return this.beside(a, over, right);
@@ -233,7 +239,15 @@ class TextPrinter extends Printer {
 
   // ---------------------------------------------------------------- functions and brackets
 
+  protected barred(body: Node, below: string, above?: string): string {
+    const text = this.fresh(() => this.put(body, LEVEL.product));
+    // |x||_{x=2} would start with a length
+    const inside = text.endsWith('|') ? this.round(text) : text;
+    return `${inside}|_{${below}}${above === undefined ? '' : `^{${above}}`}`;
+  }
+
   private call(node: Call): string {
+    if (isAtPlace(node)) return this.barred(node.f.body, this.place(node));
     const { f, args } = node;
     const [x, base] = args;
     if (isGradient(node)) {
@@ -296,7 +310,8 @@ class TextPrinter extends Printer {
 
   /** What a sign like Σ works on: the product after it. */
   private on(sign: string, body: Node, follows: boolean): string {
-    return `${sign} ${this.put(body, LEVEL.product, follows)}`;
+    // the bar in d/dx x^2|_{x=3} belongs to all of it
+    return `${sign} ${this.put(body, startsWithBar(body) ? BRACKETS : LEVEL.product, follows)}`;
   }
 
   private big(node: Extract<Node, { k: 'big' }>, follows: boolean): string {
@@ -338,6 +353,13 @@ class TextPrinter extends Printer {
 // -------------------------------------------------------------------- small things
 
 const isDivision = (node: Node): boolean => node.k === 'bin' && node.op === '/' && !unitOf(node);
+
+/** `df/dx(2)` */
+const isSlopeAt = (node: Node): boolean => node.k === 'call' && isDivision(node.f);
+
+/** Whether the first factor of a product is a value at a place. The others get brackets anyway. */
+const startsWithBar = (node: Node): boolean =>
+  isAtPlace(node) || ((isProduct(node) || isDivision(node)) && startsWithBar((node as Bin).a));
 
 /** `ij` in `A_{ij}`: places in a table. */
 const isPlace = (text: string): boolean => [...text].every((letter) => COUNTING.has(letter));

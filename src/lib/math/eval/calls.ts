@@ -1,10 +1,10 @@
-import { flatName, sym, type Bin, type Call, type Fun, type Node } from '../ast';
+import { flatName, isAtPlace, sym, type Bin, type Call, type Fun, type Node } from '../ast';
 import { builtin, isNudge, type Name } from '../names';
 import { call as callBuiltin, real } from '../num/builtins';
 import { OPS } from '../num/ops';
 import { isFn, MathError, type FnValue, type Value } from '../value';
 import { arithmetic } from './arithmetic';
-import { gradient, gradientHere, prime } from './calculus';
+import { gradient, gradientHere, onTheSpot, prime, seenFrom } from './calculus';
 import { pinned } from './axis';
 import { mix, type Code } from './code';
 import { changedBy, changeOf } from './change';
@@ -13,7 +13,7 @@ import type { Proc } from './entry';
 import { withName, type Env } from './frame';
 import { fold } from './gather';
 import { scan } from './scan';
-import { asProduct, soundsLikeFunction } from './unfold';
+import { asProduct, atBar, slopeFunction, soundsLikeFunction } from './unfold';
 import { howManyInputs, looseVector, plainNumber, spreadOut, textOf, undo } from './values';
 
 /** `f(x)`, whatever `f` turns out to be. */
@@ -25,7 +25,17 @@ export function call(c: Compiler, node: Call, env: Env): Code {
   }
   if (f.k === 'sym' && f.name === 'nabla') return gradientHere(c, args[0], env);
   if (f.k === 'bin' && f.op === '^') return powered(c, node, f, env);
-  if (f.k === 'fun') return dynamic(c, lambda(c, f, env), node, env);
+  if (isAtPlace(node)) {
+    const plain = atBar(node, env.line, c.host, (name) => env.names.has(name));
+    if (plain !== node) return c.code(plain, env);
+  }
+  if (f.k === 'fun') return apply(c, onTheSpot(c, f, env), 'This function', args, env);
+  if (f.k === 'deriv' || (f.k === 'bin' && f.op === '/')) {
+    const slope = slopeFunction(f, seenFrom(c, env));
+    if (slope) return apply(c, onTheSpot(c, slope, env), 'This slope', args, env);
+    if (!node.maybe) throw new MathError('Say which name gets which value: |_{x=1, y=2}.');
+    return c.code(asProduct(node), env);
+  }
 
   const name = flatName(f);
   if (name === null) return dynamic(c, c.code(f, env), node, env);

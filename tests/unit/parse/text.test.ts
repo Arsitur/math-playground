@@ -74,6 +74,16 @@ describe('everything that is typed in docs/LANGUAGE.md', () => {
       ],
       ['lim_{x->1} sin(pi x)/(x^2 - 1)', 'lim{x -> 1}((sin((pi * x)) / ((x ^ 2) - 1)))'],
       ['grad f(1, 2)', 'nabla(f)(1, 2)'],
+      ['∂f/∂x (1, 2)', 'partial{x}(f)?(1, 2)'],
+      ['∂_x f(1, 2)', 'partial{x}(f?(1, 2))'],
+      ['dg/dt(2)', '(dg / dt)?(2)'],
+      ['3 dg/dt(2)^2', '(3 * ((dg / dt)?(2) ^ 2))'],
+      ['dg/dt|_{t=2}', 'bar{t}<(dg / dt)>(2)'],
+      ['dg/dt|_2', 'bar{}<(dg / dt)>(2)'],
+      ['d/dx x^2|_{x=3}', 'bar{x}<slope{x}((x ^ 2))>(3)'],
+      ['x^3/3|_0^3', '(bar{}<((x ^ 3) / 3)>(3) - bar{}<((x ^ 3) / 3)>(0))'],
+      ['[x^3/3]_0^3', '(bar{}<((x ^ 3) / 3)>(3) - bar{}<((x ^ 3) / 3)>(0))'],
+      ['-e^(-x)|_0^oo', '-((bar{}<(e ^ -(x))>(infinity) - bar{}<(e ^ -(x))>(0)))'],
       ['dx -> 0', 'drive dx to 0']
     ]);
   });

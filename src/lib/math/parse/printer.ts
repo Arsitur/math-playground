@@ -1,11 +1,12 @@
-import type { BinOp, CmpOp, Node } from '../ast';
-import { isOpen, isTest, LEVEL, levelOf } from './printing';
+import { isAtPlace, type BinOp, type Call, type CmpOp, type Fun, type Node } from '../ast';
+import { BRACKETS, isOpen, isTest, isUnclear, LEVEL, levelOf } from './printing';
 import type { Vocabulary } from './vocabulary';
 
 type Sign = Exclude<BinOp, '^' | '/'> | CmpOp | 'and' | 'or' | 'not' | 'to' | 'maps' | 'if';
 /** Looser than a product, whatever is inside. */
 type Loose = Extract<Node, { k: 'neg' | 'run' | 'when' | 'cmp' | 'logic' | 'fun' }>;
 export type Tight = Exclude<Node, Loose>;
+type AtPlace = Call & { f: Fun };
 
 /**
  * Writes a tree with as few brackets as possible, so that it reads back as the same tree.
@@ -30,6 +31,8 @@ export abstract class Printer {
   /** `f(x) {0 < x < 3}` */
   protected abstract where(body: string, cond: string): string;
   protected abstract name(name: string): string;
+  /** `x^2|_{x=3}`, and with something above how much it grows from one to the other. */
+  protected abstract barred(body: Node, below: string, above?: string): string;
   /** Products, and everything that holds together by itself. */
   protected abstract tight(node: Tight, follows: boolean): string;
 
@@ -77,7 +80,11 @@ export abstract class Printer {
       case 'bin': {
         const { op, a, b } = node;
         if (op !== '+' && op !== '-') return this.tight(node, follows);
-        return this.infix(this.put(a, LEVEL.sum), signs[op], this.put(b, LEVEL.product, follows));
+        if (op === '-' && this.isGrowth(a, b)) {
+          return this.barred(a.f.body, this.place(b), this.place(a));
+        }
+        const level = isUnclear(a, b) ? BRACKETS : LEVEL.product;
+        return this.infix(this.put(a, LEVEL.sum), signs[op], this.put(b, level, follows));
       }
       case 'run':
         return this.infix(this.put(node.from, LEVEL.sum), signs.to, this.put(node.to, LEVEL.sum));
@@ -107,6 +114,28 @@ export abstract class Printer {
       default:
         return this.tight(node, follows);
     }
+  }
+
+  /** Whether `a - b` was written as one bar with two ends: `x^2|_0^3`. */
+  private isGrowth(a: Node, b: Node): a is AtPlace {
+    if (!isAtPlace(a) || !isAtPlace(b)) return false;
+    if (a.f.params.join() !== b.f.params.join()) return false;
+    return this.put(a.f.body, LEVEL.whole) === this.put(b.f.body, LEVEL.whole);
+  }
+
+  /** What stands under a bar: `x=2`, or only the value when nobody said whose it is. */
+  protected place(node: Node): string {
+    const { f, args } = node as AtPlace;
+    return this.fresh(() =>
+      args
+        .map((arg, i) => {
+          const value = this.put(arg, LEVEL.arrow);
+          if (f.params.length) return `${this.name(f.params[i])}=${value}`;
+          // (1, 2) would be one value for each of two names
+          return arg.k === 'vec' ? this.round(value) : value;
+        })
+        .join(this.comma)
+    );
   }
 
   /** -a mod b is (-a) mod b. */

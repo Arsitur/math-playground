@@ -1,6 +1,7 @@
 import {
   COUNTING,
   flatName,
+  isAtPlace,
   type Bin,
   type Call,
   type Deriv,
@@ -248,7 +249,13 @@ export class LatexPrinter extends Printer {
 
   // ---------------------------------------------------------------- functions and brackets
 
+  protected barred(body: Node, below: string, above?: string): string {
+    const inside = this.fresh(() => this.put(body, LEVEL.whole));
+    return `${join('\\left.', inside, '\\right|')}_{${below}}${above === undefined ? '' : `^{${above}}`}`;
+  }
+
   private call(node: Call): string {
+    if (isAtPlace(node)) return this.barred(node.f.body, this.place(node));
     const { f, args } = node;
     const name = f.k === 'sym' && !node.maybe ? f.name : '';
     const [x, y] = args;

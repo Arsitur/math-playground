@@ -4,6 +4,7 @@ import {
   call,
   children,
   flatName,
+  isAtPlace,
   mapChildren,
   mul,
   pow,
@@ -13,11 +14,13 @@ import {
   type Bin,
   type Call,
   type Deriv,
+  type Fun,
   type Integral,
   type Node
 } from '../ast';
 import { antiderivative, differentiate, freeNames, substitute } from '../cas';
 import { builtin, CONSTANTS, isNudge } from '../names';
+import { MathError } from '../value';
 import type { Line } from '../world-types';
 import type { Entry } from './entry';
 
@@ -51,17 +54,40 @@ export const asProduct = (node: Call): Node =>
 interface Scope {
   /** Names are looked up from here. */
   line: Line;
-  /** Parameters and what they stand for. A variable of the expression stands for itself. */
+  /**
+   * Parameters and what they stand for. A variable of the expression stands for itself. They reach
+   * into the definitions that are used: with `q = x^2` and `f(x) = x + q`, `f(3)` is 3 + 9.
+   */
   bound: ReadonlyMap<string, Node>;
-  /** Named quantities are left alone: they are held fixed in `∂s/∂x`. */
-  fixed?: boolean;
+  /**
+   * The `x` of `∂s/∂x` does not reach any further: all other quantities are held fixed. They see
+   * what it stood for before, if it did.
+   */
+  held?: ReadonlyMap<string, Node | undefined>;
 }
+
+/** Stands for something that is known here, but has no name to write it with. */
+const UNSAID: Node = { k: 'hole' };
+
+/** What still counts inside a definition that is used here. */
+function reaching({ bound, held }: Scope): Map<string, Node> {
+  const inside = new Map(bound);
+  for (const [name, before] of held ?? []) {
+    if (before) inside.set(name, before);
+    else inside.delete(name);
+  }
+  return inside;
+}
+
+const standsForItself = (name: string, tree: Node): boolean => tree.k === 'sym' && tree.name === name;
 
 export interface How {
   /** Put the value of every number in place of its name. Without it, names stay names. */
   numbers?: boolean;
   /** Names that vary, whatever they are defined as: the `x` of `d/dx`, a parameter. */
   free?: Iterable<string>;
+  /** Those of them that do not reach into definitions. */
+  held?: Iterable<string>;
   /** Names that a nudge moves. Without them `df` has no formula. */
   moving?: ReadonlySet<string>;
 }
@@ -78,6 +104,120 @@ export function ratioIn({ a, b }: Bin): { of: Node; top?: string; below: string;
   return name ? { of: sym(name), top: a.name, below, order } : undefined;
 }
 
+type Lookup = (name: string) => Entry | undefined;
+
+/**
+ * `∂f/∂x` in `∂f/∂x (1, 2)`, `df/dx` in `df/dx (2)`: the slope of a function, as a function of the
+ * same inputs. Undefined when what moves is no function: then brackets after it only mean a product.
+ */
+export function slopeFunction(f: Node, lookup: Lookup): Fun | undefined {
+  const moving: string[] = [];
+  let of = f;
+  if (f.k === 'bin') {
+    const found = f.op === '/' ? ratioIn(f) : undefined;
+    if (!found) return undefined;
+    moving.push(found.below.slice(1));
+    of = found.of;
+  }
+  for (; of.k === 'deriv'; of = of.body) moving.push(of.v);
+  const entry = moving.length ? functionIn(of, lookup) : undefined;
+  if (!entry) return undefined;
+  const { name, params } = entry;
+  const lost = moving.find((v) => !params.includes(v));
+  if (lost !== undefined) throw new MathError(`${name} takes ${params.join(', ')}, and no ${lost}.`);
+  return { k: 'fun', params: [...params], body: f };
+}
+
+/**
+ * `∂_x f(1, 2)`: the place where f is looked at does not move with x, so this can only mean the
+ * slope of f there.
+ */
+export function slopeAtPlace(node: Deriv, lookup: Lookup): Call | undefined {
+  if (!node.partial) return undefined;
+  const moving = [node.v];
+  let of = node.body;
+  for (; of.k === 'deriv' && of.partial; of = of.body) moving.push(of.v);
+  if (of.k !== 'call') return undefined;
+  const { f, args } = of;
+  const params = functionIn(f, lookup)?.params;
+  if (!params || !moving.every((v) => params.includes(v))) return undefined;
+  if (moving.some((v) => args.some((a) => mentions(a, v)))) return undefined;
+  const slopes = (n: Node): Node => (n.k === 'deriv' ? { ...n, body: slopes(n.body) } : f);
+  return { k: 'call', f: slopes(node), args };
+}
+
+export function functionIn(node: Node, lookup: Lookup): Entry | undefined {
+  const name = flatName(node);
+  const entry = name === null ? undefined : lookup(name);
+  return entry?.role === 'function' ? entry : undefined;
+}
+
+/**
+ * `x^2|_0^3`, `∂f/∂x|_{(1, 2)}` and `F|_{x=oo}` in full. When nobody says which name gets the
+ * value, it is the input of a function, or the one thing that can change. And far away there is
+ * nothing to look at but where it is heading.
+ */
+export function atBar(
+  node: Call & { f: Fun },
+  line: Line,
+  names: Names,
+  isLocal: (name: string) => boolean
+): Node {
+  const { f, args } = node;
+  let { params } = f;
+  if (!params.length) {
+    const lookup: Lookup = (name) => (isLocal(name) ? undefined : names.lookup(name, line));
+    const { body } = f;
+    const isGradient = body.k === 'call' && flatName(body.f) === 'nabla';
+    if (isGradient || body.k === 'prime' || functionIn(body, lookup)) return { ...node, f: body };
+    const slope = slopeFunction(body, lookup);
+    if (slope) return { ...node, f: slope };
+    params = [body.k === 'deriv' ? body.v : moverOf(body, line, names, isLocal)];
+  }
+  const [to] = args;
+  if (args.length === 1 && isEndless(to)) return { k: 'lim', v: params[0], to, body: f.body };
+  return params === f.params ? node : { ...node, f: { ...f, params } };
+}
+
+const isEndless = (node: Node): boolean =>
+  node.k === 'neg' ? isEndless(node.a) : node.k === 'sym' && node.name === 'infinity';
+
+/** The one name in an expression that can change: `x` in `a x^2` when `a` has a value. */
+function moverOf(node: Node, line: Line, names: Names, isLocal: (name: string) => boolean): string {
+  const free = new Set<string>();
+  const inputs = new Set<string>();
+  const numbers = new Set<string>();
+  const seen = new Set<Entry>();
+  const look = (tree: Node, from: Line, params: readonly string[]): void => {
+    for (const name of freeNames(tree, { calls: false })) follow(name, from, params);
+    walk(tree, (n) => {
+      const entry = n.k === 'call' ? names.lookup(flatName(n.f) ?? '', from) : undefined;
+      if (entry?.role === 'function') enter(entry);
+    });
+  };
+  const enter = (entry: Entry): void => {
+    if (seen.has(entry) || !entry.body) return;
+    seen.add(entry);
+    look(entry.body, entry.line, entry.params);
+  };
+  const follow = (name: string, from: Line, params: readonly string[]): void => {
+    if (params.includes(name)) return;
+    if (isLocal(name)) return void inputs.add(name);
+    const entry = names.lookup(name, from);
+    if (entry?.role === 'running') free.add(name);
+    else if (entry?.role === 'number') numbers.add(name);
+    else if (entry) enter(entry);
+    else if (isNudge(name)) follow(name.slice(1), from, params);
+    else if (!builtin(name)) free.add(name);
+  };
+  look(node, line, []);
+  const [found] = [free, inputs, numbers].filter((some) => some.size > 0);
+  if (!found) throw new MathError('Nothing in front of this bar can change.');
+  const [name, other] = found;
+  if (other === undefined) return name;
+  throw new MathError(`${name} and ${other} can both change here. Say which one: |_{${name}=…}.`);
+}
+
 /** `d(x^2)`, unless `d` turns out to be something else. */
 export const isChangeOf = (node: Node): node is Call =>
   node.k === 'call' && node.args.length === 1 && flatName(node.f) === 'd';
@@ -90,7 +230,9 @@ const MOST_NODES = 1500;
  * `NoFormula` when that is impossible: something runs, is random, or has no formula.
  */
 export function unfold(node: Node, from: Line, names: Names, how: How = {}): Node {
-  return new Unfolder(from, names, how).run(node, { line: from, bound: new Map() });
+  const held = new Map([...(how.held ?? [])].map((name) => [name, UNSAID] as const));
+  const scope: Scope = { line: from, bound: new Map(), ...(held.size && { held }) };
+  return new Unfolder(from, names, how).run(node, scope);
 }
 
 class Unfolder {
@@ -153,6 +295,7 @@ class Unfolder {
 
   private name(node: Node, name: string, s: Scope): Node {
     const local = s.bound.get(name);
+    if (local === UNSAID) throw new NoFormula('held');
     if (local) return local;
     if (name === 'pi' || name === 'infinity') return node;
     if (this.free.has(name)) return sym(name);
@@ -166,8 +309,10 @@ class Unfolder {
     if (entry.role === 'number' && this.how.numbers) return entry.body!;
     if (entry.role === 'number' || entry.role === 'running') return this.stay(node, name, entry);
     if (entry.role === 'value' && entry.body) {
-      if (s.fixed) return this.stay(node, name, entry);
-      return this.run(entry.body, { line: entry.line, bound: new Map() });
+      const bound = reaching(s);
+      // in ∂s/∂x it is a number like any other and keeps its name, unless something here changes it
+      const isPlain = s.held && !reads(entry, new Set(bound.keys()), this.names);
+      return isPlain ? this.stay(node, name, entry) : this.run(entry.body, { line: entry.line, bound });
     }
     throw new NoFormula(name);
   }
@@ -192,11 +337,18 @@ class Unfolder {
   private change(body: Node, s: Scope): Node {
     const { moving, numbers } = this.how;
     if (!moving || numbers) throw new NoFormula('change');
+    // an input does not say how much it moves, so nothing here may depend on one
+    const inputs = new Set<string>();
+    const bound = new Map(s.bound);
     for (const [name, tree] of s.bound) {
-      const isItself = tree.k === 'sym' && tree.name === name;
-      if (!isItself && mentions(body, name)) throw new NoFormula('change of an input');
+      if (standsForItself(name, tree)) continue;
+      inputs.add(`${name}″`);
+      bound.set(name, sym(`${name}″`));
     }
-    const before = this.run(body, s);
+    const before = this.run(body, { ...s, bound });
+    if ([...freeNames(before)].some((name) => inputs.has(name))) {
+      throw new NoFormula('change of an input');
+    }
     let after = before;
     for (const v of freeNames(before)) {
       if (moving.has(v)) after = replace(after, v, add(sym(v), sym(`d${v}`)));
@@ -247,7 +399,7 @@ class Unfolder {
       if (looksBack(body, base)) throw new NoFormula('step by step');
       const at = this.run(node.sub[0], s);
       const n = shift ? sub(at, { k: 'num', v: shift }) : at;
-      return this.run(body, { line: sequence.line, bound: new Map([[index, n]]) });
+      return this.run(body, { line: sequence.line, bound: new Map(reaching(s)).set(index, n) });
     }
     if (this.known(base, s) || s.bound.has(base) || label === null) throw new NoFormula('entry');
     return node;
@@ -260,6 +412,15 @@ class Unfolder {
   private call(node: Call, s: Scope): Node {
     const { f, args } = node;
     if (f.k === 'prime') return this.primed(f.a, f.n, args, s);
+    if (isAtPlace(node)) {
+      const plain = atBar(node, s.line, this.names, (name) => s.bound.has(name));
+      if (plain !== node) return this.run(plain, s);
+    }
+    if (f.k === 'fun') return this.within(f, args, s);
+    if (f.k === 'deriv' || (f.k === 'bin' && f.op === '/')) {
+      const slope = slopeFunction(f, this.seenFrom(s));
+      return slope ? this.within(slope, args, s) : this.run(asProduct(node), s);
+    }
     if (f.k === 'bin' && f.op === '^' && f.b.k === 'num' && f.b.v > 0) {
       return pow(this.call({ ...node, f: f.a }, s), f.b);
     }
@@ -287,18 +448,27 @@ class Unfolder {
     return this.run(asProduct(node), s);
   }
 
+  private seenFrom(s: Scope): Lookup {
+    return (name) => (s.bound.has(name) ? undefined : this.names.lookup(name, s.line));
+  }
+
   /** The body of a function with its inputs in place. */
   private enter(entry: Entry, args: readonly Node[], s: Scope): Node {
     if (!entry.body) throw new NoFormula('no formula');
-    const { params } = entry;
+    const bound = new Map([...reaching(s), ...this.inputs(entry.params, args, s)]);
+    return this.run(entry.body, { line: entry.line, bound });
+  }
+
+  /** The same for a function made on the spot, which sees the names around it. */
+  private within({ params, body }: Fun, args: readonly Node[], s: Scope): Node {
+    return this.run(body, { ...s, bound: new Map([...s.bound, ...this.inputs(params, args, s)]) });
+  }
+
+  private inputs(params: readonly string[], args: readonly Node[], s: Scope): Map<string, Node> {
     const given =
       args.length === 1 && params.length > 1 && args[0].k === 'vec' ? args[0].items : args;
     if (given.length !== params.length) throw new NoFormula('inputs');
-    const inputs = given.map((a) => this.run(a, s));
-    return this.run(entry.body, {
-      line: entry.line,
-      bound: new Map(params.map((p, i) => [p, inputs[i]]))
-    });
+    return new Map(params.map((p, i) => [p, this.run(given[i], s)]));
   }
 
   private primed(f: Node, order: number, args: readonly Node[], s: Scope): Node {
@@ -311,7 +481,7 @@ class Unfolder {
     let body: Node;
     if (entry) {
       if (entry.role !== 'function' || entry.params.length !== 1) throw new NoFormula('prime');
-      body = this.enter(entry, [sym(u)], { line: s.line, bound: new Map([[u, sym(u)]]) });
+      body = this.enter(entry, [sym(u)], { ...s, bound: new Map(s.bound).set(u, sym(u)) });
     } else if (builtin(name)) {
       body = call(name, sym(u));
     } else {
@@ -321,13 +491,19 @@ class Unfolder {
   }
 
   private derivative(node: Deriv, s: Scope): Node {
-    const inner = this.under(node.v, s, true);
+    const there = slopeAtPlace(node, this.seenFrom(s));
+    if (there) return this.call(there, s);
+    const { v, partial } = node;
+    // whatever is held fixed may mention an x of its own, so the one that moves gets another letter
+    const inner = this.under(v, s, true, partial);
     let body = applied(node.body, s.line, this.names);
     let scope: Scope = inner.s;
-    if (node.partial) {
+    if (partial) {
       const name = flatName(node.body);
       const entry = name === null ? undefined : this.names.lookup(name, s.line);
-      scope = { ...inner.s, fixed: true };
+      const held = new Map(s.held);
+      if (!held.has(v)) held.set(v, s.bound.get(v));
+      scope = { ...inner.s, held };
       if (entry?.role === 'value' && entry.body) {
         body = entry.body;
         scope = { ...scope, line: entry.line };
@@ -362,25 +538,16 @@ class Unfolder {
 
   /** `d/dx x^2` is a formula in `x`; where it is used, `x` may stand for something else. */
   private outside(tree: Node, name: string, used: string, s: Scope): Node {
-    const at = s.bound.get(name);
-    if (at) return replace(tree, used, at);
-    if (used !== name) return replace(tree, used, sym(name));
-    if (!this.free.has(name) && this.known(name, s)) {
-      const entry = this.names.lookup(name, s.line)!;
-      if (this.how.numbers || entry.role === 'value') {
-        return replace(tree, name, this.name(sym(name), name, s));
-      }
-      this.stay(sym(name), name, entry);
-    }
-    return tree;
+    const at = this.name(sym(name), name, s);
+    return standsForItself(used, at) ? tree : replace(tree, used, at);
   }
 
   /**
    * Steps inside something with a variable of its own. The variable gets another letter when what
-   * stands for a parameter already uses this one.
+   * stands for a parameter already uses this one, or when it has to be a `fresh` one.
    */
-  private under(v: string, s: Scope, variable = false): { v: string; s: Scope } {
-    let name = v;
+  private under(v: string, s: Scope, variable = false, fresh = false): { v: string; s: Scope } {
+    let name = fresh ? `${v}′` : v;
     for (const [param, tree] of s.bound) {
       if (param === v && tree.k === 'sym' && tree.name === v) continue;
       if (param === v && variable) continue;
@@ -388,6 +555,34 @@ class Unfolder {
     }
     return { v: name, s: { ...s, bound: new Map(s.bound).set(v, sym(name)) } };
   }
+}
+
+/** Whether a definition uses one of these names, itself or through others. */
+function reads(
+  entry: Entry,
+  wanted: ReadonlySet<string>,
+  names: Names,
+  seen = new Set<Entry>()
+): boolean {
+  if (!wanted.size || !entry.body || seen.has(entry)) return false;
+  seen.add(entry);
+  return [...freeNames(entry.body)].some((name) => {
+    if (entry.params.includes(name)) return false;
+    if (wanted.has(name)) return true;
+    const next = names.lookup(name, entry.line);
+    return !!next && reads(next, wanted, names, seen);
+  });
+}
+
+/** `dg/dx` for a `g(t)` when neither `g` nor `t` has anything to do with `x`: zero, but not meant. */
+export function isUnrelated(entry: Entry, v: string, line: Line, names: Names): boolean {
+  if (entry.params.includes(v)) return false;
+  const wanted = new Set([v]);
+  if (reads(entry, wanted, names)) return false;
+  return !entry.params.some((p) => {
+    const input = names.lookup(p, line);
+    return !!input && reads(input, wanted, names);
+  });
 }
 
 /** Whether the definition of a sequence uses the sequence itself. */

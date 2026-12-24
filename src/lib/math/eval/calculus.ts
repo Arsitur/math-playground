@@ -1,4 +1,13 @@
-import { children, flatName, sym, type Deriv, type Integral, type Limit, type Node } from '../ast';
+import {
+  children,
+  flatName,
+  sym,
+  type Deriv,
+  type Fun,
+  type Integral,
+  type Limit,
+  type Node
+} from '../ast';
 import { builtin } from '../names';
 import { integral as area, limit as limitAt } from '../num/calculus';
 import { entry as entryOf } from '../num/ops';
@@ -10,7 +19,15 @@ import type { Compiler } from './compile';
 import type { Bound, Entry, Proc, Run } from './entry';
 import { Frame, withName, type Env, type Local } from './frame';
 import { limitOfTerms } from './series';
-import { applied, mentions, NoFormula, unfold } from './unfold';
+import {
+  applied,
+  functionIn,
+  isUnrelated,
+  mentions,
+  NoFormula,
+  slopeAtPlace,
+  unfold
+} from './unfold';
 import { integralOf, numberAt, plainNumber, slopeOf } from './values';
 
 /**
@@ -19,9 +36,10 @@ import { integralOf, numberAt, plainNumber, slopeOf } from './values';
  * numerical work otherwise.
  */
 
-const formula = (c: Compiler, node: Node, env: Env, more: readonly string[] = []): Node | null => {
+const formula = (c: Compiler, node: Node, env: Env): Node | null => {
   try {
-    return unfold(node, env.line, c.host, { free: [...env.names.keys(), ...more] });
+    const held = [...env.names].filter(([, local]) => local.shallow).map(([name]) => name);
+    return unfold(node, env.line, c.host, { free: env.names.keys(), held });
   } catch (e) {
     if (e instanceof NoFormula) return null;
     throw e;
@@ -31,6 +49,9 @@ const formula = (c: Compiler, node: Node, env: Env, more: readonly string[] = []
 /** `d/dx (…)`, `∂f/∂x`, at the current value of `x`. */
 export function derivative(c: Compiler, node: Deriv, env: Env): Code {
   const { v, n, partial } = node;
+  const there = slopeAtPlace(node, seenFrom(c, env));
+  if (there) return c.code(there, env);
+  related(c, node, env);
   const tree = formula(c, node, env);
   if (tree) return c.code(tree, env);
 
@@ -53,6 +74,16 @@ export function derivative(c: Compiler, node: Deriv, env: Env): Code {
       n
     );
   return c.keep(mix([c.without([slot], body), at], run), env.frame);
+}
+
+/** `dg/dx` for a `g(t)` that has nothing to do with `x` is zero, but nobody means that. */
+function related(c: Compiler, { v, partial, body }: Deriv, env: Env): void {
+  if (body.k === 'deriv') return related(c, { ...body, v }, env);
+  const entry = functionIn(body, seenFrom(c, env));
+  if (!entry || !isUnrelated(entry, v, env.line, c.host)) return;
+  const { name, params } = entry;
+  const d = partial ? '∂' : 'd';
+  throw new MathError(`${name} takes ${params.join(', ')}, and no ${v}. Write ${d}${name}/${d}${params[0]}.`);
 }
 
 /** A small function made on the spot, which sees the names around it. */
@@ -78,6 +109,18 @@ function nested(
       return c.proc(frame, inputs.length, code, given);
     }
   };
+}
+
+/** What names mean here, for whoever only cares about those of the board. */
+export const seenFrom =
+  (c: Compiler, env: Env) =>
+  (name: string): Entry | undefined =>
+    env.names.has(name) ? undefined : c.host.lookup(name, env.line);
+
+/** `x ↦ x²` when it is only used here, with the names around it. */
+export function onTheSpot(c: Compiler, { params, body }: Fun, env: Env): Proc {
+  const { inside, done } = nested(c, env, params);
+  return done(c.code(body, inside));
 }
 
 /** `f′` as a function of the input of `f`. */

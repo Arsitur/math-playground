@@ -21,6 +21,18 @@ describe('1. Naming things', () => {
     expect(sheet.number('f(3)')).toBe(15);
   });
 
+  test('an input reaches into everything the function uses', () => {
+    const sheet = new Sheet('q = x^2', 'f(x) = x + q', 'F(a) = int_0^a q dx');
+    expect(sheet.number('f(3)')).toBe(12);
+    near(sheet.number("f'(3)"), 7);
+    near(sheet.number('int_0^3 q dx'), 9);
+    expect(sheet.ask('f(t)').parts[0].exact).toBe('t^{2}+t');
+    expect(sheet.ask('F(x)').parts[0].exact).toBe('\\frac{x^{3}}{3}');
+    // ∂ holds q fixed
+    expect(sheet.ask('∂/∂x (x q)').parts[0].exact).toBe('q');
+    expect(sheet.ask('d/dx (x q)').parts[0].exact).toBe('3x^{2}');
+  });
+
   test('vectors, matrices, words, subscripts', () => {
     const sheet = new Sheet('v = (1, 2)', 'A = [1, 2; 3, 4]', 'y = 5', 'p = 3', 'loss = (y - p)^2');
     expect(sheet.value('v')).toEqual([1, 2]);
@@ -279,6 +291,41 @@ describe('4. Nudges are real', () => {
     const [a, b] = new Sheet('f(x, y) = x^2 y').value('grad f(1, 2)') as number[];
     near(a, 4);
     near(b, 1);
+  });
+
+  test('slopes somewhere in particular', () => {
+    const f = new Sheet('f(x, y) = x^2 y');
+    near(f.number('∂f/∂x (1, 2)'), 4);
+    near(f.number('∂_x f(1, 2)'), 4);
+    near(f.number('∂f/∂x|_{(1, 2)}'), 4);
+    near(f.number('∂f/∂x|_{x=1, y=2}'), 4);
+    const g = new Sheet('g(t) = t^3');
+    for (const line of ['dg/dt(2)', 'dg/dt|_{t=2}', 'dg/dt|_2', 'd^2g/dt^2 (2)', "g'|_2"]) {
+      near(g.number(line), 12);
+    }
+    expect(g.problem('dg/dx')).toBe('g takes t, and no x. Write dg/dt.');
+    g.write('dt = 0.1');
+    near(g.number('dg/dt(2)'), 12.61);
+    near(g.number('dg/dt|_{t=2}'), 12.61);
+    near(new Sheet('y = x^2').number('dy/dx|_{x=3}'), 6);
+    near(new Sheet().number('d/dx x^2|_{x=3}'), 6);
+    // t is x^2 here, so g does change with x
+    expect(new Sheet('g(t) = t^3', 't = x^2').ask('dg/dx').parts[0].exact).toBe('6x^{5}');
+  });
+
+  test('how much something grows in between', () => {
+    const sheet = new Sheet('a = 2', 'y = x^2');
+    near(sheet.number('x^3/3|_0^3'), 9);
+    near(sheet.number('[x^3/3]_0^3'), 9);
+    near(sheet.number('(x^3/3 + x)|_0^3'), 12);
+    near(sheet.number('-e^(-x)|_0^oo'), 1);
+    near(sheet.number('a x^2|_0^3'), 18);
+    near(sheet.number('2y|_0^3'), 18);
+    expect(sheet.problem('x t|_0^3')).toBe(
+      'x and t can both change here. Say which one: |_{x=…}.'
+    );
+    expect(sheet.problem('5|_0^3')).toBe('Nothing in front of this bar can change.');
+    expect(() => sheet.ask('x^3/3 + x|_0^3')).toThrow('Put brackets around everything');
   });
 
   test('dx -> 0 drives dx', () => {

@@ -180,7 +180,16 @@ const TABLE: readonly (readonly [typed: string, latex: string])[] = [
   ['{x<0:-x,x}', '\\left\\{x<0:-x,x\\right\\}'],
   ['loss=(y-p)^2', 'loss=\\left(y-p\\right)^2'],
   ['area=3', 'area=3'],
-  ['v_max=3', 'v_{max}=3']
+  ['v_max=3', 'v_{max}=3'],
+  // a bar with something under it looks back
+  ['x^2|_3', '\\left.x^2\\right|_{3}'],
+  ['1+dg/dt|_t=2 +1', '1+\\left.\\frac{dg}{dt}\\right|_{t=2}+1'],
+  ['-e^-x|_0^oo', '-\\left.e^{-x}\\right|_{0}^{\\infty}'],
+  ['x^3/3|_0^3=9', '\\left.\\frac{x^3}{3}\\right|_{0}^{3}=9'],
+  ['[sin(x)]_0^pi/2', '\\left[\\sin\\left(x\\right)\\right]_{0}^{\\frac{\\pi}{2}}'],
+  ['df/dx|_(1,2)', '\\left.\\frac{df}{dx}\\right|_{\\left(1,2\\right)}'],
+  ['xy|_x=1,y=2 =2', '\\left.xy\\right|_{x=1,y=2}=2'],
+  ['2|x-1|', '2\\left|x-1\\right|']
 ];
 
 test('what is typed on a plain keyboard comes out as math', async () => {
@@ -188,6 +197,24 @@ test('what is typed on a plain keyboard comes out as math', async () => {
   await writer.type(...TABLE.map(([typed]) => typed));
   await writer.leave();
   expect(await writer.written()).toEqual(TABLE.map(([, latex]) => latex));
+});
+
+test('a bar that looks back is taken away piece by piece', async () => {
+  await writer.start('math', 300, 200);
+  await writer.type('1+x^2|_x=3');
+  const seen: string[] = [];
+  for (let i = 0; i < 6; i++) {
+    await writer.press('Backspace');
+    seen.push(...(await writer.written()));
+  }
+  expect(seen).toEqual([
+    '1+\\left.x^2\\right|_{x=}',
+    '1+\\left.x^2\\right|_{x}',
+    '1+\\left.x^2\\right|_{}',
+    '1+\\left.x^2\\right|',
+    '1+x^2',
+    '1+x^{}'
+  ]);
 });
 
 test('sentences in Romanian and English keep their words, and their math becomes math', async () => {

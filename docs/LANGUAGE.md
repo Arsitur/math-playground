@@ -30,6 +30,11 @@ would type them.
 note → the same idea → the open board → built-in names. If two places at the same level define
 the same name, the one closest on the board wins. So two chapters can each have their own `f`.
 
+**An input reaches into everything the function uses.** With `q = x^2` and `f(x) = x + q`,
+`f(3)` is 3 + 9 and `f'(3)` is 7: inside of `f` there is only one `x`. The same goes for the
+`x` of a sum, an integral or a slope: `int_0^3 q dx` is 9. Only `∂` stops at the first
+definition, because it holds everything else fixed.
+
 **Defining twice in one note is a claim, not an error.** The first line defines, the next
 ones are checked against it (see §7). That is how a derivation checks itself.
 
@@ -141,6 +146,25 @@ nudge is nudged.**
 | `lim_{h->0} ((2+h)^3 - 2^3)/h` | 12 |
 | `lim_{x->1} sin(pi x)/(x^2 - 1)` | -π/2 |
 | `grad f(1, 2)` with `f(x,y) = x^2 y` | (4, 1) |
+
+**Somewhere in particular.** What stands in brackets after a slope is where to look, and a bar
+says it for any expression. With something above it, a bar says how much grows in between.
+
+| Given | You write | Value |
+| --- | --- | --- |
+| `f(x, y) = x^2 y` | `∂f/∂x (1, 2)` | 4 |
+| same | `∂_x f(1, 2)` | 4: the place does not move with `x` |
+| `g(t) = t^3` | `dg/dt(2)` | 12, or 12.61 with `dt = 0.1` |
+| same | `dg/dt|_{t=2}`, `dg/dt|_2` | the same |
+| `y = x^2` | `dy/dx|_{x=3}` | 6 |
+| | `d/dx x^2|_{x=3}` | 6: first the slope, then the place |
+| | `x^3/3|_0^3`, `[x^3/3]_0^3` | 9 |
+| | `-e^(-x)|_0^oo` | 1: far away, it is where it is heading |
+
+- Without a name under the bar, the value goes to the one thing that can change. When there are
+  several the line asks which one: `x y|_{x=2}`.
+- `x^3/3 + x|_0^3` does not say what the bar belongs to, so the line asks for brackets.
+- `dg/dx` with `g(t) = t^3` is a mistake and not zero, unless `t` depends on `x`.
 
 **Let something go somewhere.** `dx -> 0` on a line of its own is an action: press play and
 `dx` shrinks while everything that depends on it follows.

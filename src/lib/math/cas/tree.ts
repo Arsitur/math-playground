@@ -126,7 +126,7 @@ const isInPlace = (n: Node): n is Extract<Node, { k: 'deriv' | 'int' }> =>
 function atPoint(x: Box, by: Ex): Ex {
   const { v } = x.node as Extract<Node, { k: 'deriv' | 'int' }>;
   if (equal(by, s(v))) return x;
-  const f: Node = { k: 'fun', params: [v], body: x.node };
+  const f: Node = { k: 'fun', params: [v], body: x.node, bar: true };
   const called: Node = { k: 'call', f, args: [{ k: 'hole' }] };
   return box(called, [box(f, [x], true, [v]), by], true);
 }

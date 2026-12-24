@@ -175,6 +175,18 @@ describe('a mistake is explained', () => {
     ['\\nabla^3f', 'Only ∇^2 has a meaning.', '\\nabla'],
     ['\\frac{d^3f}{dx^2}', 'The powers do not match: 3 above the line, 2 below.', '\\frac{d^3f}{dx^2}'],
     ['f\\circ g', 'Write a function of a function as f(g(x)).', '\\circ'],
+    [
+      '\\frac{x^3}{3}+x|_0^3',
+      'Put brackets around everything this bar belongs to, like (x^2 + x)|.',
+      '|_0^3'
+    ],
+    [
+      'x+\\left.x\\right|_{x=3}',
+      'Put brackets around everything this bar belongs to, like (x^2 + x)|.',
+      '\\right|_{x=3}'
+    ],
+    ['xy|_{1,2}', 'Say which name gets which value: |_{x=1, y=2}.', '|_{1,2}'],
+    ['xy|_{x=1,2}', 'Say which name gets which value: |_{x=1, y=2}.', 'x=1,2'],
     ['\\foo x', "I don't know \\foo.", '\\foo'],
     ['x§', "I don't know the sign §.", '§']
   ])('%s', (src, message, at) => {

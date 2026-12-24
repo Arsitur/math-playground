@@ -28,9 +28,11 @@ type Place =
   | 'cell'
   | 'sub'
   | 'sup'
-  /** Under and over a big sign, or under `\lim`. */
+  /** Under and over a big sign, or under `\lim`. What is over a bar is `to` as well. */
   | 'from'
   | 'to'
+  /** Under a bar that looks back: `x^2|_{x=3}`. */
+  | 'at'
   /** Of a fraction. */
   | 'over'
   | 'under'
@@ -503,10 +505,12 @@ export class Typist {
         break;
       case '^':
         this.#endRun('script');
+        this.#lookBack();
         this.#power(group);
         break;
       case '_':
         this.#endRun('script');
+        this.#lookBack();
         this.#index();
         break;
       case '=':
@@ -519,7 +523,7 @@ export class Typist {
       case ';':
       case ':':
         this.#endRun('operator');
-        this.#settle('comma');
+        this.#settle('comma', key);
         this.#put(key);
         break;
       case '.':
@@ -703,7 +707,7 @@ export class Typist {
     }
     // == is how programmers ask whether two things are equal, and that is what = means here
     if (key === '=' && this.#before === '=' && left.value === '=') return;
-    this.#settle('relation');
+    this.#settle('relation', key);
     this.#put(key === '~' ? '\\sim' : key);
   }
 
@@ -834,7 +838,7 @@ export class Typist {
     if (place === 'from' || place === 'over' || place === 'index') return false;
     const last = this.#last();
     if (last.kind === 'nothing') return false;
-    if (next === 'relation' || next === 'comma') return true;
+    if (next === 'relation' || next === 'comma') return place !== 'at' || !this.#saysMore(last, key);
     if (last.kind === 'open') return false;
     switch (next) {
       case 'letter':
@@ -850,9 +854,20 @@ export class Typist {
       case 'times':
         return true;
       case 'divide':
-        if (place === 'to') return false;
+        if (place === 'to' || place === 'at') return false;
         return !(place === 'sup' && last.kind === 'number' && this.#isUnit(first));
     }
+  }
+
+  /** Under a bar an `x` still gets its value, and after `x=1` another name may follow. */
+  #saysMore({ kind }: Last, key: string): boolean {
+    const left = this.#left();
+    let hasEquals = false;
+    for (let a = left; a.type !== 'first' && a.value !== ','; a = a.leftSibling!) {
+      if (a.value === '=') hasEquals = true;
+    }
+    if (key === ',') return hasEquals;
+    return key === '=' && !hasEquals && kind !== 'number' && left.type !== 'leftright';
   }
 
   /** A letter after a complete number, power or bracket starts something new. */
@@ -902,7 +917,7 @@ export class Typist {
       return;
     }
     const empty = !first.rightSibling || first.rightSibling.type === 'placeholder';
-    if (empty && (place === 'sub' || place === 'sup' || place === 'from' || place === 'to')) {
+    if (empty && isScript(place)) {
       this.#dropBranch(owner, left.parentBranch as BranchName);
       return;
     }
@@ -949,10 +964,12 @@ export class Typist {
 
   // ——— brackets ———
 
-  /** The bracket the caret is in, looking through scripts and fractions. */
+  /** The bracket the caret is in, looking through scripts, fractions and bars that look back. */
   #fence(): Atom | undefined {
     let atom: Atom | undefined = this.formula.left.parent;
-    while (atom && atom.type !== 'leftright') atom = atom.type === 'array' ? undefined : atom.parent;
+    while (atom && (atom.type !== 'leftright' || isBar(atom))) {
+      atom = atom.type === 'array' ? undefined : atom.parent;
+    }
     return atom;
   }
 
@@ -1013,6 +1030,7 @@ export class Typist {
   }
 
   #fits(fence: Atom, key: string): boolean {
+    if (isBar(fence)) return false;
     const curly = fence.leftDelim === '\\{' || fence.leftDelim === '\\lbrace';
     return key === '}' ? curly : !curly && fence.leftDelim !== '|' && !isDouble(fence);
   }
@@ -1047,6 +1065,8 @@ export class Typist {
     const place = placeOf(fence);
     const inside = fence.branch('body')!;
     if (inside.length === 1) return;
+    // under a bar, (1, 2) is a point
+    if (place === 'at' && !inside.some((atom) => atom.value === '=')) return;
     formula.unwrap(fence, 'body');
     this.#enter(first);
     this.#leave();
@@ -1105,6 +1125,28 @@ export class Typist {
     this.#open('|');
   }
 
+  /**
+   * `x^2|_3`: a bar that gets something under it was never meant to open. It stands after the
+   * product before it, the way it is read when it is typed as text.
+   */
+  #lookBack(): void {
+    const { formula } = this;
+    const { left } = formula;
+    const fence = left.parent!;
+    if (this.#before !== '|' || left.type !== 'first' || fence.leftDelim !== '|') return;
+    const before = fence.leftSibling!;
+    if (before.type === 'first' || isOpen(before)) return;
+    formula.unwrap(fence, 'body');
+    formula.after(before);
+    while (this.#typed.has(formula.left.firstSibling)) this.#leave();
+    const to = formula.left;
+    let from = to;
+    while (from.type !== 'first' && !isBetweenTerms(from)) from = from.leftSibling!;
+    const latex = formula.latexBetween(from, to);
+    formula.remove(from, to);
+    formula.insert(`\\left.${latex}\\right|`);
+  }
+
   /** After `+` or `(` a bar can only open, never close. */
   #opens(): boolean {
     const { kind } = this.#last();
@@ -1126,7 +1168,8 @@ export class Typist {
     const owner = left.parent!;
     const may = this.#typed.has(first) && !this.#braced.has(first) && !this.#isEmpty();
     // from the lower bound to the upper one, and from x_1 to its power
-    if (may && (place === 'sub' || (place === 'from' && hasUpper(owner)))) this.#leave();
+    const isDone = place === 'sub' || place === 'at' || (place === 'from' && hasUpper(owner));
+    if (may && isDone) this.#leave();
     this.#script('superscript');
   }
 
@@ -1265,6 +1308,13 @@ export class Typist {
       case 'surd':
         return this.#eraseInside(left.branch('body')![0]);
       case 'leftright':
+        if (isBar(left)) {
+          const before = left.leftSibling!;
+          const last = left.branch('body')!.at(-1)!;
+          formula.unwrap(left, 'body');
+          formula.after(last.type === 'first' ? before : last);
+          return true;
+        }
         // opens it again
         left.rightDelim = '?';
         left.isDirty = true;
@@ -1300,13 +1350,19 @@ export class Typist {
     const owner = left.parent!;
     const place = placeOf(left);
     const before = owner.leftSibling;
+    if (isBar(owner) && place === 'fence') {
+      // nothing can be seen there: the bar stands at the other end
+      formula.after(before!);
+      return this.#eraseOne();
+    }
     switch (place) {
       case 'top':
         return formula.last > 0 && !left.rightSibling;
       case 'sub':
       case 'sup':
       case 'from':
-      case 'to': {
+      case 'to':
+      case 'at': {
         const branch = left.parentBranch as BranchName;
         if (this.#isEmpty()) {
           this.#dropBranch(owner, branch);
@@ -1358,9 +1414,9 @@ export function placeOf(atom: Atom): Place {
   const owner = atom.parent!;
   switch (atom.parentBranch) {
     case 'subscript':
-      return isBig(owner) ? 'from' : 'sub';
+      return isBig(owner) ? 'from' : isUnderBar(owner) ? 'at' : 'sub';
     case 'superscript':
-      return isBig(owner) ? 'to' : 'sup';
+      return isBig(owner) || isUpperEnd(owner) ? 'to' : 'sup';
     case 'above':
       return owner.type === 'genfrac' ? 'over' : 'index';
     case 'below':
@@ -1373,6 +1429,12 @@ export function placeOf(atom: Atom): Place {
       return 'cell';
   }
 }
+
+const isScript = (place: Place): boolean => /^(sub|sup|from|to|at)$/.test(place);
+
+/** What ends the product before a bar: a sum, a relation, a comma. */
+const isBetweenTerms = (atom: Atom): boolean =>
+  /^(mrel|mpunct|mopen)$/.test(atom.type) || isSignAtom(atom) || /^\\(pm|mp|land|lor)$/.test(atom.command);
 
 const isBig = (atom: Atom): boolean =>
   atom.type === 'extensible-symbol' || atom.subsupPlacement === 'over-under';
@@ -1394,6 +1456,22 @@ const isSignAtom = (atom: Atom | undefined): boolean => /^[+\-−]$/.test(atom?.
 /** The sign in `x_n+`: whether it belongs to the index depends on what comes next. */
 const isPending = (atom: Atom | undefined): boolean =>
   isSignAtom(atom) && isCounting(atom!.leftSibling);
+
+/** `\left. … \right|`: what stands before the bar, and the bar. */
+const isBar = (atom: Atom | undefined): boolean =>
+  atom?.type === 'leftright' && atom.leftDelim === '.' && atom.rightDelim === '|';
+
+/** Whether these scripts belong to a bar, and say from where to where. */
+const isUnderBar = (scripts: Atom): boolean =>
+  scripts.type === 'subsup' && isBar(scripts.leftSibling);
+
+/** The upper end of `[F]_0^3`, which looks like a power of a list. */
+const isUpperEnd = (scripts: Atom): boolean =>
+  isUnderBar(scripts) ||
+  (scripts.type === 'subsup' &&
+    scripts.leftSibling!.type === 'leftright' &&
+    /^(\[|\\lbrack)$/.test(scripts.leftSibling!.leftDelim ?? '') &&
+    scripts.branch('subscript') !== undefined);
 
 const isDouble = (fence: Atom): boolean =>
   fence.leftDelim === '\\Vert' || fence.leftDelim === '\\lVert' || fence.leftDelim === '\\|';

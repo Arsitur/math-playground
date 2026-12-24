@@ -52,9 +52,15 @@ export interface Local {
   slot: number;
   /** The level it was bound at. Nudging only moves what was there before the nudge. */
   base: number;
-  /** Does not reach into the quantities mentioned: they are held fixed, as in `∂s/∂x`. */
+  /**
+   * Does not reach into the definitions mentioned: they are held fixed, as in `∂s/∂x`. What the
+   * name meant before that is kept under `behind(name)`, and is what they see.
+   */
   shallow?: boolean;
 }
+
+/** Nobody can type this name. */
+export const behind = (name: string): string => `${name}°`;
 
 /** A running quantity that an enclosing Σ goes through. */
 export interface Folded {
@@ -79,10 +85,19 @@ export interface Env {
   self?: { name: string; known: string; first: number };
 }
 
-export const withName = (env: Env, name: string, slot: number, shallow?: boolean): Env => ({
-  ...env,
-  names: new Map(env.names).set(name, { slot, base: env.level, shallow })
-});
+export function withName(env: Env, name: string, slot: number, shallow?: boolean): Env {
+  const names = new Map(env.names);
+  const before = names.get(name);
+  if (!shallow) names.delete(behind(name));
+  else if (before && !before.shallow) names.set(behind(name), before);
+  return { ...env, names: names.set(name, { slot, base: env.level, shallow }) };
+}
+
+/** What a name that has been taken over here means inside the definitions that are used. */
+export function reaching(env: Env, name: string): Local | undefined {
+  const local = env.names.get(name);
+  return local?.shallow ? env.names.get(behind(name)) : local;
+}
 
 /** The same place, with every nudge taken away. */
 export function atRest(env: Env): Env {
@@ -94,8 +109,14 @@ export function atRest(env: Env): Env {
 
 /** The view from inside another definition: what is held fixed here does not reach there. */
 export function throughName(env: Env, line: Line): Env {
-  const names = [...env.names].some(([, l]) => l.shallow)
-    ? new Map([...env.names].filter(([, l]) => !l.shallow))
-    : env.names;
+  const held = [...env.names].filter(([, local]) => local.shallow).map(([name]) => name);
+  if (!held.length) return { ...env, line, self: undefined };
+  const names = new Map(env.names);
+  for (const name of held) {
+    const before = names.get(behind(name));
+    names.delete(behind(name));
+    if (before) names.set(name, before);
+    else names.delete(name);
+  }
   return { ...env, line, names, self: undefined };
 }

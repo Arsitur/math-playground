@@ -30,7 +30,8 @@ const isEntry = (n: Node, bound: ReadonlySet<string>): boolean => {
 
 const NONE: ReadonlySet<string> = new Set();
 
-export function freeNames(n: Node): Set<string> {
+/** With `calls: false` the `f` of `f(x)` does not count, unless `f(x)` may be a product. */
+export function freeNames(n: Node, { calls = true } = {}): Set<string> {
   const out = new Set<string>();
   const visit = (node: Node, bound: ReadonlySet<string>, called = false): void => {
     const name = isEntry(node, bound) ? null : flatName(node);
@@ -39,7 +40,7 @@ export function freeNames(n: Node): Set<string> {
       return;
     }
     if (node.k === 'call') {
-      visit(node.f, bound, true);
+      if (calls || node.maybe) visit(node.f, bound, true);
       node.args.forEach((a) => visit(a, bound));
       return;
     }
@@ -155,5 +156,5 @@ function swapLetter(n: Node, from: string, to: string): Node {
 
 /** d/dx of something, taken at a point: first the derivative, then the value. */
 function atPoint(n: InPlace, by: Node): Node {
-  return { k: 'call', f: { k: 'fun', params: [n.v], body: n }, args: [by] };
+  return { k: 'call', f: { k: 'fun', params: [n.v], body: n, bar: true }, args: [by] };
 }

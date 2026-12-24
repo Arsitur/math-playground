@@ -71,6 +71,44 @@ test.each<[string, Node['k'], string[]]>([
   expect(sources(src, [kind])).toEqual(pieces);
 });
 
+describe('names that signs bring along know it too', () => {
+  const bound = (src: string, format?: ParseOptions['format']): string[] => {
+    const parsed = parse(src, { format });
+    if (!parsed.ok) throw new Error(parsed.message);
+    return (parsed.bound ?? []).map(({ name, at }) => `${name} ${src.slice(...at)}`);
+  };
+
+  test.each<[string, string[]]>([
+    ['x^2+1', []],
+    ['\\sum_{n=1}^{10}n^2', ['n n']],
+    ['\\sum_{x<2}x', []],
+    ['\\int_0^3x^2\\,dx', ['dx dx']],
+    ['\\int_0^1x\\,d x_1', ['dx_1 d x_1']],
+    ['\\int_0^1\\frac{dx}{x}', ['dx dx']],
+    ['\\int_0^1\\int_0^2xy\\,dx\\,dy', ['dy dy', 'dx dx']],
+    ['\\frac{d}{dx}x^2', ['dx dx']],
+    ['\\frac{d^2}{d\\theta^2}\\theta^3', ['dtheta d\\theta']],
+    ['\\frac{\\partial^2f}{\\partial x\\partial y}', ['dx \\partial x', 'dy \\partial y']],
+    ['\\partial_xf', ['dx x']],
+    // two nudges are ordinary names
+    ['\\frac{dy}{dx}', []],
+    ['\\lim_{h\\to0}h', ['h h']],
+    ['x\\mapsto x^2', ['x x']],
+    ['\\left(x,y_1\\right)\\mapsto x', ['x x', 'y_1 y_1']],
+    ['x^2|_{x=3}', ['x x']],
+    ['\\left.xy\\right|_{x=1,y=2}', ['x x', 'y y']],
+    ['x^2|_0^3', []],
+    ['x^2|_{x=0}^{x=3}', ['x x', 'x x']]
+  ])('%s', (src, names) => {
+    expect(bound(src)).toEqual(names);
+  });
+
+  test('typed', () => {
+    expect(bound('sum_{n=1}^{10} n + int_0^1 x dx', 'text')).toEqual(['n n', 'dx dx']);
+    expect(bound('d/dx x^2 + ∂f/∂y', 'text')).toEqual(['dx dx', 'dy ∂y']);
+  });
+});
+
 describe('letters that were probably meant as a word', () => {
   const runs = (src: string, ...words: string[]): (string | undefined)[] => {
     const parsed = parse(src, { words: new Set(words) });

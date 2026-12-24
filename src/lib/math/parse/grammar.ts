@@ -1,7 +1,17 @@
-import { COUNTING, flatName, type Call, type Node, type Span } from '../ast';
-import { builtin } from '../names';
+import {
+  children,
+  COUNTING,
+  flatName,
+  type Bin,
+  type Bound,
+  type Call,
+  type Node,
+  type Span
+} from '../ast';
+import { builtin, isNudge } from '../names';
 import { bars, braces, bracesHold, interval, round, square, table } from './brackets';
 import {
+  atPlace,
   big,
   flatDerivative,
   fraction,
@@ -13,6 +23,7 @@ import {
 } from './calculus';
 import { labelOf, unwrapped } from './naming';
 import { MARKS } from './spelling';
+import { isProduct } from './printing';
 import { cover, Problem, split, type Bracket, type Name, type Tok } from './token';
 import type { Reading, Vocabulary } from './vocabulary';
 
@@ -54,6 +65,10 @@ export class Grammar {
   end = 0;
   /** The kind of | that would close the bars we are in, at this level of brackets. */
   bars: '' | '|' | '||' = '';
+  /** The last `|_{x=2}` at this level and what it belongs to, unless brackets already show it. */
+  private reach: { body: Node; bar: number } | null = null;
+  /** Names that signs bring along. */
+  readonly bound: Bound[] = [];
   private depth = 0;
   private failures = 0;
 
@@ -90,23 +105,25 @@ export class Grammar {
 
   /** Runs `read` where bars that are open outside cannot close. */
   inside<T>(read: () => T): T {
-    const { bars } = this;
+    const { bars, reach } = this;
     if (++this.depth > DEEPEST) {
       throw new Problem('syntax', 'Too many brackets inside each other. Split this into steps.');
     }
     this.bars = '';
     const result = read();
     this.bars = bars;
+    this.reach = reach;
     this.depth--;
     return result;
   }
 
   /** Runs `read` as if the list ended at `end`. */
   until<T>(end: number, read: () => T): T {
-    const outer = this.end;
+    const { end: outer, reach } = this;
     this.end = end;
     const result = read();
     this.end = outer;
+    this.reach = reach;
     return result;
   }
 
@@ -121,12 +138,14 @@ export class Grammar {
   /** Runs `read` and gives up quietly if it fails. */
   attempt<T>(read: () => T): T | null {
     if (this.failures > ATTEMPTS) return null;
-    const { toks, i, end, bars, depth } = this;
+    const { toks, i, end, bars, depth, bound } = this;
+    const { length } = bound;
     try {
       return read();
     } catch (problem) {
       if (!(problem instanceof Problem)) throw problem;
       Object.assign(this, { toks, i, end, bars, depth });
+      bound.length = length;
       this.failures++;
       return null;
     }
@@ -141,6 +160,12 @@ export class Grammar {
   place<T extends Node>(node: T, start: number): T {
     node.at = this.span(start);
     return node;
+  }
+
+  /** Remembers where a name stands that has no node of its own. */
+  bind(name: string, first: Tok, last = first): void {
+    const { a, b } = cover(first, last);
+    this.bound.push({ name, at: [a, b] });
   }
 
   // ---------------------------------------------------------------- what is wrong
@@ -230,15 +255,15 @@ export class Grammar {
     const start = this.i;
     const wrapped = this.tok?.t === 'open' && this.tok.kind === '(';
     if (wrapped) this.i++;
-    const names: string[] = [];
+    const names: Parameters<Grammar['bind']>[] = [];
     while (this.tok?.t === 'name' && !this.tok.fn) {
-      const { name } = this.tok;
+      const { tok } = this;
       this.i++;
       const sub = this.tok as Tok | undefined;
       const label = sub?.t === 'script' && !sub.up ? labelOf(sub.list, this.words) : '';
       if (label === null) break;
       if (label) this.i++;
-      names.push(label ? `${name}_${label}` : name);
+      names.push(label ? [`${tok.name}_${label}`, tok, sub] : [tok.name, tok]);
       if (!wrapped || !this.skip(',')) break;
     }
     // (x ↦ x^2)(3) has its brackets around all of it
@@ -246,7 +271,8 @@ export class Grammar {
     if (wrapped) this.i++;
     if (isWhole && names.length > 0 && this.tok?.t === 'maps') {
       this.i++;
-      return names;
+      for (const name of names) this.bind(...name);
+      return names.map(([name]) => name);
     }
     this.i = start;
     return null;
@@ -298,7 +324,11 @@ export class Grammar {
       if (count > LONGEST) this.tooLong();
       if (tok?.t === 'op' && (tok.op === '+' || tok.op === '-')) {
         this.i++;
-        left = this.place({ k: 'bin', op: tok.op, a: left, b: this.term() }, start);
+        this.reach = null;
+        const b = this.term();
+        const last = this.reach as Grammar['reach'];
+        if (last && sharesNames(left, last.body)) this.unclear(last.bar);
+        left = this.place({ k: 'bin', op: tok.op, a: left, b }, start);
       } else if (tok?.t === 'open' && tok.kind === '{' && bracesHold(this) === 'condition') {
         left = this.place({ k: 'when', body: left, cond: braces(this) }, start);
       } else {
@@ -307,25 +337,35 @@ export class Grammar {
     }
   }
 
-  /** A product with its sign: -2x is -(2x), and -x^2 is -(x^2). */
-  term(): Node {
+  /** `x^3/3 + x|_0^3`: all of it, or only the last part? */
+  private unclear(bar: number): never {
+    const message = 'Put brackets around everything this bar belongs to, like (x^2 + x)|.';
+    throw new Problem('syntax', message, this.span(bar));
+  }
+
+  /**
+   * A product with its sign: -2x is -(2x), and -x^2 is -(x^2). With `isBody` it is what a sign like
+   * d/dx works on.
+   */
+  term(isBody = false): Node {
     const start = this.i;
     const { tok } = this;
-    if (tok?.t !== 'op' || (tok.op !== '-' && tok.op !== '+')) return this.product();
+    if (tok?.t !== 'op' || (tok.op !== '-' && tok.op !== '+')) return this.product(false, -1, isBody);
     this.i++;
     const next = this.tok;
-    if (tok.op === '+') return this.term();
+    if (tok.op === '+') return this.term(isBody);
     if (next?.t === 'op' && (next.op === '-' || next.op === '+')) {
-      return this.place({ k: 'neg', a: this.term() }, start);
+      return this.place({ k: 'neg', a: this.term(isBody) }, start);
     }
-    return this.product(false, start);
+    return this.product(false, start, isBody);
   }
 
   /**
    * Factors, from left to right. `bare` is for the argument of a function without brackets, which
-   * ends sooner. `minus` is where a minus sign stands that belongs to all of it.
+   * ends sooner. `minus` is where a minus sign stands that belongs to all of it. `isBody` leaves a
+   * `|_{x=2}` to whoever asks: in `d/dx x^2|_{x=2}` it comes after the d/dx.
    */
-  product(bare = false, minus = -1): Node {
+  product(bare = false, minus = -1, isBody = bare): Node {
     let start = this.i;
     let left = this.factor();
     const negate = (): void => {
@@ -337,13 +377,19 @@ export class Grammar {
     for (let count = 0; this.tok; count++) {
       const { tok } = this;
       if (count > LONGEST) this.tooLong();
-      if (tok.t === 'op') {
+      if (this.isPlaceBar()) {
+        if (isBody) break;
+        this.i++;
+        left = this.barred(left, start);
+      } else if (tok.t === 'op') {
         if (tok.op === '+' || tok.op === '-') break;
         if (bare && this.endsArgument(this.i + 1)) break;
         // -7 mod 3 is what remains of -7
         if (tok.op === 'mod') negate();
         this.i++;
-        left = this.place({ k: 'bin', op: tok.op, a: left, b: this.signed() }, start);
+        const b = this.signed();
+        const slope = tok.op === '/' ? this.slopeAt(left, b) : null;
+        left = slope ?? this.place({ k: 'bin', op: tok.op, a: left, b }, start);
       } else {
         if (!this.startsValue() || (bare && this.endsArgument(this.i))) break;
         const before = this.toks[this.i - 1];
@@ -354,6 +400,50 @@ export class Grammar {
     }
     negate();
     return left;
+  }
+
+  /** `df/dx(2)` typed on one line: the brackets are those of the whole slope, and not of `dx`. */
+  private slopeAt(a: Node, b: Node): Node | null {
+    if (!splitsSlope(a, b)) return null;
+    // df/dx(2)^2
+    if (b.k === 'bin') return raisedLast(this.slopeAt(a, b.a)!, b);
+    const { f: below, args } = b as Call;
+    const above = lastFactor(a);
+    const [from] = above.at!;
+    const [, end] = b.at!;
+    const f: Bin = { k: 'bin', op: '/', a: above, b: below, at: [from, below.at![1]] };
+    const slope: Call = { k: 'call', f, args, maybe: true, at: [from, end] };
+    return above === a ? slope : { ...(a as Bin), b: slope, at: [a.at![0], end] };
+  }
+
+  /** The bar of `x^2|_{x=3}`, which looks back: nothing starts with a script. */
+  private isPlaceBar(): boolean {
+    const { tok } = this;
+    const next = this.i + 1 < this.end ? this.toks[this.i + 1] : undefined;
+    return tok?.t === 'bar' && !tok.double && next?.t === 'script' && !this.closesBar();
+  }
+
+  /** `x^2|_{x=3}`, right after the bar. */
+  barred(body: Node, start: number): Node {
+    const bar = this.i - 1;
+    const node = atPlace(this, body, start);
+    // a slope and where it is belong together: x + dy/dx|_{x=3}
+    const isClear = this.isWrapped(start) || (node.k === 'call' && isSlopeLike(body));
+    this.reach = isClear ? null : { body, bar };
+    return node;
+  }
+
+  /** Whether one pair of brackets starts here and ends right before the bar. */
+  private isWrapped(start: number): boolean {
+    const first = this.toks[start];
+    if (first.t !== 'open' || first.kind === '.') return false;
+    let depth = 0;
+    for (let i = start; i < this.i; i++) {
+      const { t } = this.toks[i];
+      if (t === 'open') depth++;
+      else if (t === 'close' && --depth === 0) return this.toks[i + 1].t === 'bar';
+    }
+    return false;
   }
 
   /** One factor after `·` or `/`, which may have a sign of its own. */
@@ -778,7 +868,58 @@ const numeral = (tok: Extract<Tok, { t: 'num' }>): Node => ({
   at: [tok.a, tok.b]
 });
 
-/** Whether brackets after it could be those of a call: `f`, `f_1`, `f'`, `f^{-1}`, `f^2`. */
+/** `df/dx`. What stands in brackets after it can be where to look. */
+export const isSlope = ({ op, a, b }: Bin): boolean => op === '/' && isNudged(a) && isNudged(b);
+
+const isNudged = (node: Node): boolean => node.k === 'sym' && isNudge(node.name);
+
+const lastFactor = (node: Node): Node => (isProduct(node) ? node.b : node);
+
+/** `x s` with the exponent of `power` on `s`. */
+function raisedLast(node: Node, power: Bin): Node {
+  const s = lastFactor(node);
+  const at: Span = [s.at![0], power.at![1]];
+  const raised: Bin = { ...power, a: s, at };
+  return s === node ? raised : { ...(node as Bin), b: raised, at: [node.at![0], at[1]] };
+}
+
+/** Whether `a/b` on one line, with `b` the call `dx(2)`, is the slope `df/dx` at 2. */
+export function splitsSlope(a: Node, b: Node): boolean {
+  if (b.k === 'bin' && b.op === '^') return splitsSlope(a, b.a);
+  if (b.k !== 'call' || !b.maybe) return false;
+  return isSlope({ k: 'bin', op: '/', a: lastFactor(a), b: b.f });
+}
+
+/** `f'(x)`, `\frac{\partial f}{\partial x}`, `\nabla f` */
+const isSlopeLike = (node: Node): boolean =>
+  node.k === 'deriv' ||
+  node.k === 'prime' ||
+  (node.k === 'bin' && isSlope(node)) ||
+  (node.k === 'call' && (node.f.k === 'prime' || (node.f.k === 'sym' && node.f.name === 'nabla')));
+
+/** Whether a quantity appears in both: the `x` of `f(x)` does, the `f` does not. */
+export function sharesNames(a: Node, b: Node): boolean {
+  const names = quantitiesIn(a);
+  return [...quantitiesIn(b)].some((name) => names.has(name));
+}
+
+function quantitiesIn(tree: Node): Set<string> {
+  const found = new Set<string>();
+  const look = (node: Node): void => {
+    const name = flatName(node);
+    if (name !== null) {
+      if (!FIXED.has(name) && name !== 'e') found.add(name);
+    } else if (node.k === 'call' && flatName(node.f) !== null) {
+      node.args.forEach(look);
+    } else {
+      children(node).forEach(look);
+    }
+  };
+  look(tree);
+  return found;
+}
+
+/** Whether brackets after it could be those of a call: `f`, `f_1`, `f'`, `f^{-1}`, `f^2`, `df/dx`. */
 export function isNameLike(node: Node): boolean {
   switch (node.k) {
     case 'sym':
@@ -790,6 +931,7 @@ export function isNameLike(node: Node): boolean {
     case 'deriv':
       return node.body.k === 'deriv' || isNameLike(node.body);
     case 'bin': {
+      if (isSlope(node)) return true;
       if (node.op !== '^' || !isNameLike(node.a)) return false;
       const name = flatName(node.a);
       if (name !== null && soundsLikeFunction(name)) return true;

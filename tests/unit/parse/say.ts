@@ -75,6 +75,7 @@ export function brief(node: Node | undefined): string {
         ? `not(${brief(node.items[0])})`
         : `(${node.items.map(brief).join(` ${node.op} `)})`;
     case 'fun':
+      if (node.bar) return `bar{${node.params.join(', ')}}<${brief(node.body)}>`;
       return `(${node.params.join(', ')} => ${brief(node.body)})`;
     case 'hole':
       return '_';

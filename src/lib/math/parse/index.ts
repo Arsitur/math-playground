@@ -23,8 +23,8 @@ const TOO_DEEP = 'Too many brackets inside each other. Split this into steps.';
 /** Reads one line of math. */
 export function parse(src: string, { words = NONE, format }: ParseOptions = {}): Parsed {
   try {
-    const parts = readLine(src, new Vocabulary(words), format === 'text');
-    if (parts.length > 0) return { ok: true, parts };
+    const { parts, bound } = readLine(src, new Vocabulary(words), format === 'text');
+    if (parts.length > 0) return { ok: true, parts, ...(bound.length > 0 && { bound }) };
     return { ok: false, why: 'empty', message: 'This line is empty.' };
   } catch (problem) {
     if (problem instanceof Problem) {

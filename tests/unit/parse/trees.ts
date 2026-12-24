@@ -33,6 +33,9 @@ const BUILTINS: readonly (readonly [name: string, count: number])[] = [
   ['random', 0], ['gamma', 1]
 ];
 
+/** Under a bar `x = 2` says whose value it is, and `1, 2` are two values. */
+const isPlace = (node: Node): boolean => node.k !== 'cmp' && node.k !== 'vec';
+
 const list = (arb: fc.Arbitrary<Node>, min: number, max: number): fc.Arbitrary<Node[]> =>
   fc.array(arb, { minLength: min, maxLength: max });
 
@@ -92,6 +95,12 @@ export const { tree: trees } = fc.letrec<{
       arbitrary: fc
         .tuple(functions, fc.constantFrom<Node>(num(2), { k: 'neg', a: num(1) }, sym('n')))
         .map(([f, b]): Node => ({ k: 'bin', op: '^', a: sym(f), b }))
+    },
+    {
+      weight: 1,
+      arbitrary: fc
+        .tuple(fc.constantFrom('df', 'dF', 'dx', 'dloss'), fc.constantFrom('dx', 'dt', 'dtheta'))
+        .map(([a, b]): Node => ({ k: 'bin', op: '/', a: sym(a), b: sym(b) }))
     }
   ),
 
@@ -268,6 +277,24 @@ export const { tree: trees } = fc.letrec<{
         .map(([f, at]): Node => {
           const slopes: Node = { k: 'call', f: sym('nabla'), args: [sym(f)] };
           return at ? { k: 'call', f: slopes, args: at } : slopes;
+        })
+    },
+    {
+      weight: 3,
+      arbitrary: fc
+        .tuple(
+          fc.uniqueArray(variables, { minLength: 0, maxLength: 2 }),
+          tie('tree'),
+          list(tie('tree').filter(isPlace), 4, 4),
+          fc.boolean()
+        )
+        .map(([params, body, values, isRange]): Node => {
+          const count = params.length || 1;
+          const at = (args: Node[]): Node => {
+            return { k: 'call', f: { k: 'fun', params, body, bar: true }, args };
+          };
+          const from = at(values.slice(0, count));
+          return isRange ? { k: 'bin', op: '-', a: at(values.slice(2, 2 + count)), b: from } : from;
         })
     }
   )

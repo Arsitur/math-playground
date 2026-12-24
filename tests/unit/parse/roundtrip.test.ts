@@ -5,7 +5,8 @@ import { paint, parse, toLatex, toText, type Mark } from '../../../src/lib/math/
 import { brief, expression } from './say';
 import { trees, typedTrees, WORDS } from './trees';
 
-const numRuns = 1500;
+/** `RUNS=30000` looks for what happens once in a blue moon. */
+const numRuns = Number(process.env.RUNS ?? 1500);
 
 /** In brackets, so that `x = 1` is an equation and not a definition. */
 const inside = (node: Node): Node => ({ k: 'vec', items: [node, { k: 'num', v: 0 }] });

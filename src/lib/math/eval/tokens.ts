@@ -11,19 +11,21 @@ import type { Info, World } from './world';
 export function tokensOf(world: World, info: Info): Token[] {
   const { parsed, line } = info;
   if (!parsed.ok) return [];
-  const all: Token[] = [];
+  // what stands before a bar with two ends is in the tree twice, but only once on the line
+  const all = new Map<number, Token>();
+  const add = (token: Token): unknown => all.set(token.at[0], token);
 
   const name = (word: string, at: Span): void => {
     const entry = world.lookup(word, line) ?? world.lookup(`${word}_`, line);
     if (!entry && (builtin(word) || CONSTANTS.has(word))) return;
-    all.push({ at, k: 'name', ref: entry?.line.id, color: colorOf(world, info, word) });
+    add({ at, k: 'name', ref: entry?.line.id, color: colorOf(world, info, word) });
   };
 
   const visit = (node: Node): boolean => {
     const { at } = node;
     const value = literal(node);
     if (value !== undefined) {
-      if (at) all.push({ at, k: 'number', value });
+      if (at) add({ at, k: 'number', value });
       return false;
     }
     const word = flatName(node);
@@ -42,7 +44,8 @@ export function tokensOf(world: World, info: Info): Token[] {
     else walk(st.k === 'drive' ? st.to : st.body, visit);
     if (st.k === 'define') for (const node of st.also ?? []) walk(node, visit);
   }
-  return all.sort((a, b) => a.at[0] - b.at[0]);
+  for (const it of parsed.bound ?? []) name(it.name, it.at);
+  return [...all.values()].sort((a, b) => a.at[0] - b.at[0]);
 }
 
 /** `v_max` is one name. `x_n` is an entry, unless somebody gave exactly that name a value. */

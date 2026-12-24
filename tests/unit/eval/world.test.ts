@@ -246,6 +246,27 @@ describe('how lines hang together', () => {
     ]);
   });
 
+  test('the names that signs bring along have their colour too', () => {
+    const sheet = new Sheet();
+    sheet.write('x = 0 -> 3', { color: 'blue' });
+    const seen = (tex: string) => {
+      const id = sheet.tex(tex);
+      const blue = sheet.world.tokens(id).filter((t) => t.color === 'blue');
+      return blue.map((t) => tex.slice(...t.at));
+    };
+    expect(seen('\\int_0^3x^2\\,dx')).toEqual(['x', 'dx']);
+    expect(seen('\\frac{d}{dx}x^2')).toEqual(['dx', 'x']);
+    expect(seen('\\frac{\\partial}{\\partial x}x^2')).toEqual(['\\partial x', 'x']);
+    expect(seen('\\left.x^2\\right|_{x=3}')).toEqual(['x', 'x']);
+  });
+
+  test('what stands before a bar is on the line once', () => {
+    const sheet = new Sheet();
+    const src = '\\left.\\frac{x^3}{3}\\right|_0^2';
+    const tokens = sheet.world.tokens(sheet.tex(src));
+    expect(tokens.map((t) => src.slice(...t.at))).toEqual(['x', '3', '3', '0', '2']);
+  });
+
   test('numbers can be found in the source', () => {
     const sheet = new Sheet();
     const id = sheet.write('3x + 0.25');

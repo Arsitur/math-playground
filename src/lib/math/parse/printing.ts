@@ -1,5 +1,14 @@
-import { flatName, walk, type Bin, type BinOp, type Call, type Deriv, type Node } from '../ast';
-import { isNameLike } from './grammar';
+import {
+  flatName,
+  isAtPlace,
+  walk,
+  type Bin,
+  type BinOp,
+  type Call,
+  type Deriv,
+  type Node
+} from '../ast';
+import { isNameLike, sharesNames } from './grammar';
 import { nudgeOf } from './spelling';
 import type { Vocabulary } from './vocabulary';
 
@@ -24,6 +33,9 @@ export const LEVEL = {
   product: 10,
   factor: 11
 } as const;
+
+/** Tighter than anything there is: always in brackets. */
+export const BRACKETS = LEVEL.factor + 1;
 
 const PRODUCTS = new Set<BinOp>(['*', 'dot', 'cross', 'odot', 'mod']);
 
@@ -94,9 +106,20 @@ export const isCallable = (node: Node): boolean =>
 
 export const isGradient = ({ f }: Call): boolean => f.k === 'sym' && f.name === 'nabla';
 
-/** `\sqrt{x}` and `\nabla f` do not end in brackets, all other calls do. */
+/**
+ * `x^3 + x|_{x=2}` does not say what the bar belongs to. The last part of a sum gets brackets when
+ * it has a bar and shares a name with what comes before.
+ */
+export function isUnclear(before: Node, last: Node): boolean {
+  if (last.k === 'neg') return isUnclear(before, last.a);
+  if (isProduct(last)) return isUnclear(before, last.a) || isUnclear(before, last.b);
+  return isAtPlace(last) && sharesNames(before, last.f.body);
+}
+
+/** `\sqrt{x}`, `\nabla f` and `x|_{x=2}` do not end in brackets, all other calls do. */
 export function endsInBracket(node: Call): boolean {
   const { f, args, maybe } = node;
+  if (isAtPlace(node)) return false;
   if (f.k !== 'sym' || maybe) return true;
   return !isGradient(node) && f.name !== 'sqrt' && !(f.name === 'root' && args.length === 2);
 }

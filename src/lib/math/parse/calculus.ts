@@ -1,7 +1,8 @@
-import type { Node } from '../ast';
+import type { Bin, Node } from '../ast';
 import { CONSTANTS } from '../names';
-import { shown, soundsLikeFunction, type Grammar } from './grammar';
+import { isSlope, shown, soundsLikeFunction, type Grammar } from './grammar';
 import { labelOf, nameAt, unwrapped } from './naming';
+import { isCallable } from './printing';
 import { has, Problem, split, type Tok } from './token';
 
 /** Signs that work on what comes after them: Σ, ∏, ∫, lim, d/dx, ∂, ∇. */
@@ -34,7 +35,7 @@ function following(g: Grammar, start: number): Node {
     throw new Problem('incomplete', message, g.span(start, start));
   }
   if (tok.t === 'op' && tok.op === '+') g.missing();
-  const body = g.term();
+  const body = g.term(true);
   // d/dx [x^2]
   const isSquare = tok.t === 'open' && tok.kind === '[';
   return isSquare && body.k === 'list' && body.items.length === 1 ? body.items[0] : body;
@@ -111,7 +112,8 @@ function under(
     g.finish();
     return node;
   });
-  const { name: v } = counter;
+  const { name: v, end } = counter;
+  g.bind(v, parts[0][0], parts[0][end - 1]);
   return ends.k === 'run' ? { v, from: ends.from, to: ends.to } : { v, from: ends };
 }
 
@@ -147,7 +149,8 @@ function integrand(g: Grammar, times: number, start: number, from?: Node, to?: N
     }
     throw noDifferential(g, start);
   }
-  const { v, first, end, next } = found;
+  const { v, sign, first, end, next } = found;
+  g.bind(`d${v}`, ...sign);
   g.toks = found.toks;
   g.i = first;
   const body = g.until(end, (): Node => {
@@ -164,6 +167,8 @@ function integrand(g: Grammar, times: number, start: number, from?: Node, to?: N
 
 interface Differential {
   v: string;
+  /** The first and the last sign of the differential itself. */
+  sign: [Tok, Tok];
   /** The signs without the differential. As many as before, so that places stay valid. */
   toks: Tok[];
   /** Where the body starts and ends in them, and where reading goes on. */
@@ -186,9 +191,10 @@ function differential(g: Grammar, skip: number): Differential | null {
     else if (tok.t === 'frac') {
       for (const found of inNumerator(g, tok)) {
         if (open-- > 0) continue;
+        const { v, sign, rest } = found;
         const toks = g.toks.slice();
-        toks[i] = { ...tok, over: found.rest };
-        return { v: found.v, toks, first: g.i, end: i + 1, next: i + 1 };
+        toks[i] = { ...tok, over: rest };
+        return { v, sign, toks, first: g.i, end: i + 1, next: i + 1 };
       }
     } else {
       // the dx of d/dx is taken
@@ -231,11 +237,12 @@ const one = (tok: Tok): Tok => ({ ...tok, t: 'num', v: 1, raw: '1', made: true }
 
 function cutOut(g: Grammar, i: number, width: number, v: string): Differential {
   const { toks } = g;
+  const sign: Differential['sign'] = [toks[i], toks[i + width - 1]];
   const slash = i + width < g.end ? toks[i + width] : undefined;
   if (slash?.t !== 'op' || slash.op !== '/') {
     // x^2 · dx
     const end = i > g.i && isTimes(toks[i - 1]) ? i - 1 : i;
-    return { v, toks, first: g.i, end, next: i + width };
+    return { v, sign, toks, first: g.i, end, next: i + width };
   }
   // x dx/(1 + x^2) is x/(1 + x^2) dx, and dx/x is 1/x dx
   const isLone = i === g.i || toks[i - 1].t === 'op';
@@ -253,16 +260,19 @@ function cutOut(g: Grammar, i: number, width: number, v: string): Differential {
   g.signed();
   const end = g.i;
   g.i = first;
-  return { v, toks: moved, first, end, next: end };
+  return { v, sign, toks: moved, first, end, next: end };
 }
 
 /** The differentials in `\frac{x\,dx}{1 + x^2}`, each with what is left without it. */
-function inNumerator(g: Grammar, tok: Extract<Tok, { t: 'frac' }>): { v: string; rest: Tok[] }[] {
+function inNumerator(
+  g: Grammar,
+  tok: Extract<Tok, { t: 'frac' }>
+): (Pick<Differential, 'v' | 'sign'> & { rest: Tok[] })[] {
   const over = g.words.read(tok.over, { nudges: true });
   const under = g.words.read(tok.under, { nudges: true });
   const isRatio = under.some((t) => t.t === 'name' && t.nudge > 0);
   if (isRatio || tok.choose) return [];
-  const found: { v: string; rest: Tok[] }[] = [];
+  const found: ReturnType<typeof inNumerator> = [];
   let depth = 0;
   let open = 0;
   for (let i = 0; i < over.length; i++) {
@@ -278,7 +288,8 @@ function inNumerator(g: Grammar, tok: Extract<Tok, { t: 'frac' }>): { v: string;
     if (isTimes(before[before.length - 1])) before.pop();
     else if (before.length === 0 && isTimes(after[0])) after.shift();
     const rest = [...before, ...after];
-    found.push({ v: it.v, rest: rest.length ? rest : [one(over[i])] });
+    const sign: Differential['sign'] = [over[i], over[i + it.width - 1]];
+    found.push({ v: it.v, sign, rest: rest.length ? rest : [one(over[i])] });
   }
   return found;
 }
@@ -332,6 +343,7 @@ export function limit(g: Grammar): Node {
     side = sign.op === '+' ? 1 : -1;
     to = to.slice(0, -1);
   }
+  g.bind(name.name, list[0], list[name.end - 1]);
   const node = { k: 'lim' as const, v: name.name, to: g.read(to), body: following(g, start) };
   return g.place(side ? { ...node, side } : node, start);
 }
@@ -341,6 +353,8 @@ export function limit(g: Grammar): Node {
 interface Variable {
   v: string;
   n: number;
+  /** The `dx` or `∂x`, without its power. */
+  sign: [Tok, Tok];
 }
 
 /** What stands above in a derivative: `d`, `d^2`, `d^2 f`, `\partial f`. */
@@ -392,7 +406,7 @@ function variableAt(
   if (isWrapped) end++;
   const power = list[end];
   const n = power?.t === 'script' && power.up ? wholeIn(power.list) : 0;
-  return { v, n: n || 1, end: n ? end + 1 : end };
+  return { v, n: n || 1, sign: [list[i], list[end - 1]], end: n ? end + 1 : end };
 }
 
 /** Everything below in a derivative: `dx^2`, `\partial x\,\partial y`. */
@@ -422,6 +436,7 @@ function derived(
     throw new Problem('syntax', message, g.span(start, start));
   }
   let node = body;
+  for (const { v, sign } of by) g.bind(`d${v}`, ...sign);
   for (const { v, n } of [...by].reverse()) {
     node = g.place({ k: 'deriv', v, n, body: node, ...(isPartial && { partial: true }) }, start);
   }
@@ -444,7 +459,8 @@ export function fraction(g: Grammar, tok: Extract<Tok, { t: 'frac' }>): Node {
   }
   const a = g.read(tok.over);
   const b = g.read(tok.under);
-  return g.postfix(g.place({ k: 'bin', op: '/', a, b }, start), start);
+  const node: Bin = { k: 'bin', op: '/', a, b };
+  return g.postfix(g.place(node, start), start, isSlope(node));
 }
 
 /** Whether a fraction is `\frac{d}{dx}`, which works on what follows it. */
@@ -498,13 +514,72 @@ export function partial(g: Grammar): Node {
   const sub = g.tok;
   if (sub?.t === 'script' && !sub.up) {
     g.i++;
-    const by = g.words.read(sub.list).map((tok) => (tok.t === 'name' ? { v: tok.name, n: 1 } : null));
+    const by = g.words
+      .read(sub.list)
+      .map((tok): Variable | null => (tok.t === 'name' ? { v: tok.name, n: 1, sign: [tok, tok] } : null));
     if (by.every((v) => v !== null) && by.length > 0) {
       return derived(g, { isPartial: true, n: by.length, rest: [] }, by, following(g, start), start);
     }
   }
   const why = g.tok ? 'syntax' : 'incomplete';
   throw new Problem(why, '∂ belongs in a fraction, like ∂f/∂x.', g.span(start, start));
+}
+
+// -------------------------------------------------------------------- at a place
+
+/** What stands under a bar: `x = 2`, `x = 1, y = 2`, or only the value. */
+interface Place {
+  names: string[];
+  values: Node[];
+}
+
+function placeIn(g: Grammar, list: Tok[]): Place {
+  const point = split(unwrapped(list), ',');
+  const parts = point.length > 1 ? point : [list];
+  const names = parts.map((part) => {
+    const name = nameAt(part, 0, g.words);
+    const equals = name && part[name.end];
+    return equals?.t === 'rel' && equals.op === '=' ? name : null;
+  });
+  if (names.every((name) => !name)) return { names: [], values: parts.map((part) => g.read(part)) };
+  const values = parts.map((part, i) => {
+    const name = names[i];
+    if (name) {
+      g.bind(name.name, part[0], part[name.end - 1]);
+      return g.read(part.slice(name.end + 1));
+    }
+    const { a } = list[0];
+    const { b } = list[list.length - 1];
+    throw new Problem('syntax', 'Say which name gets which value: |_{x=1, y=2}.', [a, b]);
+  });
+  return { names: names.map((name) => name!.name), values };
+}
+
+/**
+ * `F|_{x=2}`, `F|_0^3` and `[F]_0^3`, with the scripts still to be read: the value there, or how
+ * much `F` grows from here to there.
+ */
+export function atPlace(g: Grammar, body: Node, start: number): Node {
+  const bar = g.i - 1;
+  const { below, above } = scripts(g);
+  if (!below) {
+    throw new Problem('incomplete', 'Say where, under the bar: |_{x=2}.', g.span(bar, bar));
+  }
+  const low = placeIn(g, below);
+  const high = above && placeIn(g, above);
+  const names = low.names.length ? low.names : (high?.names ?? []);
+  const there = ({ values }: Place): Node => {
+    if (names.length === 0 && values.length > 1 && isCallable(body)) {
+      return g.place({ k: 'call', f: body, args: values }, start);
+    }
+    if (values.length !== (names.length || 1)) {
+      const message = 'Say which name gets which value: |_{x=1, y=2}.';
+      throw new Problem('syntax', message, g.span(bar));
+    }
+    return g.place({ k: 'call', f: { k: 'fun', params: names, body, bar: true }, args: values }, start);
+  };
+  const from = there(low);
+  return high ? g.place({ k: 'bin', op: '-', a: there(high), b: from }, start) : from;
 }
 
 // -------------------------------------------------------------------- the gradient

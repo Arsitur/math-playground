@@ -1,4 +1,5 @@
 import type { Node } from '../ast';
+import { atPlace } from './calculus';
 import { shown, type Grammar } from './grammar';
 import { has, Problem, split, type Tok } from './token';
 
@@ -28,7 +29,7 @@ export function round(g: Grammar): Node {
 
 /**
  * `[1, 2, 3]`, `[1, 2; 3, 4]`, `[1 … 5]`. With one thing inside and more math around them, square
- * brackets are only brackets: `2[x + (y - 1)]`.
+ * brackets are only brackets: `2[x + (y - 1)]`. `[x^2]_0^3` is `x^2|_0^3`.
  */
 export function square(g: Grammar): Node {
   const start = g.i++;
@@ -36,9 +37,18 @@ export function square(g: Grammar): Node {
   const isTable = g.tok?.t === 'table' && BARE.has(g.tok.name) && g.toks[g.i + 1]?.t === 'close';
   const node = g.inside(() => entries(g, start));
   if (node.k !== 'list' || node.items.length > 1) return node;
+  if (!isTable && isRange(g)) return atPlace(g, node.items[0], start);
   const isAlone =
     (start === 0 || BEFORE_ALONE.has(g.toks[start - 1].t)) && (!g.tok || AFTER_ALONE.has(g.tok.t));
   return isTable || !isAlone ? node.items[0] : node;
+}
+
+/** Whether there is something below and something above right here, or an `x = 2` below. */
+function isRange(g: Grammar): boolean {
+  const [first, second] = g.toks.slice(g.i, Math.min(g.i + 2, g.end));
+  if (first?.t !== 'script') return false;
+  if (second?.t === 'script' && second.up !== first.up) return true;
+  return !first.up && first.list.some((tok) => tok.t === 'rel');
 }
 
 /** Tables without brackets of their own. */
@@ -255,12 +265,14 @@ export function bars(g: Grammar): Node {
   const tok = g.tok!;
   if (tok.t === 'open') {
     g.i++;
+    let isPlace = false;
     const a = g.inside(() => {
       const a = g.whole();
-      if (tok.kind === '.') evaluated(g);
+      isPlace = tok.kind === '.' && g.tok?.t === 'close' && g.tok.kind === '|';
       g.close(tok.kind, start);
       return a;
     });
+    if (isPlace) return g.barred(a, start);
     if (tok.kind === 'floor' || tok.kind === 'ceil') {
       return g.place({ k: 'call', f: { k: 'sym', name: tok.kind }, args: [a] }, start);
     }
@@ -292,13 +304,6 @@ function between(g: Grammar, start: number, width: number, kind: '|' | '||'): No
   if (tok.t !== 'bar') g.leftover();
   g.i += kind === '||' && !tok.double ? 2 : 1;
   return g.place({ k: 'bars', double: kind === '||', a }, start);
-}
-
-/** `\left. F(x) \right|_0^1` */
-function evaluated(g: Grammar): void {
-  if (g.tok?.t !== 'close' || g.tok.kind !== '|') return;
-  const message = 'I do not know this bar. Write the two values: F(b) - F(a).';
-  throw new Problem('syntax', message, g.span(g.i, g.i));
 }
 
 const AFTER_INTERVAL = new Set<Tok['t']>(['close', 'sep', 'rel', 'logic', 'dots', 'bar']);

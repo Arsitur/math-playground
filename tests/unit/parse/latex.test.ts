@@ -449,7 +449,50 @@ describe('derivatives', () => {
     ['\\frac{df}{dx}', '(df / dx)'],
     ['\\frac{\\differentialD f}{\\differentialD x}', '(df / dx)'],
     ['\\frac{df}{d\\theta}', '(df / dtheta)'],
-    ['\\frac{d\\theta}{dt}^2', '((dtheta / dt) ^ 2)']
+    ['\\frac{d\\theta}{dt}^2', '((dtheta / dt) ^ 2)'],
+    ['\\frac{dg}{dt}\\left(2\\right)', '(dg / dt)?(2)'],
+    ['3\\frac{dg}{dt}\\left(2\\right)+1', '((3 * (dg / dt)?(2)) + 1)'],
+    ['\\frac{dg}{dt}\\left(2\\right)^2', '((dg / dt)?(2) ^ 2)'],
+    ['\\frac{dg}{dt}\\frac{dt}{dx}', '((dg / dt) * (dt / dx))'],
+    ['\\frac{a}{b}\\left(2\\right)', '((a / b) * 2)'],
+    ['\\frac{d^2g}{dt^2}\\left(2\\right)', 'slope{t 2}(g)?(2)']
+  ]);
+});
+
+describe('at a place', () => {
+  mean([
+    ['x^2|_{x=3}', 'bar{x}<(x ^ 2)>(3)'],
+    ['\\left.x^2\\right|_{x=3}', 'bar{x}<(x ^ 2)>(3)'],
+    ['\\left.x^2+x\\right|_{x=3}', 'bar{x}<((x ^ 2) + x)>(3)'],
+    ['x^2\\Big|_{x=3}', 'bar{x}<(x ^ 2)>(3)'],
+    ['\\frac{dg}{dt}|_{t=2}', 'bar{t}<(dg / dt)>(2)'],
+    ['\\left.\\frac{dg}{dt}\\right|_2', 'bar{}<(dg / dt)>(2)'],
+    ['\\left.xy\\right|_{x=1,y=2}', 'bar{x, y}<(x * y)>(1, 2)'],
+    ['\\left.\\frac{\\partial f}{\\partial x}\\right|_{\\left(1,2\\right)}', 'partial{x}(f)(1, 2)'],
+    ['\\nabla f|_{\\left(1,2\\right)}', 'nabla(f)(1, 2)'],
+    // how much it grows
+    ['x^2|_0^3', '(bar{}<(x ^ 2)>(3) - bar{}<(x ^ 2)>(0))'],
+    ['x^2|^3_0', '(bar{}<(x ^ 2)>(3) - bar{}<(x ^ 2)>(0))'],
+    ['x^2|_{x=0}^{x=3}', '(bar{x}<(x ^ 2)>(3) - bar{x}<(x ^ 2)>(0))'],
+    ['x^2|_{x=0}^3', '(bar{x}<(x ^ 2)>(3) - bar{x}<(x ^ 2)>(0))'],
+    ['\\left[x^2\\right]_0^3', '(bar{}<(x ^ 2)>(3) - bar{}<(x ^ 2)>(0))'],
+    ['\\left[x^2+x\\right]_{x=3}', 'bar{x}<((x ^ 2) + x)>(3)'],
+    // it belongs to the whole product before it, and comes after everything that works on one
+    ['2x|_{x=3}', 'bar{x}<(2 * x)>(3)'],
+    ['-x^2|_{x=3}', '-(bar{x}<(x ^ 2)>(3))'],
+    ['x|_{x=3}y', '(bar{x}<x>(3) * y)'],
+    ['1+x|_{x=3}', '(1 + bar{x}<x>(3))'],
+    ['\\left(x^2+x\\right)|_{x=3}', 'bar{x}<((x ^ 2) + x)>(3)'],
+    ['x+\\left(x^2+x\\right)|_{x=3}', '(x + bar{x}<((x ^ 2) + x)>(3))'],
+    ['x+\\frac{dy}{dx}|_{x=3}', '(x + bar{x}<(dy / dx)>(3))'],
+    ['\\frac{d}{dx}x^2|_{x=3}', 'bar{x}<slope{x}((x ^ 2))>(3)'],
+    ['\\sum_{n=1}^3nx|_{x=2}', 'bar{x}<sum{n=1..3}((n * x))>(2)'],
+    ['\\sin x|_0^\\pi', '(bar{}<sin(x)>(pi) - bar{}<sin(x)>(0))'],
+    ['\\int_0^1x\\,dx|_{x=2}', 'bar{x}<int{x 0..1}(x)>(2)'],
+    // all other bars are what they were
+    ['|x|', 'size<x>'],
+    ['|x|_{x=3}', 'size<x>[<x = 3>]'],
+    ['|x||_{x=3}', 'bar{x}<size<x>>(3)']
   ]);
 });
 
