@@ -28,7 +28,7 @@ import { ALL, movingLines, snap, type Guide } from '../snap';
 import type { Gesture } from '../store.svelte';
 import type { BoardObject, Box, Camera, Point, ShapeObject } from '../types';
 import type { Colors } from '../../theme/theme.svelte';
-import { reachOf, slopOf, type PointerKind, type Press, type Tool } from './tool';
+import { reachOf, slopOf, type PointerKind, type Press, type Tool, type Under } from './tool';
 
 /** How close things have to come to snap, in CSS pixels. */
 const SNAP = 6;
@@ -172,18 +172,13 @@ export class SelectTool implements Tool {
   }
 
   #hit(p: Press): BoardObject | null {
-    return this.under(p.screen, p.target, p.kind);
+    return this.under(p.screen, p.on, p.kind);
   }
 
   /** What is at a point of the screen. Anywhere on something selected counts as on it. */
-  under(
-    screen: Point,
-    target: Element | null,
-    kind: PointerKind = 'mouse'
-  ): BoardObject | null {
+  under(screen: Point, on: Under, kind: PointerKind = 'mouse'): BoardObject | null {
     const { board } = this.desk;
-    const title = target?.closest<HTMLElement>('[data-idea-title]')?.dataset.ideaTitle;
-    if (title) return board.objects.get(title) ?? null;
+    if (on.title) return board.objects.get(on.title) ?? null;
     const at = board.camera.toBoard(screen);
     const reach = reachOf(kind) / board.camera.z;
     const found = pick(inOrder(board), at, reach);
@@ -192,7 +187,9 @@ export class SelectTool implements Tool {
       const o = board.objects.get(id);
       if (o && o.type !== 'idea' && contains(grow(o, reach / 2), at)) return o;
     }
-    return found;
+    // what somebody is busy with is drawn above its neighbours, whatever its place is
+    const seen = on.object === null ? undefined : board.objects.get(on.object);
+    return seen && findKind(seen.type)?.reaches && found?.type !== 'ink' ? seen : found;
   }
 
   // ——— a drag ———
@@ -300,6 +297,12 @@ export class SelectTool implements Tool {
     const patches = resized(from, handle, to, keep);
     board.batch(() => {
       for (const [id, patch] of patches) gesture.update(id, patch);
+      const along = new Set(from.map(({ id }) => id));
+      for (const before of from) {
+        const now = board.objects.get(before.id);
+        const isSame = now?.w === before.w && now.h === before.h;
+        if (now && !isSame) findKind(now.type)?.resized?.(now, before, gesture, along);
+      }
     });
   }
 

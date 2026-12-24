@@ -28,8 +28,33 @@ export interface Press {
   alt: boolean;
   /** ctrl, or cmd on a Mac. */
   mod: boolean;
-  /** The element under the pointer when it went down. */
-  target: Element | null;
+  /** What was under the pointer when it went down. */
+  on: Under;
+}
+
+/** What the page has under the pointer. */
+export interface Under {
+  /** The object it belongs to. */
+  object: string | null;
+  /** The idea whose title it is. */
+  title: string | null;
+}
+
+export const NOTHING: Under = { object: null, title: null };
+
+/**
+ * Read off the way that an event takes through the page. Whoever got the event first may have
+ * taken the element off the page by now; its way is still the one it took.
+ */
+export function underOf(path: readonly EventTarget[]): Under {
+  const find = (name: 'object' | 'ideaTitle') => {
+    for (const e of path) {
+      const found = e instanceof HTMLElement ? e.dataset[name] : undefined;
+      if (found) return found;
+    }
+    return null;
+  };
+  return { object: find('object'), title: find('ideaTitle') };
 }
 
 /**

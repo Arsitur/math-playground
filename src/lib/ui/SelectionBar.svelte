@@ -45,7 +45,13 @@ while something moves. On a narrow screen what its kind brings along can be push
   );
   const one = $derived(objects.length === 1 ? objects[0] : null);
   const Bar = $derived(one && findKind(one.type)?.bar);
-  const tight = $derived(Bar && board.camera.screen.w < NARROW);
+  /** What they have in common when they are all of one kind. */
+  const Many = $derived(
+    objects.length > 1 && objects.every((o) => o.type === objects[0].type)
+      ? findKind(objects[0].type)?.many
+      : undefined
+  );
+  const tight = $derived((Bar || Many) && board.camera.screen.w < NARROW);
   const color = $derived(objects.some((o) => 'color' in o) ? currentColor() : undefined);
 
   /** Which sizes can be chosen: all selected things have to be of one sort. */
@@ -148,7 +154,12 @@ while something moves. On a narrow screen what its kind brings along can be push
         {/key}
       </div>
     {/if}
-    {#if color !== undefined || Bar}<span class="line"></span>{/if}
+    {#if Many}
+      <div class="own">
+        <svelte:boundary onerror={(error) => console.error(error)}><Many {objects} /></svelte:boundary>
+      </div>
+    {/if}
+    {#if color !== undefined || Bar || Many}<span class="line"></span>{/if}
     {#if !tight}
       <IconButton icon={Copy} label="Duplicate" keys={keysOf('duplicate')} onclick={duplicate} />
       <IconButton

@@ -86,11 +86,11 @@
     {#each mounter.shelves as shelf (shelf)}
       <div class="shelf">
         {#each shelf.ids as id (id)}
-          <Host {id} place={places.get(id) ?? 0} />
+          <Host {id} place={places.get(id) ?? 0} lift={board.order.length} />
         {/each}
       </div>
     {/each}
-    <div class="threads" style:z-index={board.order.length * 2 + 2}>
+    <div class="threads" style:z-index={board.order.length * 3 + 2}>
       {#each above as Layer (Layer)}<Layer />{/each}
     </div>
   </div>
@@ -156,7 +156,7 @@
   }
 
   /* only the select tool may touch the objects themselves */
-  .reach .world :global(.host:not(.frame)) {
+  .reach .world :global(.host:not(.open)) {
     pointer-events: auto;
   }
 

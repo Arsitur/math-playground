@@ -11,6 +11,7 @@ import { Slide } from './slide';
 import type { BoardStore } from './store.svelte';
 import { Toolbox } from './tools';
 import { SelectTool } from './tools/select';
+import type { Under } from './tools/tool';
 import type { BoardObject, InkObject, Point } from './types';
 
 /** The elements a board is made of, back to front. */
@@ -64,8 +65,8 @@ export class Surface implements Desk {
   ) {
     this.tools = new Toolbox(this);
     this.input = new Input(sheets.root, this, this.tools, {
-      menu: (at, target) => {
-        this.#pickForMenu(at, target);
+      menu: (at, on) => {
+        this.#pickForMenu(at, on);
         hooks.menu(at);
       },
       undo: () => board.undo(),
@@ -249,10 +250,10 @@ export class Surface implements Desk {
   }
 
   /** Right click means "this one": it selects what it hits, unless that is selected already. */
-  #pickForMenu(at: Point, target: Element | null): void {
+  #pickForMenu(at: Point, on: Under): void {
     const { board } = this;
     const select = this.tools.get('select') as SelectTool;
-    const hit: BoardObject | null = select.under(at, target);
+    const hit: BoardObject | null = select.under(at, on);
     if (!hit) {
       if (board.inside === null) board.select([]);
       return;

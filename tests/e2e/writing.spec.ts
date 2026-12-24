@@ -1,11 +1,11 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
-import type { BoardStore } from '../../src/lib/board/store.svelte';
 import type { NoteNode, NoteObject } from '../../src/lib/board/types';
+import type { playground } from '../../src/lib/dev';
 
 declare global {
   interface Window {
-    /** Only there in development, see `main.ts`. */
-    playground: { board: BoardStore };
+    /** Only there in development, see `lib/dev.ts`. */
+    playground: typeof playground;
   }
 }
 

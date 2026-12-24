@@ -1,95 +1,9 @@
 import { readFile } from 'node:fs/promises';
-import { expect, test, type CDPSession, type Page } from '@playwright/test';
-import type { BoardStore } from '../../src/lib/board/store.svelte';
-import type { BoardObject } from '../../src/lib/board/types';
+import type { CDPSession } from '@playwright/test';
+import type { Kind } from '../../src/lib/objects/registry';
+import { expect, test, type At } from './desk';
 
-declare global {
-  interface Window {
-    /** Only there in development, see `main.ts`. */
-    playground: { board: BoardStore };
-  }
-}
-
-type At = readonly [x: number, y: number];
-
-/** The board as one person with a mouse and a keyboard uses it. */
-class Desk {
-  constructor(readonly page: Page) {}
-
-  async open(address = '/'): Promise<void> {
-    await this.page.goto(address);
-    await this.ready();
-  }
-
-  async ready(): Promise<void> {
-    await this.page.waitForFunction(() => window.playground?.board.loaded);
-  }
-
-  /** Everything on the board, from back to front. */
-  objects(): Promise<BoardObject[]> {
-    return this.page.evaluate(() => {
-      const { board } = window.playground;
-      return JSON.parse(JSON.stringify(board.order.map((id) => board.get(id))));
-    });
-  }
-
-  selected(): Promise<string[]> {
-    return this.page.evaluate(() => [...window.playground.board.selection]);
-  }
-
-  /** Where an object is on the screen. */
-  async place(id: string): Promise<{ x: number; y: number; w: number; h: number }> {
-    return this.page.evaluate((id) => {
-      const { board } = window.playground;
-      const { x, y, w, h } = board.camera.boxToScreen(board.get(id)!);
-      return { x, y, w, h };
-    }, id);
-  }
-
-  async drag(from: At, to: At, keys: readonly string[] = []): Promise<void> {
-    const { mouse, keyboard } = this.page;
-    await mouse.move(...from);
-    for (const key of keys) await keyboard.down(key);
-    await mouse.down();
-    await mouse.move((from[0] + to[0]) / 2, (from[1] + to[1]) / 2, { steps: 4 });
-    await mouse.move(...to, { steps: 4 });
-    await mouse.up();
-    for (const key of keys) await keyboard.up(key);
-  }
-
-  tool(name: string) {
-    return this.page.getByRole('navigation', { name: 'Tools' }).getByRole('button', { name, exact: true });
-  }
-
-  /** Waits until everything on the board is stored, without hurrying it along. */
-  async saved(): Promise<void> {
-    const status = () =>
-      this.page.evaluate(async (file) => {
-        const { keeper } = await import(file);
-        return keeper.status as string;
-      }, '/src/lib/board/current.svelte.ts');
-    await expect.poll(status).toBe('saved');
-  }
-}
-
-let desk: Desk;
-let problems: string[];
-
-test.beforeEach(async ({ page }) => {
-  problems = [];
-  page.on('pageerror', (e) => problems.push(e.message));
-  page.on('console', (m) => {
-    if (m.type() === 'error' || m.type() === 'warning') problems.push(m.text());
-  });
-  desk = new Desk(page);
-  await desk.open();
-});
-
-test.afterEach(() => {
-  expect(problems).toEqual([]);
-});
-
-test('draws, selects, moves, resizes, undoes, and finds it all after a reload', async ({ page }) => {
+test('draws, selects, moves, resizes, undoes, and finds it all after a reload', async ({ page, desk }) => {
   await expect(page.getByText('Double-click anywhere and write')).toBeVisible();
 
   await page.keyboard.press('r');
@@ -134,7 +48,7 @@ test('draws, selects, moves, resizes, undoes, and finds it all after a reload', 
   expect(await desk.objects()).toEqual(before);
 });
 
-test('keeps what was drawn a moment before the page is gone', async ({ page }) => {
+test('keeps what was drawn a moment before the page is gone', async ({ page, desk }) => {
   await page.keyboard.press('p');
   await desk.drag([300, 300], [600, 420]);
   await page.reload();
@@ -144,7 +58,7 @@ test('keeps what was drawn a moment before the page is gone', async ({ page }) =
   expect(stroke.w).toBeCloseTo(300, 0);
 });
 
-test('selects a region, and moves and scales everything in it together', async ({ page }) => {
+test('selects a region, and moves and scales everything in it together', async ({ page, desk }) => {
   for (const x of [300, 500]) {
     await page.keyboard.press('o');
     await desk.drag([x, 300], [x + 100, 400]);
@@ -163,7 +77,7 @@ test('selects a region, and moves and scales everything in it together', async (
   expect((await desk.objects()).map((o) => o.w)).toEqual([100, 100]);
 });
 
-test('erases whole strokes, and only strokes', async ({ page }) => {
+test('erases whole strokes, and only strokes', async ({ page, desk }) => {
   await page.keyboard.press('r');
   await desk.drag([300, 200], [500, 300]);
   await page.keyboard.press('p');
@@ -176,7 +90,7 @@ test('erases whole strokes, and only strokes', async ({ page }) => {
   expect(await desk.objects()).toHaveLength(3);
 });
 
-test('turns a stroke that is held at its end into the shape it looks like', async ({ page }) => {
+test('turns a stroke that is held at its end into the shape it looks like', async ({ page, desk }) => {
   await page.keyboard.press('p');
   const { mouse } = page;
   await mouse.move(600, 300);
@@ -192,7 +106,7 @@ test('turns a stroke that is held at its end into the shape it looks like', asyn
   expect(Math.abs(circle.w - circle.h)).toBeLessThan(1);
 });
 
-test('an idea holds what is put into it', async ({ page }) => {
+test('an idea holds what is put into it', async ({ page, desk }) => {
   await page.keyboard.press('i');
   await desk.drag([300, 200], [800, 600]);
   await page.keyboard.type('Area is a sum');
@@ -229,7 +143,7 @@ test('an idea holds what is put into it', async ({ page }) => {
   expect((await desk.objects())[1].idea).toBeNull();
 });
 
-test('copies between boards, and lists, finds, renames and deletes them', async ({ page }) => {
+test('copies between boards, and lists, finds, renames and deletes them', async ({ page, desk }) => {
   await page.keyboard.press('r');
   await desk.drag([500, 300], [700, 400]);
   await page.getByRole('button', { name: 'Untitled' }).click();
@@ -260,7 +174,7 @@ test('copies between boards, and lists, finds, renames and deletes them', async 
   await expect(page.locator('.card')).toHaveCount(1);
 });
 
-test('text from somewhere else becomes a note, and one undo takes it away', async ({ page }) => {
+test('text from somewhere else becomes a note, and one undo takes it away', async ({ page, desk }) => {
   await page.mouse.move(500, 400);
   await page.evaluate(() => {
     const clipboardData = new DataTransfer();
@@ -279,7 +193,7 @@ test('text from somewhere else becomes a note, and one undo takes it away', asyn
   expect(await desk.objects()).toEqual([]);
 });
 
-test('exports a board and reads it back, and explains a file that is not one', async ({ page }) => {
+test('exports a board and reads it back, and explains a file that is not one', async ({ page, desk }) => {
   await page.keyboard.press('y');
   await desk.drag([300, 300], [600, 320]);
   await page.keyboard.press('a');
@@ -311,7 +225,7 @@ test('exports a board and reads it back, and explains a file that is not one', a
   expect(await desk.objects()).toHaveLength(2);
 });
 
-test('everything can be found and done from the keyboard', async ({ page }) => {
+test('everything can be found and done from the keyboard', async ({ page, desk }) => {
   await page.keyboard.press('/');
   await page.keyboard.type('rect');
   await page.keyboard.press('Enter');
@@ -333,19 +247,17 @@ test('everything can be found and done from the keyboard', async ({ page }) => {
   expect(await desk.selected()).toHaveLength(1);
 });
 
-test('one thing that cannot be shown does not take the others along', async ({ page }) => {
+test('one thing that cannot be shown does not take the others along', async ({ page, desk }) => {
   const swap = (broken: boolean) =>
-    page.evaluate(
-      async ([file, broken]) => {
-        const { findKind, register } = await import(file as string);
-        const kind = findKind('shape');
-        const view = () => {
-          throw new Error('broken on purpose');
-        };
-        register(broken ? { ...kind, view, whole: kind.view } : { ...kind, view: kind.whole });
-      },
-      ['/src/lib/objects/registry.ts', broken] as const
-    );
+    page.evaluate((broken) => {
+      const { findKind, register } = window.playground;
+      const kind = findKind('shape') as Kind & { whole: Kind['view'] };
+      const view = () => {
+        throw new Error('broken on purpose');
+      };
+      const swapped = broken ? { ...kind, view, whole: kind.view } : { ...kind, view: kind.whole };
+      register(swapped as Kind);
+    }, broken);
   await page.keyboard.press('r');
   await desk.drag([300, 300], [500, 400]);
   await swap(true);
@@ -362,11 +274,11 @@ test('one thing that cannot be shown does not take the others along', async ({ p
   await expect(page.locator(`[data-object="${broken.id}"] ellipse`)).toBeVisible();
 
   // whoever wrote the view is told
-  expect(problems.length).toBeGreaterThan(0);
-  problems = problems.filter((p) => !p.includes('broken on purpose'));
+  expect(desk.problems.length).toBeGreaterThan(0);
+  desk.problems = desk.problems.filter((p) => !p.includes('broken on purpose'));
 });
 
-test('zooms around the pointer and never past its limits', async ({ page }) => {
+test('zooms around the pointer and never past its limits', async ({ page, desk }) => {
   await page.keyboard.press('r');
   await desk.drag([500, 300], [700, 400]);
   await page.keyboard.press('Escape');
@@ -391,7 +303,7 @@ test.describe('with fingers', () => {
   const fingers = (cdp: CDPSession, type: 'touchStart' | 'touchMove' | 'touchEnd', at: At[]) =>
     cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at.map(([x, y], id) => ({ x, y, id })) });
 
-  test('draws with one, pinches with two, undoes with a tap of two', async ({ page, context }) => {
+  test('draws with one, pinches with two, undoes with a tap of two', async ({ page, context, desk }) => {
     const cdp = await context.newCDPSession(page);
     const zoom = () => page.evaluate(() => window.playground.board.camera.z);
     await desk.tool('Pen').tap();

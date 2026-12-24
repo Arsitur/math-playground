@@ -1,9 +1,10 @@
 <!--
-@component Holds the panel of whatever is selected, when its kind has one: at the right, or as a
-sheet from the bottom on narrow screens.
+@component Holds the panel of whatever is selected, when its kind has one: at the right, or at the
+left when it would cover there what it is about. On narrow screens it is a sheet from the bottom.
 -->
 <script lang="ts">
   import X from '@lucide/svelte/icons/x';
+  import { untrack } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { board } from '../board/current.svelte';
   import { surface } from '../board/surface';
@@ -24,13 +25,32 @@ sheet from the bottom on narrow screens.
     if (id !== closed) closed = null;
   });
 
+  /** From the edge of the screen to the far side of the panel, in CSS pixels. */
+  const ROOM = 14 + 320 + 10;
+  let left = $state(false);
+  const still = $derived(!board.camera.moving && surface()?.dragging !== true);
+
+  // looked at when it opens and when everything has come to rest, so that it never moves about
+  // while something else does
+  $effect.pre(() => {
+    if (id === null || !still) return;
+    untrack(() => {
+      const { x, w } = board.camera.boxToScreen(object!);
+      const covers = { left: x < ROOM, right: x + w > board.camera.screen.w - ROOM };
+      if (covers.left !== covers.right) left = covers.right;
+      else if (!covers.left && id !== seen) left = false;
+      seen = id;
+    });
+  });
+  let seen: string | null = null;
+
   // the sheet would hide half of what is being dragged
   const aside = $derived(narrow.current && surface()?.dragging === true);
 </script>
 
 {#if object && kind && Panel && closed !== object.id && board.past === null}
   <aside
-    class={['panel floating', { sheet: narrow.current, aside }]}
+    class={['panel floating', { sheet: narrow.current, left: left && !narrow.current, aside }]}
     aria-label={kind.label}
   >
     <header>
@@ -59,6 +79,13 @@ sheet from the bottom on narrow screens.
     width: 320px;
     max-height: calc(100dvh - 68px - 84px - env(safe-area-inset-top) - env(safe-area-inset-bottom));
     animation: slide var(--calm);
+    --from: 12px;
+  }
+
+  .left {
+    right: auto;
+    left: calc(14px + env(safe-area-inset-left));
+    --from: -12px;
   }
 
   header {
@@ -108,7 +135,7 @@ sheet from the bottom on narrow screens.
   @keyframes slide {
     from {
       opacity: 0;
-      transform: translateX(12px);
+      transform: translateX(var(--from));
     }
   }
 

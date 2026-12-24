@@ -1,4 +1,5 @@
 import type { Component } from 'svelte';
+import type { Gesture } from '../board/store.svelte';
 import type { BoardObject, ObjectOf, ObjectType, Point } from '../board/types';
 import type { Line } from '../math/world-types';
 
@@ -21,6 +22,8 @@ export interface Kind<T extends ObjectType = ObjectType> {
   panel?: Component<{ object: ObjectOf<T> }>;
   /** Extra controls in the small bar that floats above a selected object. */
   bar?: Component<{ object: ObjectOf<T> }>;
+  /** Extra controls in that bar while several objects are selected, all of this kind. */
+  many?: Component<{ objects: readonly ObjectOf<T>[] }>;
   /**
    * A fresh object. The board assigns `id`, `idea`, `born`. `how` is the tool or menu entry that
    * asked for it, for kinds that can start in more than one way (a note: `text` or `math`).
@@ -42,6 +45,21 @@ export interface Kind<T extends ObjectType = ObjectType> {
   rename?(object: ObjectOf<T>, fresh: (id: string) => string): ObjectOf<T>;
   resize: 'free' | 'width' | 'keep' | 'none';
   min?: { w: number; h: number };
+  /**
+   * Its size was changed by hand, together with that of the ones `along`. What follows from that
+   * is part of the same step.
+   */
+  resized?(
+    object: ObjectOf<T>,
+    before: ObjectOf<T>,
+    edit: Gesture,
+    along: ReadonlySet<string>
+  ): void;
+  /**
+   * It has more to show than fits in its box, like a slider beside a line. While somebody is
+   * busy with it, nothing next to it may cover that.
+   */
+  reaches?: boolean;
   /** Double click (or Enter) goes inside it: typing in a note, moving around in a plane. */
   inside?: boolean;
   /** Plain words in it, for search and for the list of ideas. */

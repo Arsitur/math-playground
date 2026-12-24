@@ -41,6 +41,8 @@ and pulled longer along one of its axes.
   let pointer = $state.raw<Point | null>(null);
   /** The line a finger slides along. */
   let traced = $state.raw<Drawn | null>(null);
+  /** That finger. */
+  let tracer: { id: number; at: Point } | null = null;
 
   const quiet = $derived(taken || board.camera.moving || surface()?.dragging === true);
   const hit = $derived.by((): Hit | null => {
@@ -101,6 +103,7 @@ and pulled longer along one of its axes.
 
   function move(e: PointerEvent) {
     const at = place(e);
+    if (tracer?.id === e.pointerId) tracer.at = at;
     if (explorer.busy) explorer.move(e.pointerId, at);
     else if (e.pointerType !== 'touch' || traced) pointer = at;
     if (inside && !explorer.busy) grip = explorer.gripAt(at);
@@ -125,19 +128,22 @@ and pulled longer along one of its axes.
   function press(e: PointerEvent) {
     if (!inside || (e.pointerType === 'mouse' && e.button !== 0)) return;
     if ((e.target as Element).closest('[data-grab]')) return;
-    // all fingers are for the plane now, and none for the board
     e.preventDefault();
     root.setPointerCapture(e.pointerId);
     const at = place(e);
-    if (e.pointerType === 'touch' && !explorer.busy && !explorer.gripAt(at)) {
+    // with a second finger it is not about a line any more
+    if (tracer) explorer.press(tracer.id, tracer.at);
+    else if (e.pointerType === 'touch' && !explorer.busy && !explorer.gripAt(at)) {
       const near = scene.near(at.x, at.y, REACH.touch / board.camera.z);
       if (near?.drawn.picture.over && near.near.off !== Infinity) {
         traced = near.drawn;
+        tracer = { id: e.pointerId, at };
         pointer = at;
         return;
       }
     }
     traced = null;
+    tracer = null;
     pointer = null;
     explorer.press(e.pointerId, at);
     taken = true;
@@ -146,6 +152,7 @@ and pulled longer along one of its axes.
   function lift(e: PointerEvent) {
     // what a finger has found stays there to be read
     traced = null;
+    tracer = null;
     explorer.lift(e.pointerId);
     taken = explorer.busy;
   }
@@ -212,6 +219,7 @@ and pulled longer along one of its axes.
 <div
   class="plane"
   bind:this={root}
+  data-fingers={inside ? 'all' : undefined}
   style:cursor
   onpointerenter={(e) => (over = e.pointerType !== 'touch')}
   onpointermove={move}

@@ -686,6 +686,12 @@
     animation: appear var(--fast);
   }
 
+  /* on paper of its own: there may be a plane next to the line */
+  .beside > :global(*) {
+    border-radius: var(--r-s);
+    background: var(--paper);
+  }
+
   .below {
     display: flex;
     flex-direction: column;

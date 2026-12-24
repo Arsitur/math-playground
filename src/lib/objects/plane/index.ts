@@ -8,8 +8,10 @@ import { registerWay } from '../see';
 import { showIn } from '../show';
 import Bar from './Bar.svelte';
 import { bestForLine, widenedFor } from './fit';
+import Many from './Many.svelte';
 import Panel from './Panel.svelte';
 import Plane from './Plane.svelte';
+import { keepScale } from './ties';
 
 const SIZE = { w: 420, h: 300 };
 
@@ -33,8 +35,10 @@ register<'plane'>({
   view: Plane,
   panel: Panel,
   bar: Bar,
+  many: Many,
   resize: 'free',
   min: { w: 60, h: 60 },
+  resized: keepScale,
   inside: true,
   create: (at, init) => ({ ...empty(), x: at.x, y: at.y, ...init }),
   lines: ({ rows, names }) => linesOf(rows, names),

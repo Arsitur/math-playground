@@ -2,12 +2,23 @@ import type { Desk } from './desk';
 import { ZOOM_MAX, ZOOM_MIN } from './camera.svelte';
 import { clamp, distance } from './geometry';
 import type { Toolbox } from './tools';
-import { slopOf, type PointerKind, type Press, type Sample, type Tool } from './tools/tool';
+import {
+  NOTHING,
+  slopOf,
+  underOf,
+  type PointerKind,
+  type Press,
+  type Sample,
+  type Tool,
+  type Under
+} from './tools/tool';
 import type { Point } from './types';
 import { isTyping } from './typing';
 
 /** Inside objects, these take the pointer for themselves. */
 const HANDS_OFF = '[data-grab], button, input, select, textarea, a[href]';
+/** And these all fingers: a second one on them is not the beginning of a pinch on the board. */
+const ALL_FINGERS = '[data-fingers="all"]';
 
 const PENCIL_KEY = 'math-playground:pencil';
 
@@ -42,11 +53,13 @@ interface Contact {
   since: number;
   /** Went further than a tap would. */
   moved: boolean;
+  /** What it came down on. */
+  target: EventTarget | null;
 }
 
 export interface InputHooks {
   /** Right click or long press. */
-  menu(at: Point, target: Element | null): void;
+  menu(at: Point, on: Under): void;
   undo(): void;
   redo(): void;
 }
@@ -63,7 +76,7 @@ export class Input {
   #latest: PointerEvent | null = null;
   /** Moves that have not been passed on yet. */
   #waiting: { event: PointerEvent; samples: Sample[]; ahead: Point[] } | null = null;
-  #down: { target: Element | null; clicks: number } = { target: null, clicks: 1 };
+  #down: { on: Under; clicks: number } = { on: NOTHING, clicks: 1 };
   #lastClick = { at: { x: 0, y: 0 }, time: -Infinity, clicks: 0, kind: 'mouse' as PointerKind };
   #long: ReturnType<typeof setTimeout> | undefined;
 
@@ -77,6 +90,8 @@ export class Input {
   /** A finger of the pinch has moved, and the camera has not followed yet. */
   #pinched = false;
   #space = false;
+  /** Something in an object is being told that its finger is gone. */
+  #calling = false;
   /** Where the mouse is over the board, or null when it is somewhere else. */
   #mouse: Point | null = null;
 
@@ -110,7 +125,9 @@ export class Input {
     on('pointerdown', (e) => this.#press(e));
     on('pointermove', (e) => this.#moveOn(e));
     on('pointerup', (e) => this.#lift(e, false));
-    on('pointercancel', (e) => this.#lift(e, true));
+    on('pointercancel', (e) => {
+      if (!this.#calling) this.#lift(e, true);
+    });
     on('pointerleave', (e) => {
       this.#mouse = null;
       if (this.#contacts.size === 0) this.#hover(null, e);
@@ -121,14 +138,14 @@ export class Input {
       e.preventDefault();
       // fingers and pencils get their menu from the long press
       if (e.pointerType === 'touch' || e.pointerType === 'pen') return;
-      this.hooks.menu(this.#point(e), e.target as Element);
+      this.hooks.menu(this.#point(e), underOf(e.composedPath()));
     });
     on('dragstart', (e) => {
       if (!isTyping(e.target)) e.preventDefault();
     });
     // iPadOS turns pencil strokes near text fields into typing, and pages into rubber, unless told
     on('touchmove', (e) => {
-      if (e.cancelable && !this.#isInside(e.target as Element)) e.preventDefault();
+      if (e.cancelable && !this.#isInside(underOf(e.composedPath()))) e.preventDefault();
     });
 
     for (const type of ['gesturestart', 'gesturechange', 'gestureend']) {
@@ -180,22 +197,24 @@ export class Input {
     this.#swing++;
     const kind = kindOf(e);
     const at = this.#point(e);
-    const target = e.target as Element;
+    const path = e.composedPath();
+    const on = underOf(path);
     const now = performance.now();
 
     // the right button opens the menu, and the ones at the side belong to the browser
     if (kind === 'mouse' && e.button > 1) return;
     const pans =
       e.button === 1 || (kind === 'mouse' && this.#space) || this.desk.board.past !== null;
-    if (!pans && this.#handsOff(target)) {
+    if (!pans && this.#handsOff(path, on)) {
       this.#lastClick.time = -Infinity;
-      // whoever wants all fingers for itself says so with preventDefault
-      if (kind === 'touch' && !e.defaultPrevented && !this.#isPalm(e, now)) {
-        const c = contact(e.pointerId, kind, 'theirs', at, now);
-        this.#contacts.set(e.pointerId, c);
-        const fingers = this.#fingers();
-        if (fingers.length === 1) this.#touch = { most: 1, since: now, moved: true };
-        else if (fingers.length === 2) this.#startPinch(fingers[0], fingers[1]);
+      if (kind !== 'touch' || matches(path, ALL_FINGERS) || this.#isPalm(e, now)) return;
+      const fingers = this.#fingers();
+      this.#contacts.set(e.pointerId, contact(e, kind, 'theirs', at, now));
+      if (fingers.length === 0) this.#touch = { most: 1, since: now, moved: true };
+      else if (fingers.length === 1) {
+        // what is under the second finger never hears of it
+        e.stopPropagation();
+        this.#startPinch(fingers[0], this.#contacts.get(e.pointerId)!);
       }
       return;
     }
@@ -206,7 +225,7 @@ export class Input {
       this.#dropPalms(now);
     }
     if (kind === 'touch' && this.#isPalm(e, now)) {
-      this.#contacts.set(e.pointerId, contact(e.pointerId, kind, 'ignored', at, now));
+      this.#contacts.set(e.pointerId, contact(e, kind, 'ignored', at, now));
       return;
     }
 
@@ -216,11 +235,11 @@ export class Input {
       // it is gone already; its end arrives here all the same
     }
     // keeps the browser from selecting, dragging, or moving the focus while something is drawn
-    if (!isTyping(target)) e.preventDefault();
+    if (!isTyping(e.target)) e.preventDefault();
     const typing = document.activeElement;
     if (typing instanceof HTMLElement && typing !== document.body) typing.blur();
 
-    const c = contact(e.pointerId, kind, 'ignored', at, now);
+    const c = contact(e, kind, 'ignored', at, now);
     this.#contacts.set(e.pointerId, c);
     if (kind === 'touch') {
       const fingers = this.#fingers();
@@ -247,14 +266,14 @@ export class Input {
       const erase = kind === 'pen' && drawing && (e.button === 5 || (e.buttons & 34) !== 0);
       this.#tool = this.tools.get(erase ? 'eraser' : board.tool);
       this.#latest = e;
-      this.#down = { target, clicks: this.#countClick(at, kind, now) };
+      this.#down = { on, clicks: this.#countClick(at, kind, now) };
       this.#tool.down(this.#pressOf(e, [this.#sample(e)], []));
     }
     if (c.role === 'pan') this.#trail = [{ at, time: now }];
     clearTimeout(this.#long);
     const holds = kind === 'touch' || (kind === 'pen' && this.desk.board.tool === 'select');
     if (holds && this.desk.board.past === null) {
-      this.#long = setTimeout(() => this.#holdOn(c, target), LONG);
+      this.#long = setTimeout(() => this.#holdOn(c, on), LONG);
     }
     this.#showCursor();
   }
@@ -348,7 +367,7 @@ export class Input {
     const tool = this.tools.get(this.desk.board.tool);
     if (at && this.#space) tool.hover?.(null);
     else {
-      this.#down = { target: e.target as Element, clicks: 1 };
+      this.#down = { on: underOf(e.composedPath()), clicks: 1 };
       tool.hover?.(at && this.#pressOf(e, [], []));
     }
     this.#showCursor();
@@ -403,7 +422,7 @@ export class Input {
     if (board.tool !== 'select' || board.past !== null || now - c.since > LONG) return;
     const tool = this.tools.get('select');
     const clicks = this.#countClick(c.now, c.kind, now);
-    this.#down = { target: e.target as Element, clicks };
+    this.#down = { on: underOf(e.composedPath()), clicks };
     this.#lastClick = { at: c.now, time: now, clicks, kind: c.kind };
     const press = this.#pressOf(e, [this.#sample(e)], []);
     tool.down(press);
@@ -437,7 +456,7 @@ export class Input {
 
   // ——— long press ———
 
-  #holdOn(c: Contact, target: Element): void {
+  #holdOn(c: Contact, on: Under): void {
     if (c.moved || !this.#contacts.has(c.id) || this.#fingers().length > 1) return;
     const { board } = this.desk;
     if (c.kind === 'touch' && board.tool !== 'select' && board.tool !== 'hand' && !this.#pencil) return;
@@ -445,7 +464,7 @@ export class Input {
     c.role = 'ignored';
     this.#touch.moved = true;
     navigator.vibrate?.(8);
-    this.hooks.menu(c.now, target);
+    this.hooks.menu(c.now, on);
   }
 
   // ——— palms ———
@@ -494,6 +513,12 @@ export class Input {
 
   #startPinch(a: Contact, b: Contact): void {
     clearTimeout(this.#long);
+    // a finger that is dragging something in an object goes on doing that
+    if (a.role === 'theirs' && a.moved) {
+      b.role = 'ignored';
+      return;
+    }
+    for (const c of [a, b]) if (c.role === 'theirs') this.#callOff(c);
     // the first finger may have begun something before the second came down
     if (this.#tool) this.#cancelTool();
     a.role = 'pinch';
@@ -508,6 +533,14 @@ export class Input {
       far: false
     };
     this.#showCursor();
+  }
+
+  /** What a finger has begun inside an object is over: it belongs to something else now. */
+  #callOff({ id: pointerId, target }: Contact): void {
+    this.#calling = true;
+    const how = { pointerId, pointerType: 'touch', bubbles: true, composed: true };
+    target?.dispatchEvent(new PointerEvent('pointercancel', how));
+    this.#calling = false;
   }
 
   #movePinch(): void {
@@ -660,16 +693,15 @@ export class Input {
     this.#showCursor();
   }
 
-  #isInside(target: Element | null): boolean {
+  #isInside({ object }: Under): boolean {
     const { inside } = this.desk.board;
-    const host = target?.closest<HTMLElement>('[data-object]');
-    return inside !== null && host?.dataset.object === inside;
+    return inside !== null && object === inside;
   }
 
-  /** Whether an element deals with the pointer by itself. */
-  #handsOff(target: Element): boolean {
+  /** Whether something on the way of an event deals with the pointer by itself. */
+  #handsOff(path: readonly EventTarget[], on: Under): boolean {
     if (this.desk.board.tool !== 'select') return false;
-    return this.#isInside(target) || target.closest(HANDS_OFF) !== null;
+    return this.#isInside(on) || matches(path, HANDS_OFF);
   }
 
   #point(e: MouseEvent): Point {
@@ -698,7 +730,7 @@ export class Input {
       shift: e.shiftKey,
       alt: e.altKey,
       mod: e.ctrlKey || e.metaKey,
-      target: this.#down.target
+      on: this.#down.on
     };
   }
 }
@@ -714,12 +746,14 @@ const kindOf = (e: PointerEvent): PointerKind =>
 
 const between = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 
-const contact = (id: number, kind: PointerKind, role: Role, at: Point, since: number): Contact => ({
-  id,
-  kind,
-  role,
-  start: at,
-  now: at,
-  since,
-  moved: false
-});
+/** Whether anything on the way of an event is one of these. */
+const matches = (path: readonly EventTarget[], selector: string): boolean =>
+  path.some((e) => e instanceof Element && e.matches(selector));
+
+const contact = (
+  { pointerId: id, target }: PointerEvent,
+  kind: PointerKind,
+  role: Role,
+  at: Point,
+  since: number
+): Contact => ({ id, kind, role, start: at, now: at, since, moved: false, target });

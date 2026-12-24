@@ -95,7 +95,10 @@ let laidOut = false;
  * The keys are heard here and not in the field: MathLive takes 60 ms to connect a field to them,
  * and whoever types with two thumbs would lose the first key of every line.
  */
-export function layOut(keyboard: VirtualKeyboardInterface, press: (key: string) => void): void {
+export function layOut(
+  keyboard: VirtualKeyboardInterface & EventTarget,
+  press: (key: string) => void
+): void {
   if (laidOut) return;
   laidOut = true;
   keyboard.layouts = layouts;

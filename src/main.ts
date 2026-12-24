@@ -11,10 +11,8 @@ import './app.css';
 import { mount } from 'svelte';
 import './lib/objects';
 import App from './App.svelte';
-import { board, live } from './lib/board/current.svelte';
-import { theme } from './lib/theme/theme.svelte';
 
-if (import.meta.env.DEV) Object.assign(window, { playground: { board, live, theme } });
+if (import.meta.env.DEV) void import('./lib/dev').then((dev) => Object.assign(window, dev));
 
 /** What an iPad needs to put the board on its home screen as an app of its own. */
 for (const [rel, href] of [

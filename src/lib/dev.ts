@@ -1,0 +1,25 @@
+import { board, keeper, live } from './board/current.svelte';
+import { newId } from './board/ids';
+import { mathNode } from './objects/note/doc';
+import { windowOf } from './objects/plane/window';
+import { findKind, kindOf, register } from './objects/registry';
+import { newRow } from './objects/rows/rows';
+import { theme } from './theme/theme.svelte';
+
+/**
+ * What can be reached from the console, and by the tests, as `window.playground`. Only in
+ * development: importing a file there by its address gives a second copy of it once it was edited.
+ */
+export const playground = {
+  board,
+  live,
+  theme,
+  keeper,
+  findKind,
+  kindOf,
+  mathNode,
+  newId,
+  newRow,
+  register,
+  windowOf
+};

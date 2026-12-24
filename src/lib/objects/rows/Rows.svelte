@@ -55,8 +55,9 @@ end to write in. A line that lives in a note is the same line here: changing it 
     return { id: line.id, src: line.src, owner, color };
   }
 
-  /** Starts writing in the empty line at the end. */
-  export function focus(): void {
+  /** Starts writing in the empty line at the end, as soon as it is there. */
+  export async function focus(): Promise<void> {
+    await tick();
     fields[next]?.focus();
   }
 

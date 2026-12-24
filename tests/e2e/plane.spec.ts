@@ -1,0 +1,222 @@
+import type { CDPSession } from '@playwright/test';
+import { expect, test, type At } from './desk';
+
+/** Planes, as somebody meets them who has written a line and wants to see it. */
+
+test('a line is seen on a plane with one click, and the plane follows what is written', async ({
+  page,
+  desk
+}) => {
+  const { lines } = await desk.note(['f(x)=x^2', 'a=2'], -400, -200);
+  await desk.line(lines[0]).hover();
+  await page.getByRole('button', { name: 'On a plane' }).click();
+  const plane = (await desk.objects()).find((o) => o.type === 'plane')!;
+  expect(plane).toMatchObject({ rows: [{ ref: lines[0] }] });
+
+  // next to the note, and where it can be seen
+  const [note, box] = [await desk.place((await desk.objects())[0].id), await desk.place(plane.id)];
+  expect(box.x).toBeGreaterThan(note.x + note.w);
+  expect(box.x + box.w).toBeLessThan(1440);
+
+  // pointing at the curve says where that is
+  const read = async (u: number, v: number) => {
+    const { x, y } = await desk.onPlane(plane.id, u, v);
+    await page.mouse.move(x, y);
+    return page.locator('[data-type="plane"] .readout');
+  };
+  await expect(await read(2, 4)).toContainText('4');
+  await page.evaluate((id) => {
+    const { board, live } = window.playground;
+    const note = board.objects.get(live.whereIs(id)!)!;
+    if (note.type !== 'note') return;
+    const doc = JSON.parse(JSON.stringify(note.doc).replace('x^2', 'x^3'));
+    board.update(note.id, { doc }, 'Write');
+  }, lines[0]);
+  await expect(await read(1, 1.02)).toContainText('1');
+  await expect(await read(1.5, 3.375)).toContainText('3.375');
+});
+
+test('gone into, a plane is moved and zoomed, and one undo takes the looking around back', async ({
+  page,
+  desk
+}) => {
+  const id = await desk.make('plane', { x: -300, y: -200, w: 500, h: 360, rows: ['y=\\sin(x)'] });
+  const view = async () => (await desk.get<'plane'>(id)).view;
+  const zoom = () => page.evaluate(() => window.playground.board.camera.now);
+  const [camera, before] = [await zoom(), await view()];
+  const at = await desk.onPlane(id, 3, 2.5);
+
+  await page.mouse.dblclick(at.x, at.y);
+  await desk.drag([at.x, at.y], [at.x - 100, at.y]);
+  const moved = await view();
+  // ten units are 500 px wide
+  expect(moved.x0 - before.x0).toBeCloseTo(2, 5);
+  await page.mouse.wheel(0, -300);
+  await expect.poll(async () => (await view()).x1 - (await view()).x0).toBeLessThan(8);
+  // all of that was for the plane, and the board has not moved
+  expect(await zoom()).toEqual(camera);
+
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(400);
+  await page.keyboard.press('Control+z');
+  expect(await view()).toEqual(before);
+});
+
+test('planes that share their scale keep it, whatever is done to one of them', async ({ page, desk }) => {
+  const a = await desk.make('plane', { x: -500, y: -200, w: 300, h: 240, rows: ['x^2+y^2=4'] });
+  const b = await desk.make('plane', { x: -100, y: -200, w: 200, h: 200, rows: ['x^2+y^2=1'] });
+  const unit = async (id: string) => {
+    const [from, to] = [await desk.onPlane(id, 0, 0), await desk.onPlane(id, 1, 1)];
+    return [to.x - from.x, from.y - to.y];
+  };
+  await desk.select(a, b);
+  const same = page.getByRole('button', { name: 'Same scale' });
+  await expect(same).toHaveAttribute('aria-pressed', 'false');
+  await same.click();
+  await expect(same).toHaveAttribute('aria-pressed', 'true');
+  const [first] = await unit(a);
+  for (const u of await unit(b)) expect(u).toBeCloseTo(first, 6);
+
+  // larger by its corner: it shows more, and the circle on it stays as large as it was
+  await page.keyboard.press('Escape');
+  await desk.select(b);
+  const { x, y, w, h } = await desk.place(b);
+  await desk.drag([x + w + 3, y + h + 3], [x + w + 83, y + h + 43], ['Alt']);
+  expect((await desk.get(b)).w).toBeCloseTo(280, 0);
+  for (const u of await unit(b)) expect(u).toBeCloseTo(first, 6);
+  for (const u of await unit(a)) expect(u).toBeCloseTo(first, 6);
+});
+
+test('its panel stands where it does not cover it, and writes on it', async ({ page, desk }) => {
+  const left = await desk.make('plane', { x: -600, y: -200, w: 300, h: 240, rows: [] });
+  const right = await desk.make('plane', { x: 360, y: -200, w: 300, h: 240, rows: [] });
+  const panel = page.getByRole('complementary', { name: 'Plane' });
+  await desk.select(right);
+  await expect(panel).toBeVisible();
+  // it slides in
+  await expect.poll(async () => (await panel.boundingBox())!.x).toBeCloseTo(14, 0);
+  await desk.select(left);
+  await expect.poll(async () => (await panel.boundingBox())!.x).toBeGreaterThan(1000);
+
+  await page.keyboard.type('y=x/2');
+  await page.keyboard.press('Enter');
+  await page.keyboard.type('P=(1,2)');
+  await expect(panel.locator('[data-line]')).toHaveCount(3);
+  const { rows } = await desk.get<'plane'>(left);
+  expect(rows.map((row) => row.src)).toEqual(['y=\\frac{x}{2}', 'P=\\left(1,2\\right)']);
+  expect(rows[0].color).not.toBe(rows[1].color);
+  await expect(page.locator(`[data-object="${left}"] .label`)).toHaveCount(2);
+});
+
+test('a point whose numbers are written somewhere is dragged there', async ({ page, desk }) => {
+  const { lines } = await desk.note(['P=(1,2)'], -600, -200);
+  const id = await desk.make('plane', { x: -300, y: -200, w: 400, h: 400, rows: [{ src: 'P', ref: lines[0] }] });
+  const from = await desk.onPlane(id, 1, 2);
+  const to = await desk.onPlane(id, 3, -1);
+  await desk.drag([from.x, from.y], [to.x, to.y]);
+  await expect(desk.line(lines[0])).toContainText('3');
+  const [note] = await desk.objects();
+  expect(JSON.stringify(note)).toContain('P=(3,-1)');
+  await page.keyboard.press('Control+z');
+  expect(JSON.stringify((await desk.objects())[0])).toContain('P=(1,2)');
+});
+
+test('what a line has beside it is not covered by a plane', async ({ page, desk }) => {
+  const { lines } = await desk.note(['a=2'], -500, -200);
+  await desk.make('plane', { x: -420, y: -260, w: 300, h: 240, rows: ['y=a x'] });
+  await desk.line(lines[0]).hover({ position: { x: 5, y: 10 } });
+  const slider = page.getByRole('slider');
+  const { x, y, width, height } = (await slider.boundingBox())!;
+  const onTop = await page.evaluate(
+    ([x, y]) => document.elementFromPoint(x, y)?.closest('[role="slider"]') !== null,
+    [x + width / 2, y + height / 2]
+  );
+  expect(onTop).toBe(true);
+});
+
+test('a circle around a plane does not come between the plane and the pointer', async ({ page, desk }) => {
+  const id = await desk.make('plane', { x: -300, y: -200, w: 400, h: 300, rows: ['y=1'] });
+  await page.evaluate(() => {
+    const { board } = window.playground;
+    board.add({ type: 'shape', kind: 'ellipse', x: -320, y: -220, w: 440, h: 340, color: 'red', size: 3, fill: false, dash: false, flip: [false, false] } as never);
+  });
+  const { x, y } = await desk.onPlane(id, 1, 1);
+  await page.mouse.move(x, y);
+  await expect(page.locator('[data-type="plane"] .readout')).toBeVisible();
+});
+
+test.describe('with fingers', () => {
+  test.use({ hasTouch: true, viewport: { width: 1180, height: 820 } });
+
+  const fingers = (cdp: CDPSession, type: 'touchStart' | 'touchMove' | 'touchEnd', at: At[]) =>
+    cdp.send('Input.dispatchTouchEvent', { type, touchPoints: at.map(([x, y], id) => ({ x, y, id })) });
+
+  test('gone into with two taps, a plane has all fingers to itself', async ({ page, context, desk }) => {
+    const id = await desk.make('plane', { x: -250, y: -200, w: 500, h: 360, rows: ['y=x^2'] });
+    const cdp = await context.newCDPSession(page);
+    const camera = () => page.evaluate(() => window.playground.board.camera.now);
+    const view = async () => (await desk.get<'plane'>(id)).view;
+    const { x, y } = await desk.onPlane(id, -3, -2);
+    for (let i = 0; i < 2; i++) {
+      await fingers(cdp, 'touchStart', [[x, y]]);
+      await fingers(cdp, 'touchEnd', []);
+    }
+    expect(await page.evaluate(() => window.playground.board.inside)).toBe(id);
+    const [place, before] = [await camera(), await view()];
+
+    // one finger moves the paper of the plane
+    await fingers(cdp, 'touchStart', [[x, y]]);
+    for (let i = 1; i <= 5; i++) await fingers(cdp, 'touchMove', [[x + 10 * i, y]]);
+    await fingers(cdp, 'touchEnd', []);
+    const moved = await view();
+    expect(moved.x0).toBeCloseTo(before.x0 - 1, 1);
+
+    // two make it larger, whether the first of them came down on a line or next to it
+    const { x: left, y: top, h } = await desk.place(id);
+    for (const at of [await desk.onPlane(id, 1, 1), { x: left + 150, y: top + h / 2 }]) {
+      const from = await view();
+      await fingers(cdp, 'touchStart', [[at.x, at.y]]);
+      await fingers(cdp, 'touchStart', [[at.x, at.y], [at.x + 80, at.y]]);
+      for (let i = 1; i <= 5; i++) {
+        await fingers(cdp, 'touchMove', [[at.x - 8 * i, at.y], [at.x + 80 + 8 * i, at.y]]);
+      }
+      await fingers(cdp, 'touchEnd', []);
+      const now = await view();
+      expect((from.x1 - from.x0) / (now.x1 - now.x0)).toBeCloseTo(2, 1);
+    }
+    // and nothing of that reached the board
+    expect(await camera()).toEqual(place);
+  });
+
+  test('a pinch that begins on a number zooms the board and leaves the number alone', async ({
+    page,
+    context,
+    desk
+  }) => {
+    const { lines } = await desk.note(['a=25', 'b=a+1'], -300, -100);
+    const cdp = await context.newCDPSession(page);
+    const zoom = () => page.evaluate(() => window.playground.board.camera.z);
+    const { x, y, width, height } = (await desk.line(lines[0]).locator('[data-mark]').boundingBox())!;
+    const at: At = [x + width / 2, y + height / 2];
+    await fingers(cdp, 'touchStart', [at]);
+    await fingers(cdp, 'touchStart', [at, [at[0] + 100, at[1] + 60]]);
+    for (let i = 1; i <= 6; i++) {
+      await fingers(cdp, 'touchMove', [[at[0] - 10 * i, at[1]], [at[0] + 100 + 10 * i, at[1] + 60]]);
+    }
+    await fingers(cdp, 'touchEnd', []);
+    expect(await zoom()).toBeGreaterThan(1.5);
+    await expect(desk.line(lines[1])).toContainText('26');
+
+    // with one finger it is the number that moves, and a second one does not disturb that
+    const mark = (await desk.line(lines[0]).locator('[data-mark]').boundingBox())!;
+    const [mx, my] = [mark.x + mark.width / 2, mark.y + mark.height / 2];
+    const before = await zoom();
+    await fingers(cdp, 'touchStart', [[mx, my]]);
+    for (let i = 1; i <= 4; i++) await fingers(cdp, 'touchMove', [[mx + 6 * i, my]]);
+    await fingers(cdp, 'touchStart', [[mx + 24, my], [mx + 300, my + 200]]);
+    await fingers(cdp, 'touchMove', [[mx + 30, my], [mx + 340, my + 240]]);
+    await fingers(cdp, 'touchEnd', []);
+    expect(await zoom()).toBe(before);
+    await expect(desk.line(lines[1])).toContainText('31');
+  });
+});

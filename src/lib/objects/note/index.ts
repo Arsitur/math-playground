@@ -16,6 +16,7 @@ register<'note'>({
   bar: Bar,
   resize: 'width',
   min: { w: 24, h: 0 },
+  reaches: true,
   inside: true,
   /** `how` says what to start with: `text`, or `math`. */
   create(at, init, how) {
