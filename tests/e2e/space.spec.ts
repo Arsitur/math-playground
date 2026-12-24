@@ -62,12 +62,12 @@ test('pointing at a surface says where that is, and how steep it is there', asyn
   // on the side of the bowl that can be seen from here
   const at = await desk.inSpace(id, 1, -2, 5);
   await page.mouse.move(at.x, at.y);
-  const readout = desk.thing(id).locator('.readout');
-  await expect(readout).toContainText('x = 1y = −2z = 5');
+  const bubble = desk.thing(id).locator('.bubble');
+  await expect(bubble).toContainText('x = 1y = −2z = 5');
   await page.mouse.dblclick(at.x, at.y);
   await page.mouse.move(at.x + 1, at.y);
   await page.mouse.move(at.x, at.y);
-  await expect(readout).toContainText('slope along x = 2slope along y = −4');
+  await expect(bubble).toContainText('slope along x = 2slope along y = −4');
 });
 
 test('a point is dragged over the floor and up and down, and its numbers follow', async ({ page, desk }) => {
@@ -183,6 +183,6 @@ test.describe('with fingers', () => {
 
     // the middle of the box is the lowest place of the bowl, and above it is its outside
     await page.touchscreen.tap(x + w / 2, y + h * 0.45);
-    await expect(desk.thing(id).locator('.readout')).toContainText('slope along x');
+    await expect(desk.thing(id).locator('.bubble')).toContainText('slope along x');
   });
 });

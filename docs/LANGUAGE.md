@@ -239,6 +239,7 @@ the same expression. The board says which of the two it was.
 | `relu(v)`, `sin(v)` | functions of a number act on every entry |
 | `softmax(v)` | over the whole vector |
 | `eigenvalues(A)`, `eigenvectors(A)` | |
+| `reshape(v, 2, 3)` | the same numbers row by row, 2 by 3 |
 
 A function of several numbers accepts a vector: if `L(x, y)` then `L(w)` works for `w = (3, 2)`.
 
@@ -252,8 +253,9 @@ A function of several numbers accepts a vector: if `L(x, y)` then `L(w)` works f
 | `f(x) {0 < x < 3}` | only where the condition holds |
 | `x \|-> x^2` | a function without a name |
 | `\|x\|` | size: absolute value, length of a vector, determinant of a matrix |
-| `n!`, `5%`, `90°`, `a mod b` | |
+| `n!`, `5%`, `90°`, `a mod b`, `mod(a, b)` | |
 | `random()`, `random(100)`, `normal(100)` | stays put until you roll again |
+| `random(3, 4)`, `normal(3, 4)` | a matrix of them, 3 by 4 |
 | `i` | the imaginary unit unless you define `i`. `e^(i pi) = -1` |
 
 ## 10. What happens when something is missing

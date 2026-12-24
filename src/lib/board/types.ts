@@ -170,13 +170,19 @@ export interface TableObject extends Base {
   changes?: boolean;
 }
 
-/** A matrix shown as coloured cells. */
+/** Matrices as coloured cells, next to one another. It is as large as what is in it. */
 export interface CellsObject extends Base {
   type: 'cells';
   rows: MathRow[];
+  /** Writes the numbers into the cells, where there is room. */
   numbers: boolean;
   /** Colour scale: around zero, or from low to high. */
   scale: 'signed' | 'range';
+  /** One scale for all of them. Otherwise each has its own. */
+  same?: boolean;
+  /** How much larger than usual everything is. */
+  zoom: number;
+  /** Words along the rows and the columns of those that have as many. */
   labels?: { rows?: string[]; cols?: string[] };
 }
 

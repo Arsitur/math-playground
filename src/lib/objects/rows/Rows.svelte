@@ -5,7 +5,7 @@ end to write in. A line that lives in a note is the same line here: changing it 
 - `rows`, `onchange(rows, label)`: the rows, and what to do when they change
 - `looks(row)`: ways to draw it, when there are several
 - `hint`: stands in the empty line, in LaTeX
-- `plain`: rows without colours, for objects that do not draw them
+- `plain`: only the lines, for objects that show what comes out by themselves and in no colour
 -->
 <script lang="ts">
   import Hidden from '@lucide/svelte/icons/eye-off';
@@ -48,13 +48,18 @@ end to write in. A line that lives in a note is the same line here: changing it 
     fields[next]?.focus();
   }
 
+  function fresh(among: readonly MathRow[], init: Partial<MathRow>): MathRow {
+    const { color, ...row } = newRow(among, init);
+    return plain ? row : { ...row, color };
+  }
+
   function write(row: MathRow, src: string) {
     const what = shownBy(row);
     const { owner } = what;
     if (owner) return writeIn({ ...what, owner }, src);
     if (row.id === next) {
       if (!src.trim()) return;
-      onchange([...rows, newRow(rows, { id: next, src })], 'Write');
+      onchange([...rows, fresh(rows, { id: next, src })], 'Write');
       next = newId();
       return;
     }
@@ -79,7 +84,7 @@ end to write in. A line that lives in a note is the same line here: changing it 
 
   function add(at: number, ...sources: string[]) {
     let made = [...rows];
-    sources.forEach((src, k) => made.splice(at + k, 0, newRow(made, { src })));
+    sources.forEach((src, k) => made.splice(at + k, 0, fresh(made, { src })));
     onchange(made, 'Write');
   }
 
@@ -106,7 +111,7 @@ end to write in. A line that lives in a note is the same line here: changing it 
   const ways = $derived(styled ? (looks?.(styled) ?? []) : []);
 </script>
 
-<ul>
+<ul class={{ plain }}>
   {#each all as row, i (row.id)}
     {const isNew = $derived(row.id === next)}
     {const what = $derived(shownBy(row))}
@@ -134,7 +139,7 @@ end to write in. A line that lives in a note is the same line here: changing it 
             bind:this={fields[row.id]}
             id={what.id}
             src={what.src}
-            reading={isNew ? false : 'below'}
+            reading={isNew || plain ? false : 'below'}
             offers={false}
             onadd={(latex) => add(i, latex)}
             onchange={(src) => write(row, src)}
@@ -205,6 +210,10 @@ end to write in. A line that lives in a note is the same line here: changing it 
     gap: 6px;
     padding: 2px 4px 2px 8px;
     border-radius: var(--r-s);
+  }
+
+  .plain > li {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
   @media (hover: hover) {

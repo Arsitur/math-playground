@@ -12,11 +12,12 @@
   import Segmented from '../../ui/Segmented.svelte';
   import Slider from '../../ui/Slider.svelte';
   import { tip } from '../../ui/tip.svelte';
+  import { namesNear } from '../naming';
   import { written } from '../show';
   import { functionsNear, learnFunction, learnPoints, setLayers } from './change';
   import Layers from './Layers.svelte';
   import { spanOf } from './lesson';
-  import { namesNear, problemWith } from './naming';
+  import { problemWith } from './naming';
   import Points from './Points.svelte';
 
   let { object }: { object: NetObject } = $props();

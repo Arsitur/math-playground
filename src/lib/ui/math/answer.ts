@@ -1,8 +1,8 @@
 import { COUNTING } from '../../math/ast';
 import type { Family, Part, Reading } from '../../math/world-types';
-import { isShape } from '../../math/value';
+import { isMatrix, isShape } from '../../math/value';
 import { numberLatex, numberText } from './numbers';
-import { countOf, familyText, isWordy, valueLatex } from './values';
+import { countOf, familyText, isCut, isWordy, valueLatex } from './values';
 import { nameLatex } from '../../math/parse';
 
 /** One thing said about a line. The view only has to draw these, in this order. */
@@ -193,7 +193,9 @@ function valueBits(part: Part, how: How): Bit[] {
     return bits;
   }
   const latex = isCalm(part.exact, how) ? part.exact : valueLatex(value);
-  return repeats(latex, how) ? [] : [exact(latex)];
+  if (repeats(latex, how)) return [];
+  if (part.exact || how.compact || !isMatrix(value) || !isCut(value)) return [exact(latex)];
+  return [exact(latex), { k: 'aside', text: `${value.rows} × ${value.cols}` }];
 }
 
 function numberBits(value: number, form: string | undefined, how: How): Bit[] {

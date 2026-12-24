@@ -11,6 +11,7 @@ import { speed, spread } from './code';
 import { Compiler } from './compile';
 import { Entry, type Bound } from './entry';
 import { Trouble, type Host } from './frame';
+import { factorsOf } from './factors';
 import { handlesOf } from './handles';
 import { readingOf } from './reading';
 import { axesOf } from './room';
@@ -161,6 +162,12 @@ export class World implements Host {
   handles(id: string): Handle[] {
     const info = this.shown(id);
     return info ? this.answer(info, 'handles', () => handlesOf(this, info), []) : [];
+  }
+
+  /** The two things it multiplies, when it is a product. */
+  factors(id: string): readonly [Value, Value] | null {
+    const info = this.shown(id);
+    return info ? this.answer(info, 'factors', () => factorsOf(this, info), null) : null;
   }
 
   /** The names and numbers in its source. */

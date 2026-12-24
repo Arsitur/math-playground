@@ -126,6 +126,7 @@ export const NAMES: readonly Name[] = [
   row('vectors', 'whole', 'zeros', [1, 2], 'zeros(n), zeros(n, m)', 'all zeros'),
   row('vectors', 'whole', 'ones', [1, 2], 'ones(n), ones(n, m)', 'all ones'),
   row('vectors', 'whole', 'outer', 2, 'outer(v, w)', 'matrix of all products'),
+  row('vectors', 'whole', 'reshape', [2, 3], 'reshape(v, m), reshape(v, m, n)', 'the same numbers in m rows'),
 
   row('shapes', 'whole', 'point', [2, 3], 'point(x, y)', 'a point'),
   row('shapes', 'whole', 'segment', 2, 'segment(P, Q)', 'from P to Q'),
@@ -157,8 +158,8 @@ export const NAMES: readonly Name[] = [
   row('moves', 'whole', 'apply', 2, 'apply(f, S)', 'every point of S sent through f'),
   row('moves', 'whole', 'morph', 3, 'morph(S, T, t)', 'S when t = 0, T when t = 1'),
 
-  row('chance', 'whole', 'random', [0, 1], 'random(), random(n)', 'numbers between 0 and 1'),
-  row('chance', 'whole', 'normal', [0, 1], 'normal(), normal(n)', 'numbers from the bell curve'),
+  row('chance', 'whole', 'random', [0, 2], 'random(), random(n), random(m, n)', 'numbers between 0 and 1: one, a list, a matrix'),
+  row('chance', 'whole', 'normal', [0, 2], 'normal(), normal(n), normal(m, n)', 'numbers from the bell curve: one, a list, a matrix'),
   row('chance', 'whole', 'shuffle', 1, 'shuffle(L)', 'a list in random order'),
   row('chance', 'each', 'choose', 2, 'choose(n, k)', 'ways to pick k out of n'),
   row('chance', 'each', 'gauss', [1, 3], 'gauss(x, m, s)', 'height of the bell curve'),

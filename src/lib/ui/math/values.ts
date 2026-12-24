@@ -6,6 +6,7 @@ import {
   isObject,
   isShape,
   isVector,
+  type Matrix,
   type Shape,
   type ShapeKind,
   type Value
@@ -15,6 +16,10 @@ import { numberLatex, numberText } from './numbers';
 
 /** What is written out of a long list before it is cut short. */
 const SHOWN = 6;
+/** The same for the rows and the columns of a matrix. */
+const SIDE = 4;
+/** With more entries than this they are only there to be glanced at. */
+const FEW = 9;
 
 /** A value in LaTeX, short enough to stand next to a line. */
 export function valueLatex(value: Value, digits?: number): string {
@@ -24,20 +29,28 @@ export function valueLatex(value: Value, digits?: number): string {
   const show = (v: Value): string => valueLatex(v, digits ?? 5);
   if (isComplex(value)) return complexLatex(value.re, value.im);
   if (isVector(value)) {
-    if (value.col) return `\\begin{pmatrix}${value.v.map(show).join('\\\\')}\\end{pmatrix}`;
-    return `\\left(${cut(value.v.map(show)).join(',\\,')}\\right)`;
-  }
-  if (isMatrix(value)) {
-    const rows: string[] = [];
-    for (let r = 0; r < value.rows; r++) {
-      const row = value.d.slice(r * value.cols, (r + 1) * value.cols).map(show);
-      rows.push(cut(row, 8, '\\cdots').join('&'));
+    if (value.col) {
+      const rows = cut(value.v, SIDE, null).map((x) => (x === null ? '\\vdots' : show(x)));
+      return `\\begin{pmatrix}${rows.join('\\\\')}\\end{pmatrix}`;
     }
-    return `\\begin{bmatrix}${cut(rows, 8, '\\vdots').join('\\\\')}\\end{bmatrix}`;
+    return `\\left(${inRow(value.v, show)}\\right)`;
   }
-  if (isList(value)) return `\\left[${cut(value.items.map(show)).join(',\\,')}\\right]`;
+  if (isMatrix(value)) return matrixLatex(value, digits ?? (value.d.length > FEW ? 3 : 5));
+  if (isList(value)) return `\\left[${inRow(value.items, show)}\\right]`;
   if (isFn(value)) return '\\text{a function}';
   return `\\text{${countOf([value])}}`;
+}
+
+/** Whether not all of a matrix is written out. */
+export const isCut = ({ rows, cols }: Matrix): boolean => Math.max(rows, cols) > SIDE + 1;
+
+function matrixLatex({ rows, cols, d }: Matrix, digits: number): string {
+  const across = cut(Array.from({ length: cols }, (_, c) => c), SIDE, null);
+  const row = (r: number): string =>
+    across.map((c) => (c === null ? '\\cdots' : numberLatex(d[r * cols + c], digits))).join('&');
+  const gap = across.map((c) => (c === null ? '\\ddots' : '\\vdots')).join('&');
+  const down = cut(Array.from({ length: rows }, (_, r) => r), SIDE, null);
+  return `\\begin{bmatrix}${down.map((r) => (r === null ? gap : row(r))).join('\\\\')}\\end{bmatrix}`;
 }
 
 function complexLatex(re: number, im: number): string {
@@ -50,9 +63,13 @@ function complexLatex(re: number, im: number): string {
   return `${numberLatex(a, 5)}${b < 0 ? '-' : '+'}${unit}`;
 }
 
-function cut(parts: string[], most = SHOWN, dots = '\\ldots'): string[] {
-  return parts.length <= most + 1 ? parts : [...parts.slice(0, most - 1), dots, parts.at(-1)!];
+/** The first few and the last one, with something else for those in between. */
+function cut<T, D>(parts: readonly T[], most: number, dots: D): (T | D)[] {
+  return parts.length <= most + 1 ? [...parts] : [...parts.slice(0, most - 1), dots, parts.at(-1)!];
 }
+
+const inRow = (parts: readonly Value[], show: (v: Value) => string): string =>
+  cut(parts, SHOWN, null).map((x) => (x === null ? '\\ldots' : show(x))).join(',\\,');
 
 /** Something that reads best as words: shapes and functions. */
 export const isWordy = (value: Value): boolean => isShape(value) || isFn(value);

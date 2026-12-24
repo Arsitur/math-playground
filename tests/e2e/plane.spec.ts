@@ -21,7 +21,7 @@ test('a line is seen on a plane with one click, and the plane follows what is wr
   const read = async (u: number, v: number) => {
     const { x, y } = await desk.onPlane(plane.id, u, v);
     await page.mouse.move(x, y);
-    return page.locator('[data-type="plane"] .readout');
+    return page.locator('[data-type="plane"] .bubble');
   };
   await expect(await read(2, 4)).toContainText('4');
   await page.evaluate((id) => {
@@ -141,7 +141,7 @@ test('a circle around a plane does not come between the plane and the pointer', 
   });
   const { x, y } = await desk.onPlane(id, 1, 1);
   await page.mouse.move(x, y);
-  await expect(page.locator('[data-type="plane"] .readout')).toBeVisible();
+  await expect(page.locator('[data-type="plane"] .bubble')).toBeVisible();
 });
 
 test.describe('with fingers', () => {

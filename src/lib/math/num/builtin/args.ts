@@ -34,6 +34,8 @@ export interface Ctx {
 
 /** More than this is a slip of the pen, and would freeze the page. */
 export const MOST = 1_000_000;
+/** Largest side of a matrix that is made from nothing. */
+export const WIDEST = 1000;
 
 export class Args {
   constructor(

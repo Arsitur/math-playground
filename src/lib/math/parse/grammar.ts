@@ -492,6 +492,17 @@ export class Grammar {
         this.i++;
         return this.place({ k: 'str', s: tok.s }, start);
       }
+      case 'op': {
+        // `mod(a, b)`, as most programs write `a mod b`
+        const next = this.i + 1 < this.end ? this.toks[this.i + 1] : undefined;
+        if (tok.op !== 'mod' || next?.t !== 'open' || next.kind !== '(') break;
+        this.i++;
+        const [a, b, ...rest] = this.args();
+        if (!b || rest.length) {
+          throw new Problem('syntax', 'mod needs two numbers: 7 mod 3, or mod(7, 3).', [tok.a, tok.b]);
+        }
+        return this.postfix(this.place({ k: 'bin', op: 'mod', a, b }, start), start);
+      }
       case 'hole':
         throw new Problem('incomplete', 'Fill in the empty place.', [tok.a, tok.b]);
       case 'bad':

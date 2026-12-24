@@ -315,6 +315,7 @@ describe('products', () => {
     ['a/b/c', '((a / b) / c)'],
     ['a/bc', '((a / b) * c)'],
     ['a\\bmod b', '(a mod b)'],
+    ['\\operatorname{mod}\\left(a,b\\right)', '(a mod b)'],
     ['-2x', '-((2 * x))'],
     ['-7\\bmod3', '(-(7) mod 3)'],
     ['2\\cdot-3', '(2 dot -(3))'],

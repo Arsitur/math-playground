@@ -96,7 +96,7 @@ whatever is drawn a tiny picture of it.
 
   /* there for whoever is in the real one */
   .whole :global([data-grab]),
-  .whole :global(.readout) {
+  .whole :global(.bubble) {
     display: none;
   }
 

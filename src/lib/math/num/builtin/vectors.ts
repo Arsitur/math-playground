@@ -35,13 +35,12 @@ import {
   inPlaceOf,
   matrixIn,
   memberwise,
+  numbersIn,
   numbersStay,
+  WIDEST,
   type Args,
   type Table
 } from './args';
-
-/** Largest side of a matrix that is made from nothing. */
-const WIDEST = 1000;
 
 /** One number is one number, not a matrix with a single entry. */
 const collapse = (a: Matrix): Value => (a.rows === 1 && a.cols === 1 ? a.d[0] : a);
@@ -149,6 +148,16 @@ function solve(a: Args): Value {
   return isMatrix(a.all[1]) || x.d.length === 1 ? collapse(x) : inPlaceOf(a.all[1], x.d);
 }
 
+/** Row after row, the way one reads: an image is a long vector that somebody has folded. */
+function reshape(a: Args): Value {
+  const d = numbersIn(a.all[0]) ?? a.wrong(0, 'a vector, a matrix or a list of numbers');
+  const m = a.whole(1, 1, WIDEST);
+  const n = a.has(2) ? a.whole(2, 1, WIDEST) : d.length / m;
+  if (m * n === d.length && Number.isInteger(n)) return collapse(matrix(m, n, d));
+  const wanted = a.has(2) ? `${m} by ${n}, which takes ${plural(m * n, 'number')}` : `${plural(m, 'row')} of the same length`;
+  throw new MathError(`${plural(d.length, 'number')} cannot be put into ${wanted}.`);
+}
+
 const fill = (x: number) => (a: Args): Value => {
   if (!a.has(1)) return vector(new Array<number>(a.whole(0)).fill(x));
   return filled(a.whole(0, 1, WIDEST), a.whole(1, 1, WIDEST), x);
@@ -189,5 +198,6 @@ export const vectors: Table = {
     identity: (a) => collapse(identity(a.whole(0, 1, WIDEST))),
     zeros: fill(0),
     ones: fill(1)
-  })
+  }),
+  reshape
 };

@@ -138,8 +138,22 @@ export function scaleFor(values: ArrayLike<number>): Scale | null {
   return { low, high, signed: false };
 }
 
+/** On white paper the colours are made for letters and lines, and too dark to fill anything with. */
+const FILLS: Partial<Record<Color, string>> = {
+  blue: '#3f9fc6',
+  teal: '#34ae93',
+  green: '#78b257',
+  yellow: '#f1bb2e',
+  orange: '#ee9743',
+  red: '#ec5f50',
+  pink: '#dc78bb',
+  purple: '#a07fd4'
+};
+const fills = (colors: Colors): Colors => (isDark(colors.paper) ? colors : { ...colors, ...FILLS });
+
 /** 256 colours as bytes (r, g, b), for painting pixels. `warm` is the colour of large numbers. */
-export function heatBytes(colors: Colors, scale: Scale, warm: Color = 'yellow'): Uint8ClampedArray {
+export function heatBytes(theme: Colors, scale: Scale, warm: Color = 'yellow'): Uint8ClampedArray {
+  const colors = fills(theme);
   const cold: Color = warm === 'blue' || warm === 'teal' ? 'orange' : 'blue';
   const stops = scale.signed
     ? [colors[cold], mix(colors.paper, colors[cold], 0.12), mix(colors.paper, colors[warm], 0.12), colors[warm]]
@@ -157,6 +171,27 @@ export function heatBytes(colors: Colors, scale: Scale, warm: Color = 'yellow'):
   }
   return bytes;
 }
+
+/**
+ * 256 colours for the cells of a matrix. Zero is a colour that is hardly there, and everything else
+ * moves away from it: cold below, warm above. Without a sign they go from cold to warm.
+ */
+export function cellRamp(colors: Colors, signed: boolean): Ramp {
+  return remembered(`cells ${signed} ${colors.paper}`, () => {
+    const { paper, ink, blue, green, yellow } = fills(colors);
+    if (!signed) return rampThrough([mix(paper, blue, 0.2), blue, green, yellow], 256);
+    const nothing = mix(paper, ink, 0.08);
+    // zero is number 128, see `heatOf`
+    return [...rampThrough([blue, nothing], 129).slice(0, 128), ...rampThrough([nothing, yellow], 128)];
+  });
+}
+
+/** Whether something bright, rather than something dark, is easy to read on a colour. */
+export const isDark = (hex: string): boolean => toLab(parse(hex))[0] < 0.62;
+
+/** The colours of a ramp as bytes (r, g, b), for painting pixels. */
+export const bytesOf = (ramp: Ramp): Uint8ClampedArray =>
+  Uint8ClampedArray.from(ramp.flatMap((hex) => parse(hex).map((c) => Math.round(c * 255))));
 
 /** Which of the 256 colours a number gets. */
 export function heatOf(v: number, { low, high }: Scale): number {

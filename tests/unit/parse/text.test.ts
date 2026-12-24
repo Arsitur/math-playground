@@ -157,6 +157,8 @@ describe('everything that is typed in docs/LANGUAGE.md', () => {
       ['5%', '(5 / 100)'],
       ['90°', '(90 * (pi / 180))'],
       ['a mod b', '(a mod b)'],
+      ['mod(a, b)', '(a mod b)'],
+      ['n + mod(i j, 4)^2', '(n + (((i * j) mod 4) ^ 2))'],
       ['random()', 'random()'],
       ['random(100)', 'random(100)'],
       ['e^(i pi) = -1', 'claim <(e ^ (i * pi)) = -(1)>']

@@ -42,6 +42,8 @@ const samples: Record<string, object> = {
     rows: [],
     numbers: true,
     scale: 'signed',
+    same: true,
+    zoom: 1.5,
     labels: { rows: ['a'], cols: ['b', 'c'] },
     x: 0,
     y: 0,

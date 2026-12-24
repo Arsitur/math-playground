@@ -94,8 +94,10 @@ function partFor(world: World, entry: Entry, quick: boolean): Part {
     case 'sequence':
       return sequencePart(world, entry, quick);
 
-    case 'claim':
-      return { kind: 'claim', axes: [], verdict: verdictOf(world, entry, quick) };
+    case 'claim': {
+      const axes = bound?.axes.map(snapshot) ?? [];
+      return { kind: 'claim', axes, verdict: verdictOf(world, entry, quick) };
+    }
 
     case 'relation':
       return { kind: 'claim', axes: [] };

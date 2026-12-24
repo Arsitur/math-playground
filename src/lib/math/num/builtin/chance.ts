@@ -1,7 +1,7 @@
 /** Chance, always the same for the same seed. */
 
-import { isList, list, type Value } from '../../value';
-import { entriesIn, inPlaceOf, MOST, type Args, type Table } from './args';
+import { isList, list, matrix, type Value } from '../../value';
+import { entriesIn, inPlaceOf, MOST, WIDEST, type Args, type Table } from './args';
 
 /** Numbers from 0 up to 1 that look random, and come in the same order for the same seed. */
 export function seeded(seed: string): () => number {
@@ -35,8 +35,12 @@ function bell(random: () => number): [number, number] {
   return [r * Math.cos(angle), r * Math.sin(angle)];
 }
 
-const many = (a: Args, one: () => number): Value =>
-  list(Array.from({ length: a.whole(0, 0, MOST) }, one));
+/** So many of them in a list, or in the rows and columns of a matrix. */
+function many(a: Args, one: () => number): Value {
+  if (!a.has(1)) return list(Array.from({ length: a.whole(0, 0, MOST) }, one));
+  const [m, n] = [a.whole(0, 1, WIDEST), a.whole(1, 1, WIDEST)];
+  return matrix(m, n, Array.from({ length: m * n }, one));
+}
 
 function normal(a: Args): Value {
   const { random } = a.ctx;

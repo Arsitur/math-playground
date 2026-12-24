@@ -99,6 +99,11 @@ describe('what is said about a line', () => {
     expect(said(ok({ value: vector([4, 6]) }))).toBe('= $\\left(4,\\,6\\right)$');
     expect(said(ok({ value: vector([1, 2]) }), { src: 'v=\\left(1,2\\right)' })).toBe('');
     expect(said(ok({ value: matrix(1, 2, [3, 4]) }))).toBe('= $\\begin{bmatrix}3&4\\end{bmatrix}$');
+    const large = matrix(8, 7, Array.from({ length: 56 }, (_, i) => i));
+    expect(said(ok({ value: large }))).toBe(
+      '= $\\begin{bmatrix}0&1&2&\\cdots&6\\\\7&8&9&\\cdots&13\\\\14&15&16&\\cdots&20\\\\' +
+        '\\vdots&\\vdots&\\vdots&\\ddots&\\vdots\\\\49&50&51&\\cdots&55\\end{bmatrix}$ | 8 × 7'
+    );
     const long = list(Array.from({ length: 20 }, (_, i) => i));
     expect(said(ok({ value: long }))).toBe(
       '= $\\left[0,\\,1,\\,2,\\,3,\\,4,\\,\\ldots,\\,19\\right]$'

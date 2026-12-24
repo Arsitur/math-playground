@@ -66,6 +66,12 @@ export class Live {
     return this.#world.handles(line);
   }
 
+  /** The two things a line multiplies, when it is a product: `A` and `B` for `C = A B`. */
+  factors(line: string): readonly [Value, Value] | null {
+    this.#follow(line);
+    return this.#world.factors(line);
+  }
+
   tokens(line: string): Token[] {
     this.#follow(line);
     return this.#world.tokens(line);

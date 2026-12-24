@@ -26,12 +26,12 @@
     isNudge,
     rangeFor,
     roomFor,
-    stepped,
     widthOf,
     type Range
   } from './numbers';
   import { approach, bounce, Player } from './play';
   import PlayButton from './PlayButton.svelte';
+  import { Pull } from './pull';
   import { questionIn } from './question';
   import ReadingView from './ReadingView.svelte';
   import { markup, type Mark } from './render';
@@ -286,23 +286,7 @@
 
   // ——— dragging a number ———
 
-  /** How far the pointer goes for one step, in CSS pixels. */
-  const PER_STEP = 6;
-  const SLOP = 3;
-
-  interface Drag {
-    tuner: Tuner;
-    /** Where the pointer was last. */
-    x: number;
-    /** It has moved, so this is not a click. */
-    far: boolean;
-    /** Digits after the point that the number had, which is how finely it moves. */
-    decimals: number;
-    nudge: boolean;
-    /** What is left of the way after the last whole step, in steps. */
-    rest: number;
-  }
-  let drag: Drag | null = null;
+  let drag: Pull | null = null;
   let dragging = $state(false);
 
   /** Takes hold of a number in this line, or in another one that this line is about. */
@@ -326,24 +310,14 @@
     root?.setPointerCapture(e.pointerId);
     const { decimals } = gripAt(src, token.at);
     const owner = said.parts.find((p) => p.tune?.at[1] === token.at[1]);
-    const nudge = isNudge(owner?.name);
-    drag = { tuner, x: e.clientX, far: false, decimals, nudge, rest: 0 };
+    drag = new Pull(tuner, e.clientX, decimals, isNudge(owner?.name));
   }
 
   function pull(e: PointerEvent) {
     if (!drag) return;
-    const by = e.clientX - drag.x;
-    if (!drag.far && Math.abs(by) < SLOP) return;
-    drag.far = true;
-    dragging = true;
-    drag.x = e.clientX;
-    drag.rest += (by / PER_STEP) * (e.ctrlKey || e.metaKey ? 10 : 1);
-    const steps = Math.trunc(drag.rest);
-    if (steps === 0) return;
-    drag.rest -= steps;
-    const decimals = drag.decimals + (e.shiftKey ? 1 : 0);
-    const value = stepped(drag.tuner.value, steps, decimals, drag.nudge);
-    if (!drag.tuner.set(value, Math.max(decimals, decimalsNeeded(value)))) drag = null;
+    const holds = drag.move(e);
+    dragging = drag.far;
+    if (!holds) drag = null;
   }
 
   function release(e: PointerEvent) {

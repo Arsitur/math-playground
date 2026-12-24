@@ -179,6 +179,11 @@ const EXAMPLES: Record<string, readonly Example[]> = {
   zeros: [[v(0, 0, 0), 3], [M([0, 0, 0], [0, 0, 0]), 2, 3]],
   ones: [[v(1, 1), 2], [M([1], [1]), 2, 1]],
   outer: [[M([3, 4], [6, 8]), v(1, 2), v(3, 4)]],
+  reshape: [
+    [M([1, 2, 3], [4, 5, 6]), v(1, 2, 3, 4, 5, 6), 2],
+    [M([1, 2], [3, 4], [5, 6]), M([1, 2, 3], [4, 5, 6]), 3, 2],
+    [M([1, 2], [3, 4]), L(L(1, 2), L(3, 4)), 2, 2]
+  ],
 
   point: [[make.point([1, 2]), 1, 2], [make.point([1, 2, 3]), 1, 2, 3]],
   segment: [[make.ends('segment', O, [1, 2]), v(0, 0), v(1, 2)]],
@@ -405,6 +410,9 @@ suite('what goes wrong is said in plain words', () => {
     ],
     ['This matrix has 2 rows, so there is no row 3.', 'row', M([1, 2], [3, 4]), 3],
     ['mse compares entry by entry, but these have 2 and 1 entries.', 'mse', v(1, 2), v(1)],
+    ['6 numbers cannot be put into 2 by 4, which takes 8 numbers.', 'reshape', v(1, 2, 3, 4, 5, 6), 2, 4],
+    ['5 numbers cannot be put into 2 rows of the same length.', 'reshape', v(1, 2, 3, 4, 5), 2],
+    ['In normal(m, n), m has to be a whole number, 1 or more, not 0.', 'normal', 0, 1],
     ['Only numbers have an order, and here is text.', 'sort', L('b', 'a')],
     ['Shapes have no average. Their centers do.', 'mean', disk, tall],
     ['Only numbers and vectors have an average, and here is text.', 'mean', L(1, 'a')],

@@ -220,6 +220,8 @@ const CHECKS: { [T in ObjectType]: Check<Own<T>> } = {
     rows,
     numbers: flag,
     scale: oneOf('signed', 'range'),
+    same: maybe(flag),
+    zoom: number(0.05, 100),
     labels: maybe(
       fields({ rows: maybe(list(name, 2000)), cols: maybe(list(name, 2000)) })
     )

@@ -139,11 +139,13 @@ const join = (xs: readonly Written[], key: keyof Written, by: string): string =>
   xs.map((x) => x[key]).join(by);
 
 function matrixOf({ rows, cols, d }: Matrix, opts: FormatOptions): Written {
-  const entries = withoutNoise(d).map((x) => formatNumber(x, opts));
+  const entries = withoutNoise(d);
   const all = Array.from({ length: rows }, (_, i) => entries.slice(i * cols, (i + 1) * cols));
-  const across = all.map((row) => few(row, null).map((x) => x ?? { text: '…', latex: '\\cdots' }));
+  const across = few(all, null).map((row) =>
+    (row ? few(row, null) : []).map((x) => (x === null ? { text: '…', latex: '\\cdots' } : formatNumber(x, opts)))
+  );
   const gap = across[0]?.map((x) => (x.latex === '\\cdots' ? { text: '…', latex: '\\ddots' } : DOWN));
-  const shown = few(across, null).map((row) => row ?? gap);
+  const shown = across.map((row) => (row.length ? row : gap));
   return {
     text: `[${shown.map((row) => join(row, 'text', ', ')).join('; ')}]`,
     latex: `\\begin{bmatrix}${shown.map((row) => join(row, 'latex', ' & ')).join(' \\\\ ')}\\end{bmatrix}`

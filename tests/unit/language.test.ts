@@ -468,6 +468,11 @@ describe('8. Vectors, matrices, lists', () => {
     expect(sheet.value('eigenvectors([2, 0; 0, 3])')).toHaveLength(2);
   });
 
+  test('the same numbers in other rows', () => {
+    const sheet = new Sheet('v = (1, 2, 3, 4, 5, 6)', 'M = reshape(v, 2, 3)');
+    expect(sheet.number('M_{2,1}')).toBe(4);
+  });
+
   test('a function of several numbers accepts a vector', () => {
     const sheet = new Sheet('L(x, y) = x y', 'w = (3, 2)');
     expect(sheet.number('L(w)')).toBe(6);
@@ -495,6 +500,7 @@ describe('9. Everything else', () => {
     ['5%', 0.05],
     ['90°', Math.PI / 2],
     ['7 mod 3', 1],
+    ['mod(7, 3)', 1],
     ['e^(i pi)', -1]
   ])('%s', (line, value) => near(new Sheet().number(line), value));
 
@@ -509,6 +515,13 @@ describe('9. Everything else', () => {
     sheet.world.roll();
     expect(sheet.read(id).parts[0].value).not.toBe(first);
     expect(sheet.value('random(100)')).toHaveLength(100);
+  });
+
+  test('a matrix of random numbers', () => {
+    const { world } = new Sheet('R = random(3, 4)', 'N = normal(3, 4)');
+    for (const id of ['line0', 'line1']) {
+      expect(world.read(id).parts[0].value).toMatchObject({ t: 'matrix', rows: 3, cols: 4 });
+    }
   });
 
   test('i is a name like any other once it is defined', () => {

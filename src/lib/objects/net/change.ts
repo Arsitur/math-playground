@@ -2,11 +2,11 @@ import { board, live } from '../../board/current.svelte';
 import { newId } from '../../board/ids';
 import type { NetData, NetObject } from '../../board/types';
 import { inputsOf, moved } from '../../math/net';
+import { ideasAround } from '../naming';
 import { findKind } from '../registry';
 import { written } from '../show';
 import { functionOf } from './lesson';
 import { brainOf } from './lines';
-import { ideasAround } from './naming';
 
 /** What can be changed about a network from its panel. Each is one step of undo. */
 

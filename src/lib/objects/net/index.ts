@@ -3,11 +3,12 @@ import { live } from '../../board/current.svelte';
 import { newId } from '../../board/ids';
 import type { NetObject } from '../../board/types';
 import { startOf } from '../../math/net';
+import { freeName } from '../naming';
 import { register } from '../registry';
 import { written } from '../show';
 import Bar from './Bar.svelte';
 import { linesOfNet } from './lines';
-import { freeName, headOf } from './naming';
+import { headOf } from './naming';
 import Net from './Net.svelte';
 import Panel from './Panel.svelte';
 
@@ -31,7 +32,7 @@ register<'net'>({
       ...at,
       w: 520,
       h: 340,
-      name: freeName(at),
+      name: freeName(at, 'N'),
       ...plan,
       params: Array.from(startOf(plan, newId())),
       data: { kind: 'circle', noise: 0.1, seed: 1 },
