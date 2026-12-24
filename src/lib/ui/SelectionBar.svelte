@@ -98,14 +98,11 @@ while something moves. On a narrow screen what its kind brings along can be push
     const high = h - 78;
     const top = s.y - above - GAP - height;
     const under = s.y + s.h + GAP;
-    const y =
-      top >= low
-        ? top
-        : under + height <= high
-          ? under
-          : // larger than the screen: inside, at the top
-            Math.min(Math.max(top, low), high - height);
-    const x = Math.min(Math.max(s.x + s.w / 2 - width / 2, 12), Math.max(w - width - 12, 12));
+    // no room above and below: on it, at the top, and at the far end from a title
+    const on = top < low && under + height > high;
+    const y = Math.min(top < low && !on ? under : Math.max(top, low), high - height);
+    const middle = on && above > 0 ? s.x + s.w - width : s.x + s.w / 2 - width / 2;
+    const x = Math.min(Math.max(middle, 12), Math.max(w - width - 12, 12));
     return { x: Math.round(x), y: Math.round(y) };
   });
 

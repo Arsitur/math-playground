@@ -194,6 +194,15 @@ describe('the log', () => {
     expect(log.steps[1].changes[0]).toMatchObject({ before: { x: 2 }, after: { x: 3 } });
   });
 
+  it('remembers that something was deleted, however quickly it comes back', () => {
+    const log = new Log();
+    const a = { ...rect(0, 0), id: 'a', idea: null, born: 0 } as BoardObject;
+    log.record('Add', log.diff(new Map([['a', a]]), ['a']), 'burst', 0);
+    log.record('Delete', log.diff(new Map([['a', null]]), []), 'burst', 5000);
+    log.record('Bring back', log.diff(new Map([['a', a]]), ['a']), 'burst', 5100);
+    expect(log.steps.map((step) => step.label)).toEqual(['Add', 'Delete', 'Bring back']);
+  });
+
   it('takes in a size that text found, whatever the step before was', () => {
     const board = new BoardStore();
     board.open(file());

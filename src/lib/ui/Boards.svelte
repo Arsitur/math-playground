@@ -6,7 +6,6 @@
   import Moon from '@lucide/svelte/icons/moon';
   import Pencil from '@lucide/svelte/icons/pencil';
   import Plus from '@lucide/svelte/icons/plus';
-  import Search from '@lucide/svelte/icons/search';
   import Sun from '@lucide/svelte/icons/sun';
   import Trash from '@lucide/svelte/icons/trash-2';
   import Upload from '@lucide/svelte/icons/upload';
@@ -25,6 +24,7 @@
   import { fuzzy } from './fuzzy';
   import IconButton from './IconButton.svelte';
   import Menu, { type MenuItem } from './Menu.svelte';
+  import SearchField from './SearchField.svelte';
   import { shell } from './shell.svelte';
   import { opened } from './stack';
 
@@ -116,18 +116,13 @@
   <div class="inner">
     <header>
       <h1>Boards</h1>
-      <label class="search">
-        <Search size={16} strokeWidth={1.75} />
-        <input
-          type="search"
+      <div class="search">
+        <SearchField
           bind:value={query}
-          placeholder="Search"
-          aria-label="Search boards by name"
-          autocomplete="off"
-          spellcheck="false"
+          label="Search boards by name"
           onkeydown={(e) => e.key === 'Enter' && found[0] && void open(found[0].id)}
         />
-      </label>
+      </div>
       <div class="actions">
         {#if narrow.current}
           <IconButton icon={Upload} label="Import board" onclick={() => run('board.import')} />
@@ -246,40 +241,8 @@
   .search {
     display: flex;
     flex: 0 1 260px;
-    gap: 8px;
-    align-items: center;
     min-width: 140px;
-    height: 34px;
     margin-left: auto;
-    padding: 0 10px;
-    border: 1px solid var(--line);
-    border-radius: var(--r-m);
-    color: var(--faint);
-  }
-
-  .search:focus-within {
-    border-color: var(--accent);
-  }
-
-  .search input {
-    flex: 1;
-    min-width: 0;
-    height: 100%;
-    padding: 0;
-    border: 0;
-    outline: none;
-    background: none;
-    color: var(--ink);
-    appearance: none;
-  }
-
-  .search input::placeholder {
-    color: var(--faint);
-    opacity: 1;
-  }
-
-  .search input::-webkit-search-cancel-button {
-    appearance: none;
   }
 
   .actions,
@@ -392,7 +355,6 @@
       flex: 1 1 100px;
       order: 2;
       min-width: 0;
-      height: 44px;
       margin: 0;
     }
 
@@ -404,16 +366,6 @@
     ul {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 20px 12px;
-    }
-  }
-
-  @media (pointer: coarse) {
-    .search {
-      height: 44px;
-    }
-
-    .search input {
-      font-size: 16px;
     }
   }
 

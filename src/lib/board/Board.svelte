@@ -29,6 +29,9 @@
   const above = layersAt('over');
   const screen = layersAt('screen');
 
+  /** Whether the objects can be touched. */
+  const reach = $derived(board.tool === 'select' && !board.still);
+
   /** Ideas lie at the bottom, then threads, then everything else in its order. */
   const places = $derived.by(() => {
     const map = new Map<string, number>();
@@ -62,6 +65,7 @@
       board.inside,
       board.tool,
       board.past,
+      board.looking,
       board.pen.color,
       board.pen.size,
       theme.colors
@@ -72,7 +76,7 @@
 </script>
 
 <div
-  class={['board', { reach: board.tool === 'select' && board.past === null }]}
+  class={['board', { reach }]}
   bind:this={root}
   role="application"
   aria-label="Board"

@@ -4,3 +4,6 @@
  */
 import './threads';
 import './branch';
+import './way';
+import './time';
+import './ideas';

@@ -149,7 +149,9 @@ export class Live {
     if (news.k === 'open') this.#readAll();
     if (news.k !== 'changes') return;
     const { changes } = news;
-    if (this.store.busy && changes.some(({ after }) => after && findKind(after.type)?.lines)) {
+    // a drag, or a board running through its past
+    const moves = this.store.busy || this.store.past !== null;
+    if (moves && changes.some(({ after }) => after && findKind(after.type)?.lines)) {
       this.#hurry();
     }
     this.#world.batch(() => {

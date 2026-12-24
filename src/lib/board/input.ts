@@ -60,6 +60,8 @@ interface Contact {
 export interface InputHooks {
   /** Right click or long press. */
   menu(at: Point, on: Under): void;
+  /** A click or a tap while the board is only looked at. */
+  tap(at: Point, on: Under, kind: PointerKind): void;
   undo(): void;
   redo(): void;
 }
@@ -137,7 +139,7 @@ export class Input {
       if (isTyping(e.target)) return;
       e.preventDefault();
       // fingers and pencils get their menu from the long press
-      if (e.pointerType === 'touch' || e.pointerType === 'pen') return;
+      if (e.pointerType === 'touch' || e.pointerType === 'pen' || this.desk.board.still) return;
       this.hooks.menu(this.#point(e), underOf(e.composedPath()));
     });
     on('dragstart', (e) => {
@@ -187,7 +189,7 @@ export class Input {
   get cursor(): string {
     const panning = [...this.#contacts.values()].some((c) => c.role === 'pan');
     if (panning) return 'grabbing';
-    if (this.#space || this.desk.board.past !== null) return 'grab';
+    if (this.#space || this.desk.board.still) return 'grab';
     return this.tool.cursor;
   }
 
@@ -203,8 +205,7 @@ export class Input {
 
     // the right button opens the menu, and the ones at the side belong to the browser
     if (kind === 'mouse' && e.button > 1) return;
-    const pans =
-      e.button === 1 || (kind === 'mouse' && this.#space) || this.desk.board.past !== null;
+    const pans = e.button === 1 || (kind === 'mouse' && this.#space) || this.desk.board.still;
     if (!pans && this.#handsOff(path, on)) {
       this.#lastClick.time = -Infinity;
       if (kind !== 'touch' || matches(path, ALL_FINGERS) || this.#isPalm(e, now)) return;
@@ -272,7 +273,7 @@ export class Input {
     if (c.role === 'pan') this.#trail = [{ at, time: now }];
     clearTimeout(this.#long);
     const holds = kind === 'touch' || (kind === 'pen' && this.desk.board.tool === 'select');
-    if (holds && this.desk.board.past === null) {
+    if (holds && !this.desk.board.still) {
       this.#long = setTimeout(() => this.#holdOn(c, on), LONG);
     }
     this.#showCursor();
@@ -402,6 +403,9 @@ export class Input {
       }
     } else if (c.role === 'pan') {
       if (c.kind === 'touch') this.#letSwing(now);
+      const alone = c.kind !== 'touch' || this.#touch.most === 1;
+      const isTap = !cancelled && !c.moved && alone && e.button === 0 && now - c.since < LONG;
+      if (isTap && this.desk.board.still) this.hooks.tap(c.now, underOf(e.composedPath()), c.kind);
     } else if (c.role === 'pinch') this.#endPinch();
 
     if (c.kind === 'touch' && this.#fingers().length === 0) {
@@ -419,7 +423,7 @@ export class Input {
   /** One finger pans once there is a pencil, but it can still point at things. */
   #tapWith(e: PointerEvent, c: Contact, now: number): void {
     const { board } = this.desk;
-    if (board.tool !== 'select' || board.past !== null || now - c.since > LONG) return;
+    if (board.tool !== 'select' || board.still || now - c.since > LONG) return;
     const tool = this.tools.get('select');
     const clicks = this.#countClick(c.now, c.kind, now);
     this.#down = { on: underOf(e.composedPath()), clicks };

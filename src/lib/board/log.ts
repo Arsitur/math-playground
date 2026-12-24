@@ -124,6 +124,8 @@ export class Log {
     if (joins === 'always') return true;
     if (at - this.#lastTouched > BURST || at - last.at > LONGEST_BURST) return false;
     if (last.changes.length !== changes.length) return false;
+    // deleting is the last thing that is done with something: what brings it back is a new step
+    if (last.changes.some((c) => c.after === null)) return false;
     const ids = new Set(last.changes.map((c) => c.id));
     return changes.every((c) => ids.has(c.id));
   }

@@ -143,6 +143,7 @@ export class BoardStore {
   readonly #canUndo = new Cell(false);
   readonly #canRedo = new Cell(false);
   readonly #past = new Cell<number | null>(null);
+  readonly #looking = new Cell<((id: string | null) => void) | null>(null);
 
   readonly #selection = new Cell<readonly string[]>([]);
   readonly #inside = new Cell<string | null>(null);
@@ -461,6 +462,29 @@ export class BoardStore {
       this.#order.set(to.order);
     });
     this.#past.set(n);
+  }
+
+  /**
+   * Set while the board is only looked at, as a stage for something else: every pointer moves the
+   * paper, nothing on it can be touched, and a tap is handed over here with what it hit.
+   */
+  get looking(): ((id: string | null) => void) | null {
+    return this.#looking.get();
+  }
+  set looking(tap: ((id: string | null) => void) | null) {
+    if (tap === this.#looking.get()) return;
+    if (tap) {
+      this.finish();
+      this.leave();
+      this.select([]);
+      this.tool = 'select';
+    }
+    this.#looking.set(tap);
+  }
+
+  /** True while nothing can be touched: the board is as it was once, or is only looked at. */
+  get still(): boolean {
+    return this.past !== null || this.looking !== null;
   }
 
   /** Makes the past being shown the present. One step, which undo takes back. */

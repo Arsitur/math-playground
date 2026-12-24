@@ -3,7 +3,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Snapshot } from '../../../src/lib/board/changes';
 import { readSteps, writeStep } from '../../../src/lib/board/codec';
 import { merge } from '../../../src/lib/board/merge';
-import { cardKey, Keeper, type Card, type Surroundings, type Word } from '../../../src/lib/board/persist';
+import {
+  cardKey,
+  Keeper,
+  readFile,
+  readObjects,
+  type Card,
+  type Surroundings,
+  type Word
+} from '../../../src/lib/board/persist';
 import { BoardStore } from '../../../src/lib/board/store.svelte';
 import type { BoardObject } from '../../../src/lib/board/types';
 import { MemoryVault, type Batch } from '../../../src/lib/board/vault';
@@ -161,6 +169,38 @@ describe('saving', () => {
     const three = browser.window();
     await three.keeper.open('board1');
     expect(three.board.log.length).toBe(14);
+  });
+
+  it('gives the objects of a board that is not open, however its past is stored', async () => {
+    const { board, keeper } = browser.window();
+    keeper.start(file());
+    const stored = async () => {
+      const objects = await readObjects(browser.vault, 'board1');
+      expect(objects).toEqual((await readFile(browser.vault, 'board1'))?.objects);
+      expect(objects).toEqual(contents(board));
+      return browser.vault.records.get('board/board1') as { steps: number };
+    };
+    // the objects are only stored again now and then, what came after them is in the log
+    const long = 'x'.repeat(200_000);
+    const [a, b] = board.add([note(0, 0, 'l1', long), note(0, 99, 'l2', long)]);
+    await settle();
+    await stored();
+    board.update(a, { x: 40 });
+    board.remove([b]);
+    board.add(rect(5, 5));
+    await settle();
+    expect((await stored()).steps).toBeLessThan(board.log.length);
+    expect(await readObjects(browser.vault, 'nowhere')).toEqual([]);
+
+    // a damaged log
+    const pieces = [...browser.vault.records].filter(([key]) => key.startsWith('log/'));
+    for (const [key, piece] of pieces) {
+      const { steps } = piece as { steps: string[] };
+      browser.vault.records.set(key, { ...(piece as object), steps: steps.map(() => 'nonsense') });
+    }
+    const whole = (await readFile(browser.vault, 'board1'))!.objects;
+    expect(whole).toHaveLength(2);
+    expect(await readObjects(browser.vault, 'board1')).toEqual(whole);
   });
 
   it('remembers where the person was looking', async () => {

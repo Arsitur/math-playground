@@ -143,6 +143,11 @@ export class Desk {
     );
   }
 
+  /** Something on the board, as it is on the page. */
+  thing(id: string) {
+    return this.page.locator(`[data-object="${id}"]`);
+  }
+
   /** A line in a note or in a panel. */
   line(id: string) {
     return this.page.locator(`[data-line="${id}"]`).first();

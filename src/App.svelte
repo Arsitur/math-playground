@@ -23,6 +23,7 @@
   import { listenToKeys } from './lib/ui/shortcuts';
   import SidePanel from './lib/ui/SidePanel.svelte';
   import { anythingOpen } from './lib/ui/stack';
+  import Trail from './lib/trail/Trail.svelte';
   import Toast from './lib/ui/Toast.svelte';
   import { toast } from './lib/ui/toasts.svelte';
   import Toolbar from './lib/ui/Toolbar.svelte';
@@ -155,10 +156,11 @@
   <EmptyHint />
   <SelectionBar />
   <SidePanel />
+  <Trail />
   <TopLeft />
   <History />
   <div class="wide"><Zoom /></div>
-  <Toolbar />
+  {#if board.past === null}<Toolbar />{/if}
   {#if dropping}<div class="drop"></div>{/if}
 </div>
 

@@ -26,7 +26,8 @@ export function paintSelection(
   if (objects.length === 0) return;
 
   ctx.strokeStyle = colors.accent;
-  const names = board.inside === null && board.tool === 'select' ? handlesOf(objects) : [];
+  const reach = board.inside === null && board.tool === 'select' && !board.still;
+  const names = reach ? handlesOf(objects) : [];
   const several = objects.length > 1;
 
   if (several) {

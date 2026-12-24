@@ -20,14 +20,14 @@
     icon={Undo}
     label="Undo"
     keys={keysOf('undo')}
-    disabled={!board.canUndo}
+    disabled={!board.canUndo || board.past !== null}
     onclick={() => board.undo()}
   />
   <IconButton
     icon={Redo}
     label="Redo"
     keys={keysOf('redo')}
-    disabled={!board.canRedo}
+    disabled={!board.canRedo || board.past !== null}
     onclick={() => board.redo()}
   />
   {#if !narrow.current}

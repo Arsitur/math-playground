@@ -26,7 +26,7 @@ export function freePlace(near: Box, size: { w: number; h: number }, others: rea
     for (const y of new Set(ys)) {
       const away = Math.max(0, x - right) + 1.3 * Math.max(0, y - near.y) + (x < right ? 60 : 0);
       if (away >= least) continue;
-      const spot = grow({ x, y, ...size }, CLEAR);
+      const spot = grow({ ...size, x, y }, CLEAR);
       if (overlaps(spot, near) || others.some((o) => overlaps(spot, o))) continue;
       best = { x, y };
       least = away;

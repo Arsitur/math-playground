@@ -1,9 +1,11 @@
 import { board, keeper, live } from './board/current.svelte';
 import { newId } from './board/ids';
 import { mathNode } from './objects/note/doc';
+import { fitPlane } from './objects/plane/fit';
 import { windowOf } from './objects/plane/window';
 import { findKind, kindOf, register } from './objects/registry';
 import { newRow } from './objects/rows/rows';
+import { waysFor } from './objects/see';
 import { theme } from './theme/theme.svelte';
 
 /**
@@ -16,10 +18,12 @@ export const playground = {
   theme,
   keeper,
   findKind,
+  fitPlane,
   kindOf,
   mathNode,
   newId,
   newRow,
   register,
+  waysFor,
   windowOf
 };

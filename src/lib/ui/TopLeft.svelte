@@ -5,13 +5,14 @@
   import { tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { board, keeper } from '../board/current.svelte';
-  import { findCommand, keysOf, run } from './commands';
+  import { findCommand, keysOf, possible, run } from './commands';
   import IconButton from './IconButton.svelte';
   import Menu, { type MenuItem } from './Menu.svelte';
   import { shell } from './shell.svelte';
   import { tip } from './tip.svelte';
 
   const narrow = new MediaQuery('max-width: 640px');
+  const slim = new MediaQuery('max-width: 480px');
 
   let field = $state<HTMLInputElement>();
   let button = $state<HTMLElement>();
@@ -47,6 +48,7 @@
       icon: command.icon,
       keys: keysOf(id),
       danger: command.danger,
+      disabled: !possible(command),
       run: () => run(id)
     };
   };
@@ -59,6 +61,7 @@
     item('board.export'),
     'line',
     // on a narrow screen there is no room for these elsewhere
+    ...(slim.current ? [item('time')] : []),
     ...(narrow.current ? [item('fit'), item('theme', 'Night or paper'), 'line' as const] : []),
     item('palette', 'Find anything'),
     item('shortcuts'),
@@ -126,10 +129,23 @@
     z-index: 20;
     display: flex;
     align-items: center;
-    max-width: min(380px, calc(100vw - 150px));
+    /* what is at the other end of the screen has its own room */
+    max-width: min(380px, calc(100vw - 272px));
     padding: 4px;
     user-select: none;
     -webkit-user-select: none;
+  }
+
+  @media (max-width: 640px) {
+    .bar {
+      max-width: calc(100vw - 228px);
+    }
+  }
+
+  @media (max-width: 480px) {
+    .bar {
+      max-width: calc(100vw - 184px);
+    }
   }
 
   .line {

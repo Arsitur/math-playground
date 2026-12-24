@@ -3,11 +3,15 @@ import { surface } from '../board/surface';
 import { isTyping } from '../board/typing';
 import { commandFor } from './commands';
 import { shell } from './shell.svelte';
-import { anythingOpen, closeTop } from './stack';
+import { anythingOpen, closeBeside, closeTop } from './stack';
 
-/** One step back: from a stroke, from inside an object, from a tool, from a selection. */
+/**
+ * One step back: from a stroke, from what has the board as its stage, from inside an object, from
+ * a tool, from a selection, from a panel.
+ */
 function stepBack(): boolean {
   if (surface()?.cancel()) return true;
+  if (board.looking && closeBeside()) return true;
   if (board.inside !== null) {
     board.leave();
     const field = document.activeElement;
@@ -18,7 +22,7 @@ function stepBack(): boolean {
     board.tool = 'select';
     return true;
   }
-  if (board.selection.length === 0) return false;
+  if (board.selection.length === 0) return closeBeside();
   board.select([]);
   return true;
 }

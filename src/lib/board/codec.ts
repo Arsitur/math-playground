@@ -67,11 +67,15 @@ function writeChange({ id, before, after, index }: Change): WrittenChange {
 }
 
 /**
- * Reads a log from its first step on. Throws when it does not fit together; the board itself is
- * saved separately, so a broken log costs the history and nothing else.
+ * Reads a log from its first step on, or from where the board had the objects of `start`. Throws
+ * when it does not fit together; the board itself is saved separately, so a broken log costs the
+ * history and nothing else.
  */
-export function readSteps(texts: readonly string[]): Step[] {
-  const objects = new Map<string, BoardObject>();
+export function readSteps(
+  texts: readonly string[],
+  start: ReadonlyMap<string, BoardObject> = new Map()
+): Step[] {
+  const objects = new Map(start);
   return texts.map((text) => {
     const { t, l, c } = JSON.parse(text) as WrittenStep;
     const step: Step = {

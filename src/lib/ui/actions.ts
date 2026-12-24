@@ -48,8 +48,10 @@ import { download, messageOf, pickFiles } from './files';
 import { shell } from './shell.svelte';
 import { toast, toasts } from './toasts.svelte';
 
-const any = () => board.selection.length > 0;
 const present = () => board.past === null;
+const any = () => board.selection.length > 0;
+/** Something is selected that can be changed. */
+const chosen = () => any() && present();
 const only = (): BoardObject | undefined =>
   board.selection.length === 1 ? board.get(board.selection[0]) : undefined;
 
@@ -204,7 +206,7 @@ const tools: Command[] = [
     native: true,
     quiet: true,
     run: () => void run('idea'),
-    when: any,
+    when: chosen,
     menu: 'selection' as const
   },
   {
@@ -226,7 +228,7 @@ const edit: Command[] = [
     run: () => board.redo(),
     when: () => board.canRedo
   },
-  { id: 'cut', label: 'Cut', keys: 'mod+x', icon: Cut, native: true, run: cut, when: any },
+  { id: 'cut', label: 'Cut', keys: 'mod+x', icon: Cut, native: true, run: cut, when: chosen },
   { id: 'copy', label: 'Copy', keys: 'mod+c', icon: CopyIcon, native: true, run: copy, when: any },
   {
     id: 'paste',
@@ -237,7 +239,7 @@ const edit: Command[] = [
     run: () => void paste(),
     when: () => present() && canPaste()
   },
-  { id: 'duplicate', label: 'Duplicate', keys: 'mod+d', icon: Duplicate, run: duplicate, when: any },
+  { id: 'duplicate', label: 'Duplicate', keys: 'mod+d', icon: Duplicate, run: duplicate, when: chosen },
   {
     id: 'delete',
     label: 'Delete',
@@ -245,7 +247,7 @@ const edit: Command[] = [
     icon: Trash,
     danger: true,
     run: removeSelection,
-    when: any
+    when: chosen
   },
   {
     id: 'select-all',
@@ -264,7 +266,7 @@ const edit: Command[] = [
     keys: 'mod+]',
     icon: Front,
     run: () => board.arrange(board.selection, 'front'),
-    when: any
+    when: chosen
   },
   {
     id: 'back',
@@ -272,7 +274,7 @@ const edit: Command[] = [
     keys: 'mod+[',
     icon: Back,
     run: () => board.arrange(board.selection, 'back'),
-    when: any
+    when: chosen
   },
   {
     id: 'unwrap',
@@ -280,7 +282,7 @@ const edit: Command[] = [
     hint: 'keep what is in it',
     icon: Unwrap,
     run: () => board.unwrap(board.selection[0]),
-    when: () => only()?.type === 'idea',
+    when: () => present() && only()?.type === 'idea',
     menu: 'selection' as const
   },
   {
@@ -294,7 +296,8 @@ const edit: Command[] = [
     },
     when: () => {
       const object = only();
-      return board.inside === null && object !== undefined && findKind(object.type)?.inside === true;
+      if (!object || board.inside !== null || !present()) return false;
+      return findKind(object.type)?.inside === true;
     }
   },
   ...(
@@ -305,14 +308,14 @@ const edit: Command[] = [
       ['right', 1, 0]
     ] as const
   ).flatMap(([key, x, y]) => [
-    { id: `nudge.${key}`, label: `Move ${key}`, keys: key, quiet: true, run: () => nudge(x, y), when: any },
+    { id: `nudge.${key}`, label: `Move ${key}`, keys: key, quiet: true, run: () => nudge(x, y), when: chosen },
     {
       id: `push.${key}`,
       label: `Move ${key} by ten`,
       keys: `shift+${key}`,
       quiet: true,
       run: () => nudge(x * 10, y * 10),
-      when: any
+      when: chosen
     }
   ])
 ].map((c) => ({ group: 'Edit', ...c }));

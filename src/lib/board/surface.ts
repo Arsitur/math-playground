@@ -69,6 +69,10 @@ export class Surface implements Desk {
         this.#pickForMenu(at, on);
         hooks.menu(at);
       },
+      tap: (at, on, kind) => {
+        const select = this.tools.get('select') as SelectTool;
+        board.looking?.(select.under(at, on, kind)?.id ?? null);
+      },
       undo: () => board.undo(),
       redo: () => board.redo()
     });

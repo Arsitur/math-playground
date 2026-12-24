@@ -1,12 +1,12 @@
 import { Cell } from './cell';
-import type { Snapshot } from './changes';
+import { replay, type Snapshot } from './changes';
 import { readObject, readSteps, writeObject, writeStep } from './codec';
 import { newId } from './ids';
 import { Log, type Step } from './log';
 import { merge } from './merge';
 import { sketchOf, type Sketch } from './sketch';
 import type { BoardStore } from './store.svelte';
-import type { BoardFile, Camera } from './types';
+import type { BoardFile, BoardObject, Camera } from './types';
 import type { Vault } from './vault';
 
 /*
@@ -622,6 +622,33 @@ export async function readFile(vault: Vault, id: string): Promise<BoardFile | nu
   const { name, made, changed, camera } = card;
   const objects = end.order.map((id) => end.objects.get(id)!);
   return { v: 1, id, name, made, changed, objects, camera };
+}
+
+/**
+ * What is on a board that is not open, back to front. Quicker than `readFile` where only that
+ * matters: of the past it reads just what came after the objects were last stored.
+ */
+export async function readObjects(vault: Vault, id: string): Promise<BoardObject[]> {
+  const { values, under } = await vault.read([cardKey(id), boardKey(id)], logPrefix(id));
+  const card = values[0] as Card | undefined;
+  const record = values[1] as BoardRecord | undefined;
+  if (card?.v === FORMAT && record?.v === FORMAT) {
+    try {
+      const texts = under.flatMap(([, piece]) => (piece as LogRecord).steps);
+      if (texts.length === card.steps) {
+        const stored = record.objects.map(readObject);
+        const objects = new Map(stored.map((o) => [o.id, o]));
+        let order: readonly string[] = stored.map((o) => o.id);
+        for (const { changes } of readSteps(texts.slice(record.steps), objects)) {
+          order = replay(objects, order, changes);
+        }
+        return order.map((id) => objects.get(id)!);
+      }
+    } catch {
+      // whatever is wrong with it, the long way knows how to go on
+    }
+  }
+  return (await readFile(vault, id))?.objects ?? [];
 }
 
 /** Stores a board that has no history yet. */

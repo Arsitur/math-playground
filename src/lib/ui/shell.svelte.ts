@@ -10,6 +10,8 @@ class Shell {
   menu = $state.raw<Point | null>(null);
   /** The name of the board is being changed. */
   naming = $state(false);
+  /** The panel at the left, of which there is one at a time. */
+  left = $state<'way' | 'ideas' | null>(null);
   /** The board that is about to be deleted, once that is confirmed. */
   deleting = $state.raw<{ id: string; name: string } | null>(null);
 }

@@ -54,6 +54,16 @@ export async function duplicateBoard(id: string): Promise<string | null> {
   return copy.id;
 }
 
+/** Stores a new board that starts as the open one was after `n` steps, and returns its id. */
+export async function startFrom(n: number, name: string): Promise<string> {
+  const { objects, order } = board.log.at(n);
+  const now = Date.now();
+  const start = { id: newId(), name, made: now, changed: now, objects: order.map((id) => objects.get(id)!) };
+  await writeFile(vault, { ...board.file(), ...start }, `Start from ${board.name}`);
+  keeper.tell({ k: 'listed' });
+  return start.id;
+}
+
 /** "Chapter 8" → "Chapter 8 copy" → "Chapter 8 copy 2" */
 export function copyName(name: string): string {
   const match = /^(.*) copy(?: (\d+))?$/.exec(name);
