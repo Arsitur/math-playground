@@ -286,6 +286,8 @@ export const CHARS: ReadonlyMap<string, Sign> = new Map<string, Sign>([
   [':', { t: 'sep', mark: ':' }],
   ['\u2026', DOTS],
   ['\u22ef', DOTS],
+  // what toText writes for a place that is still empty
+  ['?', { t: 'hole' }],
   ['!', { t: 'post', mark: '!' }],
   ['%', { t: 'post', mark: '%' }],
   ['\u00b0', DEGREE],
@@ -362,7 +364,9 @@ const DOWN = '\u2080\u2081\u2082\u2083\u2084\u2085\u2086\u2087\u2088\u2089\u208a
 const PLAIN = '0123456789+-nT';
 
 /** Small raised and lowered characters: `x²`, `a₁`. Which way, and what they are when not small. */
-export function smallAt(char: string): { up: boolean; plain: string } | undefined {
+export function smallAt(char: string | undefined): { up: boolean; plain: string } | undefined {
+  // the end of a line is in every text
+  if (!char) return undefined;
   const high = UP.indexOf(char);
   if (high >= 0) return { up: true, plain: PLAIN[high] };
   const low = DOWN.indexOf(char);

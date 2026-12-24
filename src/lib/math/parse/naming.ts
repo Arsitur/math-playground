@@ -1,5 +1,5 @@
 import type { Tok } from './token';
-import type { Vocabulary } from './vocabulary';
+import { isD, type Vocabulary } from './vocabulary';
 
 /** Names as they are written, before anybody cuts the letters: the left of a definition, `n = 1`. */
 
@@ -34,6 +34,13 @@ export function labelOf(list: readonly Tok[], words: Vocabulary): string | null 
   return below && `${text}_${below}`;
 }
 
+/** Where a letter with a mark is, if it comes first or after nothing but d: `d\hat{x}`. */
+export function markedAt(list: readonly Tok[], from: number): number {
+  let i = from;
+  while (i < list.length && isD(list[i]) && !list[i + 1]?.gap) i++;
+  return list[i]?.t === 'accent' ? i : -1;
+}
+
 /** The name that starts at `from`, all of it: `n`, `step`, `x_1`, `\hat{x}`. */
 export function nameAt(
   list: readonly Tok[],
@@ -42,12 +49,13 @@ export function nameAt(
 ): { name: string; end: number } | null {
   let end = from;
   let name = '';
-  const first = list[from];
-  if (first?.t === 'accent') {
-    const inner = labelOf(first.list, words);
+  const marked = markedAt(list, from);
+  const letter = list[marked];
+  if (letter?.t === 'accent') {
+    const inner = labelOf(letter.list, words);
     if (!inner) return null;
-    name = `${inner}_${first.mark}`;
-    end++;
+    name = `${'d'.repeat(marked - from)}${inner}_${letter.mark}`;
+    end = marked + 1;
   } else {
     for (let tok = list[end]; tok?.t === 'letter' || tok?.t === 'word'; tok = list[++end]) {
       if (tok.gap && end > from) break;

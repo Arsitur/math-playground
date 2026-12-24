@@ -1,5 +1,5 @@
 import { GREEK } from './signs';
-import type { Tok } from './token';
+import type { Atom } from './vocabulary';
 
 /** How names are written: `v_max` is v with "max" below it, `dtheta` is d and θ. */
 
@@ -73,7 +73,7 @@ export function labelLatex(label: string): string {
 }
 
 /** The signs the LaTeX of a name is read as, to find out what they mean next to others. */
-export function atomsOf(name: string, known: ReadonlySet<string> = NONE): Tok[] {
+export function atomsOf(name: string, known: ReadonlySet<string> = NONE): Atom[] {
   const nudged = nudgeOf(name, known);
   if (nudged !== null) return [atom('letter', 'd'), ...atomsOf(nudged, known)];
   const [base] = name.split('_', 1);
@@ -83,7 +83,7 @@ export function atomsOf(name: string, known: ReadonlySet<string> = NONE): Tok[] 
   return [atom('word', base)];
 }
 
-const atom = (t: 'letter' | 'word', name: string): Tok => ({
+const atom = (t: Atom['t'], name: string): Atom => ({
   t,
   name,
   a: 0,

@@ -77,7 +77,8 @@ function isSolution(left: Ex, right: Ex, v: string, y: Ex): boolean | null {
       const there = { ...env, [v]: at + h };
       return Math.abs(evaluate(left, there) - evaluate(right, there) - (a - b));
     });
-    const allowed = 1e-9 * Math.max(1e-3, Math.abs(a), Math.abs(b)) + 4 * Math.max(...slack.filter(Number.isFinite), 0);
+    const noise = Math.max(...slack.filter(Number.isFinite), 0);
+    const allowed = 1e-9 * Math.max(1e-3, Math.abs(a), Math.abs(b)) + 4 * noise;
     if (Math.abs(a - b) <= allowed) good++;
     else bad++;
   }
@@ -107,13 +108,18 @@ class Solver {
     const moving = P.usedVars(p).filter((i) => depends(field.atomAt(i).atom, this.v));
     if (moving.length === 0) return [];
     if (moving.length > 1) {
-      return this.withoutRoots(p, field, moving) ?? this.logs(p, field, moving) ?? this.powers(p, field, moving);
+      return (
+        this.withoutRoots(p, field, moving) ??
+        this.logs(p, field, moving) ??
+        this.powers(p, field, moving)
+      );
     }
     const [i] = moving;
     const { atom, q: root } = field.atomAt(i);
     const values = this.roots(p, i, field);
     // the variable is atom^(1/root)
-    return values && this.all(values.map((y) => this.invert(root === 1n ? atom : pow(atom, q(1n, root)), y)));
+    const unknown = root === 1n ? atom : pow(atom, q(1n, root));
+    return values && this.all(values.map((y) => this.invert(unknown, y)));
   }
 
   /** The numbers y with c0 + c1 y + c2 y^2 + ... = 0. */

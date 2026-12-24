@@ -116,7 +116,8 @@ function complexNumber(re: number, im: number, opts: FormatOptions): Written {
   const [a, b] = withoutNoise([re, im]);
   if (b === 0) return formatNumber(a, opts);
   const size = formatNumber(Math.abs(b), opts);
-  const i = size.text === '1' ? { text: 'i', latex: 'i' } : { text: `${size.text}i`, latex: `${size.latex}i` };
+  const isOne = size.text === '1';
+  const i = isOne ? { text: 'i', latex: 'i' } : { text: `${size.text}i`, latex: `${size.latex}i` };
   if (a === 0) return b < 0 ? { text: MINUS + i.text, latex: `-${i.latex}` } : i;
   const front = formatNumber(a, opts);
   return {
@@ -165,18 +166,36 @@ function words(...parts: (string | Written)[]): Written {
   };
 }
 
-/** `v_max` as `v_{\text{max}}`; Greek names keep their backslash. */
-function nameOf(name: string): Written {
-  const [base, ...labels] = name.split('_');
-  const letter = (s: string): string =>
-    s.length === 1 || /^\d+$/.test(s) ? s : GREEK.test(s) ? `\\${s}` : `\\text{${escaped(s)}}`;
-  return {
-    text: name,
-    latex: letter(base) + (labels.length ? `_{${labels.map(letter).join(',')}}` : '')
-  };
+/** A name on its own: `dtheta` is `dθ`, `x_1` is `x₁`, and `v_max` is `v_{\text{max}}` in LaTeX. */
+export function nameOf(name: string): Written {
+  const [base, ...labels] = name.split('_').map(letter);
+  if (!labels.length) return base;
+  const isCount = labels.length === 1 && /^\d+$/.test(labels[0].text);
+  const low = isCount ? lowered(labels[0].text) : `_${labels.map((l) => l.text).join('_')}`;
+  return { text: base.text + low, latex: `${base.latex}_{${labels.map((l) => l.latex).join(',')}}` };
 }
-const GREEK =
-  /^(alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega|Gamma|Delta|Theta|Lambda|Xi|Pi|Sigma|Upsilon|Phi|Psi|Omega)$/;
+
+function letter(s: string): Written {
+  const greek = GREEK[s];
+  if (greek) return { text: greek, latex: `\\${s}` };
+  if (s.length === 1 || /^\d+$/.test(s)) return { text: s, latex: s };
+  // a small change of whatever comes after the d
+  const rest = s.slice(1);
+  if (s.startsWith('d') && (rest.length === 1 || GREEK[rest])) {
+    const { text, latex } = letter(rest);
+    return { text: `d${text}`, latex: latex.length > 1 ? `d${latex}` : s };
+  }
+  return { text: s, latex: `\\text{${escaped(s)}}` };
+}
+const LOWERED = '₀₁₂₃₄₅₆₇₈₉';
+const lowered = (digits: string): string => [...digits].map((d) => LOWERED[Number(d)]).join('');
+
+const GREEK: Readonly<Record<string, string>> = {
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', epsilon: 'ε', zeta: 'ζ', eta: 'η', theta: 'θ',
+  iota: 'ι', kappa: 'κ', lambda: 'λ', mu: 'μ', nu: 'ν', xi: 'ξ', pi: 'π', rho: 'ρ', sigma: 'σ',
+  tau: 'τ', upsilon: 'υ', phi: 'φ', chi: 'χ', psi: 'ψ', omega: 'ω', Gamma: 'Γ', Delta: 'Δ',
+  Theta: 'Θ', Lambda: 'Λ', Xi: 'Ξ', Pi: 'Π', Sigma: 'Σ', Upsilon: 'Υ', Phi: 'Φ', Psi: 'Ψ', Omega: 'Ω'
+};
 
 function inWords(s: Shape, opts: FormatOptions): Written {
   const n = (x: number): Written => formatNumber(x, opts);
@@ -224,6 +243,7 @@ function inWords(s: Shape, opts: FormatOptions): Written {
         'a box, ', n(Math.abs(s.w)), ' by ', n(Math.abs(s.h)), ' by ', n(Math.abs(s.d)), ', at ', at(s.p)
       );
     case 'group':
-      return words(s.items.length > 1 ? `${s.items.length} shapes` : s.items.length ? 'one shape' : 'no shapes');
+      if (s.items.length > 1) return words(`${s.items.length} shapes`);
+      return words(s.items.length ? 'one shape' : 'no shapes');
   }
 }

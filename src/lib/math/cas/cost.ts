@@ -8,13 +8,18 @@ const UNWORKED = 1000;
 
 const isSum = (n: Node): boolean => (n.k === 'bin' && (n.op === '+' || n.op === '-')) || n.k === 'neg';
 
-const GREEK =
-  /^(alpha|beta|gamma|delta|epsilon|zeta|eta|theta|iota|kappa|lambda|mu|nu|xi|pi|rho|sigma|tau|upsilon|phi|chi|psi|omega|infinity)$/i;
+const GREEK = new Set(
+  (
+    'alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi pi rho sigma tau ' +
+    'upsilon phi chi psi omega infinity'
+  ).split(' ')
+);
+const isGreek = (name: string): boolean => GREEK.has(name.toLowerCase());
 
 function nameCost(name: string): number {
   return name
     .split('_')
-    .reduce((t, part) => t + (GREEK.test(part) ? 1 : GREEK.test(part.slice(1)) ? 2 : part.length), 0);
+    .reduce((t, part) => t + (isGreek(part) ? 1 : isGreek(part.slice(1)) ? 2 : part.length), 0);
 }
 
 /** Nothing but numbers, pi and roots of them. */

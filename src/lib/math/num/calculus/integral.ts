@@ -23,6 +23,16 @@ export function integral(f: Fn, a: number, b: number): number {
   if (a !== a || b !== b) return NaN;
   if (a === b) return 0;
   if (a > b) return 0 - integral(f, b, a);
+  const width = b - a;
+  const ends = a > -Infinity && b < Infinity;
+  // the largest numbers are too far apart for a difference
+  if (ends && width === Infinity) return integral(f, a, 0) + integral(f, 0, b);
+  // so narrow that there are hardly any numbers in between
+  if (ends && width <= 1e-14 * Math.abs(a)) return width * f(a + width / 2);
+  if (width < 1e-250) return width * integral((u) => f(a + u * width), 0, 1);
+  // only a hair beyond 0: each side by itself, because their sizes have nothing in common
+  const hair = 1e-250 * Math.max(1, Math.min(width, 1e200));
+  if (a < 0 && b > 0 && Math.min(-a, b) < hair) return integral(f, a, 0) + integral(f, 0, b);
 
   const work: Work = { scale: 0, left: 500_000, lost: false, jumps: 0 };
   // things tend to happen around 0, or at the end that is closest to it

@@ -218,7 +218,8 @@ class Finder {
     if (r.n === -r.d) return null;
     const first = R.over(steps[0], sub(r, UNIT));
     const b = sub(xs[0], first);
-    if (!this.pays([first, r, b], xs) || (xs.length < 5 && !isZero(b) && bitsOf(r) + bitsOf(b) > 8)) return null;
+    if (!this.pays([first, r, b], xs)) return null;
+    if (xs.length < 5 && !isZero(b) && bitsOf(r) + bitsOf(b) > 8) return null;
     const { top, bottom } = this.powers(first, r);
     const at = (n: number): number =>
       R.toNumber(first) * R.toNumber(r) ** (n - this.start) + R.toNumber(b);
@@ -468,7 +469,8 @@ class Finder {
       .map(({ c, place }, i) => {
         const size = R.abs(c.n);
         const amount = size === 1n ? place : size === 2n ? `twice ${place}` : `${size} times ${place}`;
-        return i === 0 ? (c.n < 0n ? `minus ${amount}` : amount) : `${c.n < 0n ? 'minus' : 'plus'} ${amount}`;
+        if (i === 0) return c.n < 0n ? `minus ${amount}` : amount;
+        return `${c.n < 0n ? 'minus' : 'plus'} ${amount}`;
       });
     return { ...said(`each is ${words.join(' ')}`), latex: formula };
   }

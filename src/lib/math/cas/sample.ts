@@ -10,7 +10,8 @@ export function own(name: string, primes: number, args: readonly number[]): numb
   const x = args.reduce((t, a, i) => t + a * (1 + 0.37 * i), 0);
   const turn = (primes * Math.PI) / 2;
   const straight = primes === 0 ? slope * x : primes === 1 ? slope : 0;
-  return w1 ** primes * Math.sin(w1 * x + p1 + turn) + 0.5 * w2 ** primes * Math.cos(w2 * x + p2 + turn) + straight;
+  const first = w1 ** primes * Math.sin(w1 * x + p1 + turn);
+  return first + 0.5 * w2 ** primes * Math.cos(w2 * x + p2 + turn) + straight;
 }
 
 /** The same numbers between 0 and 1 every time for the same text. */

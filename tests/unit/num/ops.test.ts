@@ -354,6 +354,13 @@ describe('functions and text', () => {
     expect(add(v(1, 2), ' is v')).toBe('(1, 2) is v');
     expect(says(() => mul('a', 2))).toMatch(/Text and a number/);
     expect(says(() => sub('a', 'b'))).toMatch(/cannot be subtracted/);
+    expect(says(() => sub('a', 1))).toBe('Text and a number cannot be subtracted.');
+    expect(says(() => sub(i, 'a'))).toBe('A complex number and text cannot be subtracted.');
+    expect(says(() => div('a', 2))).toBe('Text cannot be divided by a number.');
+    // only a vector or a matrix is told that it holds real numbers
+    for (const run of [() => add(v(1, 2), i), () => mul(A, i), () => div(A, i)]) {
+      expect(says(run)).toMatch(/hold real numbers here/);
+    }
   });
 });
 

@@ -159,7 +159,8 @@ export function canonical(x: Ex): Ex {
       const e = canonical(x.e);
       if (isWhole(e)) return pow(canonical(x.b), e);
       if (e.t === 'q' && real(x.b)) return rootOf(x.b, e);
-      return (equal(x.b, E) && turned(e)) || pow(canonical(x.b), e);
+      const terms = spread(e);
+      return (equal(x.b, E) && turned(terms)) || pow(canonical(x.b), terms);
     }
     case 'x':
       return ofBox(x);
@@ -198,6 +199,18 @@ function tidy(x: Ex): Ex {
   const field = new Field([plain], { expand: 12, trig: 'cos' });
   const { num, den } = field.ratio(plain);
   return prodOf([field.toSum(num), pow(field.toSum(den), MINUS)]);
+}
+
+/**
+ * A canonical form term by term, for exponents and angles: e^(a + b) is e^a e^b, and -(x - y)/c
+ * has to come out like (y - x)/c.
+ */
+function spread(plain: Ex): Ex {
+  if (plain.t === 's' || plain.t === 'q' || !isScalar(plain)) return plain;
+  const field = new Field([plain], { expand: 12, trig: 'cos' });
+  const { num, den } = field.ratio(plain);
+  const below = pow(field.toSum(den), MINUS);
+  return sumOf(num.map((term) => prodOf([field.toSum([term]), below])));
 }
 
 /** The factors of a real expression, so that ln, | | and roots can be taken one by one. */
@@ -252,14 +265,14 @@ function ofFunction(x: Fn): Ex {
   const [a] = x.args;
   if (x.args.length === 1 && real(a)) {
     if (x.name === 'ln') return logOf(a);
-    if (x.name === 'sin' || x.name === 'cos') return ofAngle(x.name, tidy(a));
+    if (x.name === 'sin' || x.name === 'cos') return ofAngle(x.name, spread(canonical(a)));
     if (x.name === 'abs') {
       const { c, fs } = pieces(a);
       return prodOf([ofRat({ n: R.abs(c.n), d: c.d }), ...fs.map(([f, k]) => pow(size(f), q(k)))]);
     }
     if (x.name === 'fact') return stepDown(tidy(a));
     if (ODD.has(x.name)) {
-      const u = tidy(a);
+      const u = spread(canonical(a));
       const up = facingUp(u);
       return up === u ? fn(x.name, u) : negate(fn(x.name, up));
     }
@@ -281,9 +294,15 @@ function stepDown(x: Ex): Ex {
 
 /** Largest multiple of an angle that is taken apart: sin 9x stays, sin 2x = 2 sin x cos x. */
 const MULTIPLE = 8;
+/** Longest sum of angles that is taken apart: every further term doubles what comes out. */
+const MOST_ANGLES = 5;
 
 /** sin and cos of a sum of angles, in terms of single ones. */
 function ofAngle(name: 'sin' | 'cos', x: Ex): Ex {
+  if (termsOf(x).length > MOST_ANGLES) {
+    const up = facingUp(x);
+    return name === 'cos' || up === x ? fn(name, up) : negate(fn(name, up));
+  }
   const angles = termsOf(x).map((term) => {
     const c = coefficient(term);
     const parts = units.get(restKey(term)) ?? c.d;

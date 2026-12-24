@@ -7,7 +7,19 @@
  */
 
 import type { Hint } from '../world-types';
-import { applied, hintOf, minus, numeral, over, plus, portion, power, root, symbol, type Form } from './form';
+import {
+  applied,
+  hintOf,
+  minus,
+  numeral,
+  over,
+  plus,
+  portion,
+  power,
+  root,
+  symbol,
+  type Form
+} from './form';
 
 /** What a real computation leaves behind: sums of thousands of terms are off by about this much. */
 const NOISE = 2e-12;
@@ -68,7 +80,9 @@ export function recognizeWithin(x: number, noise: number): Hint | null {
 
 /** 85.25 is already as simple as it gets. */
 function isShort(x: number, noise: number): boolean {
-  const off = Math.abs(Number(x.toPrecision(9)) - x) / x;
+  // with fewer digits known, fewer are enough to be short
+  const digits = Math.min(9, Math.max(4, Math.floor(-Math.log10(noise)) - 2));
+  const off = Math.abs(Number(x.toPrecision(digits)) - x) / x;
   return off <= Math.max(1e-13, noise / 4) || Math.abs(Math.round(x) - x) <= noise * x;
 }
 
@@ -253,7 +267,9 @@ function powersOfE(contest: Contest): void {
   const inside = x < 12 ? fraction(Math.exp(x), noise * Math.max(x, 1e-3), 1e5) : null;
   if (inside) {
     const [p, q] = inside;
-    contest.offer(Math.log(p / q), 2 + bitsOfRatio(p, q), () => applied('ln', over(numeral(p), numeral(q))));
+    contest.offer(Math.log(p / q), 2 + bitsOfRatio(p, q), () =>
+      applied('ln', over(numeral(p), numeral(q)))
+    );
   }
 }
 

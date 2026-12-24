@@ -110,18 +110,27 @@ const isRaised = (tok: Tok): boolean => tok.t === 'prime' || (tok.t === 'script'
 
 /** The piece of source from one sign to another, with whole wrappers only. */
 export function cover(first: Placed, last: Placed): Omit<Placed, 'gap'> {
-  let { a, wrap: left } = first;
-  let { b, wrap: right } = last;
-  while (left !== right) {
-    if (left && (last.a < left.a || last.b > left.b)) {
-      a = left.a;
-      left = left.up;
-    } else {
-      b = right!.b;
-      right = right!.up;
-    }
+  let { a, wrap } = first;
+  let { b } = last;
+  if (wrap === last.wrap) return { a, b, wrap };
+  const around = new Set<Wrap>();
+  for (let w = last.wrap; w; w = w.up) around.add(w);
+  while (wrap && !around.has(wrap)) {
+    a = wrap.a;
+    wrap = wrap.up;
   }
-  return { a, b, wrap: left };
+  for (let w = last.wrap; w && w !== wrap; w = w.up) b = w.b;
+  return { a, b, wrap };
+}
+
+/** Whether there is a sign of that kind in the list that is not inside brackets. */
+export function has(list: readonly Tok[], kind: 'dots' | 'logic'): boolean {
+  let depth = 0;
+  return list.some(({ t }) => {
+    if (t === 'open') depth++;
+    else if (t === 'close') depth--;
+    return t === kind && depth === 0;
+  });
 }
 
 /** Cuts a list at the marks that are not inside brackets. */

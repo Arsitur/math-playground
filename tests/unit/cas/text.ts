@@ -185,7 +185,11 @@ function form(name: string, xs: Node[]): Node {
     case 'when':
       return { k: 'when', body: xs[0], cond: xs[1] };
     case 'fun':
-      return { k: 'fun', params: xs.slice(0, -1).map((x) => (x.k === 'sym' ? x.name : '')), body: xs[xs.length - 1] };
+      return {
+        k: 'fun',
+        params: xs.slice(0, -1).map((x) => (x.k === 'sym' ? x.name : '')),
+        body: xs[xs.length - 1]
+      };
     default: {
       const rows: { value: Node; when?: Node }[] = [];
       for (let i = 0; i + 1 < xs.length; i += 2) rows.push({ when: xs[i], value: xs[i + 1] });
@@ -213,8 +217,10 @@ function text(n: Node): [string, number] {
       return [n.raw ?? String(n.v), n.v < 0 ? LEVEL.neg : LEVEL.atom];
     case 'sym':
       return [n.name === 'infinity' ? 'oo' : n.name, LEVEL.atom];
-    case 'index':
-      return [`${at(n.of, 5)}_${n.sub.length === 1 && n.sub[0].k !== 'bin' ? show(n.sub[0]) : `(${all(n.sub)})`}`, 5];
+    case 'index': {
+      const isShort = n.sub.length === 1 && n.sub[0].k !== 'bin';
+      return [`${at(n.of, 5)}_${isShort ? show(n.sub[0]) : `(${all(n.sub)})`}`, 5];
+    }
     case 'str':
       return [JSON.stringify(n.s), 5];
     case 'neg':

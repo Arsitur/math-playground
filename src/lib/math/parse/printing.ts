@@ -74,10 +74,6 @@ export function isOpen(node: Node): boolean {
   }
 }
 
-/** -a mod b is (-a) mod b. */
-export const hasMod = (node: Node): boolean =>
-  isProduct(node) && (node.op === 'mod' || hasMod(node.a));
-
 export const isTest = (cond: Node): boolean => cond.k === 'cmp' || cond.k === 'logic';
 
 /** 90° and 5%, which are products and quotients with a number nobody typed. */
@@ -90,12 +86,19 @@ export function unitOf(node: Bin): '°' | '%' | null {
 }
 
 /** Whether brackets right after it would be the brackets of a call. */
-export const isCallable = (node: Node): boolean => isNameLike(node) || node.k === 'fun';
+export const isCallable = (node: Node): boolean =>
+  isNameLike(node) ||
+  node.k === 'fun' ||
+  // \nabla f(1, 2)
+  (node.k === 'call' && isGradient(node) && flatName(node.args[0]) !== null);
+
+export const isGradient = ({ f }: Call): boolean => f.k === 'sym' && f.name === 'nabla';
 
 /** `\sqrt{x}` and `\nabla f` do not end in brackets, all other calls do. */
-export function endsInBracket({ f, args, maybe }: Call): boolean {
+export function endsInBracket(node: Call): boolean {
+  const { f, args, maybe } = node;
   if (f.k !== 'sym' || maybe) return true;
-  return f.name !== 'nabla' && f.name !== 'sqrt' && !(f.name === 'root' && args.length === 2);
+  return !isGradient(node) && f.name !== 'sqrt' && !(f.name === 'root' && args.length === 2);
 }
 
 // -------------------------------------------------------------------- calculus

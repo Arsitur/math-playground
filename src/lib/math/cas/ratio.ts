@@ -65,6 +65,8 @@ type Piece =
   | { readonly sum: Add; readonly k: number }
   | { readonly number: Ex };
 
+const isOverOne = ({ den }: Ratio): boolean => P.isConstant(den) && den[0]?.c === 1n;
+
 export class Field {
   private readonly gens: Generator[] = [];
   private readonly index = new Map<string, number>();
@@ -80,7 +82,9 @@ export class Field {
     xs.forEach((x) => this.gather(x));
     spend(50 * (1 + this.gens.length));
     // names first: factors come out with a positive power of x in front
-    this.gens.sort((a, b) => this.weight(a.atom) - this.weight(b.atom) || (a.atom.key < b.atom.key ? -1 : 1));
+    this.gens.sort(
+      (a, b) => this.weight(a.atom) - this.weight(b.atom) || (a.atom.key < b.atom.key ? -1 : 1)
+    );
     this.gens.forEach((g, i) => this.index.set(g.atom.key, i));
     this.gens.forEach((g, i) => (this.relations[i] = this.relate(g)));
   }
@@ -121,13 +125,12 @@ export class Field {
 
   private know(atom: Ex, q: bigint): void {
     const old = this.gens.find((g) => g.atom.key === atom.key);
-    if (old) {
-      old.q = R.lcm(old.q, q);
-      return;
-    }
-    this.gens.push({ atom, q });
+    const isNewRoot = q > 1n && (!old || old.q === 1n);
+    if (old) old.q = R.lcm(old.q, q);
+    else this.gens.push({ atom, q });
     // what a relation will need has to be a variable as well
-    if (this.hasInside(atom) && q > 1n) this.gather(atom);
+    if (this.hasInside(atom) && isNewRoot) this.gather(atom);
+    if (old) return;
     if (isFn(atom, 'abs')) this.gather(atom.args[0]);
     if (isFn(atom, 'sin') && this.options.trig === 'cos') this.know(fn('cos', atom.args[0]), 1n);
     if (isFn(atom, 'cos') && this.options.trig === 'sin') this.know(fn('sin', atom.args[0]), 1n);
@@ -167,7 +170,8 @@ export class Field {
   private relate({ atom, q }: Generator): Relation | undefined {
     if (atom.t === 'q' && q > 1n) return { k: Number(q), by: P.constantPoly(atom.n, this.size) };
     if (isSym(atom, 'i')) return { k: 2, by: P.constantPoly(-1n, this.size) };
-    if (isFn(atom, 'abs') && real(atom.args[0])) return this.toRelation(atom.args[0], 2, 2);
+    // where sqrt|x| turns up as well, the variable is sqrt|x|, and only its fourth power is x^2
+    if (isFn(atom, 'abs') && real(atom.args[0])) return this.toRelation(atom.args[0], 2 * Number(q), 2);
     if (this.hasInside(atom) && q > 1n) return this.toRelation(atom, Number(q));
     const { trig } = this.options;
     if (trig && q === 1n && isFn(atom, trig === 'cos' ? 'sin' : 'cos')) {
@@ -181,8 +185,7 @@ export class Field {
   /** `variable^k` is `x^power`, as long as that is a polynomial. */
   private toRelation(x: Ex, k: number, power = 1): Relation | undefined {
     const { num, den } = this.build(x);
-    const isWhole = den.length === 1 && P.isConstant(den) && den[0].c === 1n;
-    return isWhole ? { k, by: P.raise(num, power) } : undefined;
+    return isOverOne({ num, den }) ? { k, by: P.raise(num, power) } : undefined;
   }
 
   /** The highest power of a variable that is not better written with the others. */
@@ -261,7 +264,10 @@ export class Field {
     const one = P.constantPoly(1n, this.size);
     if (x.t === 'q') return { num: P.constantPoly(x.n, this.size), den: P.constantPoly(x.d, this.size) };
     if (x.t === '+') {
-      return x.terms.map((t) => this.build(t)).reduce((a, b) => this.join(a, b));
+      const parts = x.terms.map((t) => this.build(t));
+      const [plain, others] = [parts.filter(isOverOne), parts.filter((r) => !isOverOne(r))];
+      const whole = { num: P.total(plain.map((r) => r.num)), den: one };
+      return (plain.length ? [whole, ...others] : others).reduce((a, b) => this.join(a, b));
     }
     if (x.t === '*') {
       const parts = x.fs.map((f) => this.build(f));

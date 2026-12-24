@@ -137,7 +137,8 @@ function pair(m: Matrix): Found[] {
   // the one further from zero first, the other from the product, which loses no digits
   const far = mid < 0 ? mid - spread : mid + spread;
   const area = det(m);
-  const near = far !== 0 && Math.abs(mid) > spread / 2 ? area / far : mid < 0 ? mid + spread : mid - spread;
+  const other = mid < 0 ? mid + spread : mid - spread;
+  const near = far !== 0 && Math.abs(mid) > spread / 2 ? area / far : other;
   return [far, same ? far : near].map((raw) => {
     const value = tidy(raw, m);
     const p = [b, value - a];
@@ -192,7 +193,7 @@ function many(a: Matrix): Found[] {
     for (const z of values) {
       // the vector that belongs to this value, not used yet
       let best = 0;
-      free.forEach((k, i) => {
+      free.forEach((_, i) => {
         const gap = (j: number) => Math.abs(spectral.values[free[j]] - z.re);
         if (gap(i) < gap(best)) best = i;
       });

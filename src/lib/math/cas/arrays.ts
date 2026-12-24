@@ -31,7 +31,8 @@ export function crossOf(a: Vec, b: Vec): Ex | null {
   const minor = (i: number, j: number): Ex =>
     sub(mul(a.kids[i], b.kids[j]), mul(a.kids[j], b.kids[i]));
   if (a.kids.length === 2) return minor(0, 1);
-  return a.kids.length === 3 ? vec([minor(1, 2), minor(2, 0), minor(0, 1)], a.node.k === 'vec' && a.node.col) : null;
+  if (a.kids.length !== 3) return null;
+  return vec([minor(1, 2), minor(2, 0), minor(0, 1)], a.node.k === 'vec' && a.node.col);
 }
 
 export const lengthOf = (v: Vec): Ex => sqrt(sumOf(v.kids.map((x) => pow(x, TWO))));

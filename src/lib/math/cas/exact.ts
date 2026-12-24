@@ -1,18 +1,19 @@
 /** What can be asked about a tree. Nothing here throws, and nothing takes long. */
 
-import { bin, mapChildren, sub as minus, sym, type Node } from '../ast';
+import { bin, mapChildren, sub as minus, sym, type CmpOp, type Node } from '../ast';
 import { scale, sub } from './algebra';
 import { carefully, Desk, notLonger } from './desk';
 import { diff } from './diff';
-import { MINUS, box, coefficient, equal, isScalar, isZero, type Ex } from './ex';
-import { antiderivativeOf, isRight, withoutConstant } from './integrate';
+import { MINUS, ZERO, box, coefficient, equal, isScalar, isZero, type Ex } from './ex';
+import { antiderivativeOf, isRight, isSteady, withoutConstant } from './integrate';
+import { evaluate } from './numeric';
 import { provenZero } from './prove';
 import { Reader } from './read';
 import { taylorOf } from './series';
 import { multiplyOut } from './simplify';
 import { solutionsOf } from './solve';
 import { depends, mapKids } from './tree';
-import { carryOut } from './work';
+import { carryOut, comparesWithZero } from './work';
 import { bare } from './write';
 
 /** The shortest way to write the same thing. */
@@ -20,10 +21,26 @@ export function simplify(n: Node): Node {
   return carefully(
     () => {
       const desk = new Desk([n]);
-      return notLonger(desk.write(desk.simplify(desk.read(n))), n);
+      return settle(notLonger(desk.write(desk.simplify(desk.read(n))), n));
     },
     () => bare(n)
   );
+}
+
+/**
+ * What was written may read a little differently from what went in: names turn up in another order,
+ * and a minus sign that came out of a bracket can go further. Reads it again until it has come to
+ * rest, so that simplifying twice is the same as simplifying once.
+ */
+function settle(n: Node): Node {
+  let out = n;
+  for (let round = 0; round < 4; round++) {
+    const desk = new Desk([out]);
+    const next = notLonger(desk.write(desk.read(out)), out);
+    if (JSON.stringify(next) === JSON.stringify(out)) break;
+    out = next;
+  }
+  return out;
 }
 
 /** The same line with every product that looks like a call, such as `x(8 - x)`, made a product. */
@@ -64,7 +81,8 @@ function integrate(x: Ex, v: string, desk: Desk): Ex | null {
   // multiplied out, a leftover constant like the 1/2 in (x + 1)^2/2 can be seen and dropped
   const forms = [found, withoutConstant(multiplyOut(found), v)].map(desk.simplify);
   const best = desk.shortest(forms);
-  return isRight(best, x, v) ? best : found;
+  const chosen = isRight(best, x, v) ? best : found;
+  return isSteady(chosen, x, v) ? chosen : null;
 }
 
 const MOST_TERMS = 40;
@@ -117,6 +135,32 @@ export function solve(left: Node, right: Node, v: string): Node[] | null {
       return found && found.map((x) => desk.write(desk.simplify(x)));
     },
     () => null
+  );
+}
+
+/**
+ * Whether `left op right` certainly holds wherever both sides have a value (true), certainly
+ * nowhere (false), or neither can be shown (null).
+ */
+export function certain(op: CmpOp, left: Node, right: Node): boolean | null {
+  return carefully<boolean | null>(
+    () => {
+      const desk = new Desk([left, right]);
+      const [a, b] = [left, right].map((n) => desk.read(n));
+      const isSame = matches(a, b, desk);
+      if (op === '~') return isSame || null;
+      if (!isScalar(a) || !isScalar(b)) return op === '=' && isSame ? true : null;
+      return comparesWithZero(op, isSame ? ZERO : desk.simplify(sub(a, b)));
+    },
+    () => null
+  );
+}
+
+/** What a tree without open names is worth. NaN when it has no value or is not real. */
+export function decimal(n: Node): number {
+  return carefully(
+    () => evaluate(new Desk([n]).read(n), {}),
+    () => NaN
   );
 }
 

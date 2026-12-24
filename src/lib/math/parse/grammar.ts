@@ -241,8 +241,10 @@ export class Grammar {
       names.push(label ? `${name}_${label}` : name);
       if (!wrapped || !this.skip(',')) break;
     }
-    if (wrapped && this.tok?.t === 'close') this.i++;
-    if (names.length > 0 && this.tok?.t === 'maps') {
+    // (x ↦ x^2)(3) has its brackets around all of it
+    const isWhole = !wrapped || this.tok?.t === 'close';
+    if (wrapped) this.i++;
+    if (isWhole && names.length > 0 && this.tok?.t === 'maps') {
       this.i++;
       return names;
     }
@@ -418,7 +420,9 @@ export class Grammar {
         if (tok.name === 'sqrt' && this.toks[i - 1].t === 'num') return false;
         const next = i + 1 < this.end ? this.toks[i + 1] : undefined;
         const called = next?.t === 'open' && next.kind === '(';
-        return tok.fn || tok.nudge > 0 || (called && soundsLikeFunction(tok.name));
+        // with a hat, f is still one and x is not
+        const [letter] = tok.name.split('_', 1);
+        return tok.fn || tok.nudge > 0 || (called && soundsLikeFunction(letter));
       }
       case 'big':
       case 'int':
@@ -541,7 +545,9 @@ export class Grammar {
             node = this.entry(node, start);
             break;
           }
-          if (!callable || tok.kind !== '(' || (tok.gap && !this.text) || !isNameLike(node)) return node;
+          if (!callable || tok.kind !== '(' || !isNameLike(node)) return node;
+          // f\,(x) is a product, but whoever types `f (x)` means a call
+          if (tok.gap && !this.text) return node;
           node = this.place({ k: 'call', f: node, args: this.args(), maybe: true }, start);
           callable = false;
           break;
@@ -573,7 +579,8 @@ export class Grammar {
   private marked(a: Node, mark: '!' | '%' | 'deg', start: number): Node {
     if (mark === '!') {
       if (a.k === 'fact' && this.toks[this.i - 2].t === 'post') {
-        throw new Problem('syntax', 'I only know one !. Write (n!)! with brackets.', this.span(this.i - 1));
+        const message = 'I only know one !. Write (n!)! with brackets.';
+        throw new Problem('syntax', message, this.span(this.i - 1));
       }
       return this.place({ k: 'fact', a }, start);
     }
@@ -617,8 +624,13 @@ export class Grammar {
     }
     const [label] = sub;
     if (sub.length === 1 && label.k === 'sym' && MARKS.has(label.name)) {
-      const name = flatName(of);
-      if (name !== null) return this.place({ k: 'sym', name: `${name}_${label.name}` }, start);
+      // y_i_hat is an entry of y_hat
+      const [base, below] = of.k === 'index' ? [of.of, of.sub] : [of, null];
+      const name = flatName(base);
+      if (name !== null) {
+        const marked = this.place({ k: 'sym', name: `${name}_${label.name}` }, start);
+        return below ? this.place({ k: 'index', of: marked, sub: below }, start) : marked;
+      }
     }
     return this.place({ k: 'index', of, sub }, start);
   }
@@ -681,7 +693,7 @@ export class Grammar {
         f = this.primed(f, next.n, start);
       } else if (!next.up) {
         if (tok.name !== 'log' || base) return this.labelled(tok, next.list, start);
-        base = this.read(unwrapped(next.list));
+        base = this.read(next.list);
       } else {
         const order = primesIn(next.list) || orderOf(next.list);
         if (power) this.twice();
@@ -726,8 +738,11 @@ export class Grammar {
   private labelled(tok: Name & Tok, list: Tok[], start: number): Node {
     if (tok.command) {
       const what = shown(tok);
-      const message = `${what} cannot have a subscript. It works on everything that runs: ${what}(f(x)).`;
-      throw new Problem('syntax', message, this.span(start));
+      throw new Problem(
+        'syntax',
+        `${what} cannot have a subscript. It works on everything that runs: ${what}(f(x)).`,
+        this.span(start)
+      );
     }
     const of: Node = { k: 'sym', name: tok.name, at: [tok.a, tok.b] };
     return this.postfix(this.lowered(of, list, start), start, true);

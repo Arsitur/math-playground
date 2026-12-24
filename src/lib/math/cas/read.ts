@@ -299,7 +299,8 @@ export class Reader {
     if (!scope.has(name) && builtin(name)) return this.builtIn(name, args, n);
     const factors = scope.has(name) ? [f, null] : this.factorsOf(n, scope);
     if (!factors) return this.unknown(name, f, args, 0);
-    return mul(this.read(f, scope), args.length === 1 ? args[0] : box({ k: 'vec', items: n.args }, args, false));
+    const inside = args.length === 1 ? args[0] : box({ k: 'vec', items: n.args }, args, false);
+    return mul(this.read(f, scope), inside);
   }
 
   private unknown(name: string, f: Node, args: readonly Ex[], primes: number): Ex {

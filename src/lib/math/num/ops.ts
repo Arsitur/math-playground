@@ -88,6 +88,8 @@ const asLine = (m: Matrix): Vector | null =>
 
 const isScalar = (v: Value): v is number | Complex => typeof v === 'number' || isComplex(v);
 
+const isTable = (v: Value): v is Vector | Matrix => isVector(v) || isMatrix(v);
+
 const onlyReal = () =>
   new MathError('Vectors and matrices hold real numbers here, not complex ones.');
 
@@ -150,7 +152,7 @@ function combine(a: Value, b: Value, sign: 1 | -1): Value {
     if (isVector(b)) return vector(b.v.map((x) => a + sign * x), b.col);
     if (isMatrix(b)) return mapMatrix(b, (x) => a + sign * x);
   }
-  if (p || q) throw onlyReal();
+  if ((isComplex(a) && isTable(b)) || (isTable(a) && isComplex(b))) throw onlyReal();
   throw new MathError(`${capital(kindOf(a))} and ${kindOf(b)} cannot be ${word}.`);
 }
 
@@ -216,7 +218,7 @@ export function mul(a: Value, b: Value): Value {
 /** A number times a vector or a matrix. */
 function stretch(a: Value, k: number | Complex): Value {
   if (typeof k !== 'number') {
-    if (isVector(a) || isMatrix(a)) throw onlyReal();
+    if (isTable(a)) throw onlyReal();
   } else {
     if (isVector(a)) return vector(a.v.map((x) => x * k), a.col);
     if (isMatrix(a)) return mapMatrix(a, (x) => x * k);
@@ -360,7 +362,7 @@ export function div(a: Value, b: Value): Value {
     throw new MathError('Instead of dividing by a matrix, multiply by its inverse: A^-1.');
   }
   if (isShape(a) && q) return mul(cdiv(ONE, q), a);
-  if (q) throw onlyReal();
+  if (isTable(a) && isComplex(b)) throw onlyReal();
   throw new MathError(`${capital(kindOf(a))} cannot be divided by ${kindOf(b)}.`);
 }
 

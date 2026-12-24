@@ -98,7 +98,13 @@ function fieldWithSlopes(x: Ex, v: string): Field | null {
 }
 
 /** Every product of pieces that could appear in the answer. */
-function monomials(num: Poly, den: Poly, below: Poly, field: Field, slopes: readonly Ratio[]): Poly[] | null {
+function monomials(
+  num: Poly,
+  den: Poly,
+  below: Poly,
+  field: Field,
+  slopes: readonly Ratio[]
+): Poly[] | null {
   const total = (p: Poly): number => p.reduce((d, t) => Math.max(d, t.e.reduce((a, b) => a + b, 0)), 0);
   const most = Array.from({ length: field.size }, (_, i) => {
     const reach = Math.max(P.degree(num, i) - P.degree(den, i) + P.degree(below, i), P.degree(below, i));

@@ -1,6 +1,6 @@
 import type { Node } from '../ast';
 import { shown, type Grammar } from './grammar';
-import { Problem, split, type Tok } from './token';
+import { has, Problem, split, type Tok } from './token';
 
 /** Everything that has an opening and a closing sign, and tables. */
 
@@ -32,7 +32,8 @@ export function round(g: Grammar): Node {
  */
 export function square(g: Grammar): Node {
   const start = g.i++;
-  const isTable = g.tok?.t === 'table' && g.toks[g.i + 1]?.t === 'close';
+  // \left[\begin{matrix}…\end{matrix}\right] is one thing
+  const isTable = g.tok?.t === 'table' && BARE.has(g.tok.name) && g.toks[g.i + 1]?.t === 'close';
   const node = g.inside(() => entries(g, start));
   if (node.k !== 'list' || node.items.length > 1) return node;
   const isAlone =
@@ -40,8 +41,10 @@ export function square(g: Grammar): Node {
   return isTable || !isAlone ? node.items[0] : node;
 }
 
-const BEFORE_ALONE = new Set<Tok['t']>(['open', 'sep', 'rel', 'to', 'maps', 'logic']);
-const AFTER_ALONE = new Set<Tok['t']>(['close', 'sep', 'rel', 'to', 'logic']);
+/** Tables without brackets of their own. */
+const BARE = new Set(['matrix', 'smallmatrix', 'array']);
+const BEFORE_ALONE = new Set<Tok['t']>(['open', 'sep', 'rel', 'to', 'maps', 'logic', 'dots']);
+const AFTER_ALONE = new Set<Tok['t']>(['close', 'sep', 'rel', 'to', 'logic', 'dots']);
 
 function entries(g: Grammar, start: number): Node {
   let row: Node[] = [];
@@ -76,10 +79,15 @@ function counting(g: Grammar, items: Node[], dots: number, start: number): Node 
   const [from, next] = items;
   const to = items[dots];
   const values = items.slice(0, dots).map((n) => (n.k === 'num' ? n.v : NaN));
-  const isEven = values.every((v, i) => i < 2 || Math.abs(v - 2 * values[i - 1] + values[i - 2]) < 1e-9);
+  const isEven = values.every(
+    (v, i) => i < 2 || Math.abs(v - 2 * values[i - 1] + values[i - 2]) < 1e-9
+  );
   if (dots === 0 || items.length !== dots + 1 || (dots > 2 && !isEven)) {
-    const message = 'Before … goes the first number, or the first two. After it goes the last: [1, 3 … 9].';
-    throw new Problem('syntax', message, g.span(start));
+    throw new Problem(
+      'syntax',
+      'Before … goes the first number, or the first two. After it goes the last: [1, 3 … 9].',
+      g.span(start)
+    );
   }
   return g.place(dots > 1 ? { k: 'dots', from, next, to } : { k: 'dots', from, to }, start);
 }
@@ -91,13 +99,14 @@ function matrix(g: Grammar, rows: Node[][], start: number): Node {
   if (odd >= 0) {
     // the last row is probably still being typed
     const why = odd === rows.length - 1 && rows[odd].length < columns ? 'incomplete' : 'syntax';
-    const message = `Every row needs the same number of entries: row 1 has ${columns}, row ${odd + 1} has ${rows[odd].length}.`;
-    throw new Problem(why, message, g.span(start));
+    const has = `row 1 has ${columns}, row ${odd + 1} has ${rows[odd].length}`;
+    throw new Problem(why, `Every row needs the same number of entries: ${has}.`, g.span(start));
   }
-  return columns === 1 ? { k: 'vec', items: rows.map(([item]) => item), col: true } : { k: 'mat', rows };
+  if (columns > 1) return { k: 'mat', rows };
+  return { k: 'vec', items: rows.map(([item]) => item), col: true };
 }
 
-const MATRICES = new Set(['matrix', 'pmatrix', 'bmatrix', 'Bmatrix', 'smallmatrix', 'array']);
+const MATRICES = new Set([...BARE, 'pmatrix', 'bmatrix', 'Bmatrix']);
 
 /** `\begin{…}` … `\end{…}` */
 export function table(g: Grammar, tok: Extract<Tok, { t: 'table' }>): Node {
@@ -292,6 +301,8 @@ function evaluated(g: Grammar): void {
   throw new Problem('syntax', message, g.span(g.i, g.i));
 }
 
+const AFTER_INTERVAL = new Set<Tok['t']>(['close', 'sep', 'rel', 'logic', 'dots', 'bar']);
+
 /**
  * `[0, 3]` after `∈`, where round brackets mean the same: `x` starts at the left end of every
  * piece either way. Null when what follows is something else.
@@ -307,9 +318,9 @@ export function interval(g: Grammar): Node | null {
     else if (g.toks[end].t === 'close' && --depth === 0) break;
   }
   const after = end + 1 < g.end ? g.toks[end + 1].t : 'sep';
-  if (after !== 'sep' && after !== 'rel' && after !== 'logic' && after !== 'close') return null;
+  if (!AFTER_INTERVAL.has(after)) return null;
   const inside = g.toks.slice(start + 1, end);
-  if (inside.some((t) => t.t === 'dots') || split(inside, ',;').length !== 2) return null;
+  if (has(inside, 'dots') || split(inside, ',;').length !== 2) return null;
   g.i++;
   const [from, to] = g.inside(() => {
     const from = g.sum();

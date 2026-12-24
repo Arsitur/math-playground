@@ -4,7 +4,7 @@ import { ALIASES, GREEK } from './signs';
 import { cover, type Name, type Sign, type Tok } from './token';
 
 /** Letters and words, the only signs that join to form names. */
-type Atom = Extract<Tok, { t: 'letter' | 'word' }>;
+export type Atom = Extract<Tok, { t: 'letter' | 'word' }>;
 
 const set = (names: string): ReadonlySet<string> => new Set(names.split(' '));
 
@@ -23,6 +23,7 @@ const SHORT = set('mu nu xi eta chi psi Xi Pi');
 const DOUBTFUL = set('tg sh ch th lg');
 /** Subscripts of counting names are places in a table, `A_{ij}`. These are words. */
 const LABELS = set('in min lim');
+export const isLabel = (run: string): boolean => LABELS.has(run);
 /** Nobody nudges a constant: `2d\pi` is a product. */
 const FIXED = set('d pi infinity');
 
@@ -47,8 +48,22 @@ function value(name: string): Name {
 }
 
 const isAtom = (tok: Tok | undefined): tok is Atom => tok?.t === 'letter' || tok?.t === 'word';
-/** Whether it goes on with the letters before it. */
-const joins = (tok: Tok | undefined): boolean => isAtom(tok) && !tok.gap;
+/** Whether it goes on with the letters before it. One with a mark only follows a d. */
+const joins = (tok: Tok | undefined, before: Tok): boolean =>
+  isAtom(tok) && !tok.gap && !isMarked(before) && (!isMarked(tok) || isD(before));
+
+/** `\hat{x}`, once it is a letter. No other letter has a _ in it. */
+const isMarked = (tok: Tok): boolean => isAtom(tok) && tok.name.includes('_');
+export const isD = (tok: Tok): boolean => tok.t === 'letter' && tok.name === 'd';
+
+/** `\hat{x}` is a letter like any other, which makes `d\hat{x}` a small change of it. */
+function asLetter(tok: Tok): Tok {
+  if (tok.t !== 'accent' || tok.list.length !== 1) return tok;
+  const [inner] = tok.list;
+  if (!isAtom(inner)) return tok;
+  const { a, b, gap, wrap } = tok;
+  return { t: 'letter', name: `${inner.name}_${tok.mark}`, a, b, gap, wrap };
+}
 
 export interface Reading {
   /** Inside a subscript, where words are labels: `v_{max}`. */
@@ -80,7 +95,8 @@ export class Vocabulary {
   }
 
   /** Replaces every run of letters by the names it is made of. */
-  read(list: readonly Tok[], reading: Reading = {}): Tok[] {
+  read(written: readonly Tok[], reading: Reading = {}): Tok[] {
+    const list = reading.label ? written : written.map(asLetter);
     const out: Tok[] = [];
     for (let i = 0; i < list.length; ) {
       if (!isAtom(list[i])) {
@@ -88,7 +104,13 @@ export class Vocabulary {
         continue;
       }
       let end = i + 1;
-      while (!this.isAlone(list[end - 1]) && joins(list[end]) && !this.isAlone(list[end])) end++;
+      while (
+        !this.isAlone(list[end - 1]) &&
+        joins(list[end], list[end - 1]) &&
+        !this.isAlone(list[end])
+      ) {
+        end++;
+      }
       const run = list.slice(i, end) as Atom[];
       const next = list[end];
       const called = next?.t === 'open' && next.kind === '(' && !next.gap;
@@ -158,7 +180,7 @@ export class Vocabulary {
       out.push({ t: 'name', ...first[i], ...cover(run[i], run[end - 1]), gap: run[i].gap });
     }
     // somebody meant a word that nobody has defined yet
-    if (unknown) for (const tok of out) (tok as Name).run = all;
+    if (unknown) for (const tok of out) (tok as Name).run = all.split('_', 1)[0];
     return out;
   }
 
@@ -249,6 +271,9 @@ function functionFrom(text: string, { run, from, end, next, follow }: Place): st
   if (whole || called) return name;
   return from === 0 && end === run.length - 1 && /^[A-Z]$/.test(run[end].name) ? name : null;
 }
+
+/** π and ∞, however they are spelled. Nothing else can have these names. */
+export const isConstant = (name: string): boolean => /^(pi|infinity|infty|oo)$/.test(name);
 
 /** `sin`, `ln` and the like, which nobody can take as a name for something else. */
 export const isGlue = (name: string): boolean => GLUE.has(name);

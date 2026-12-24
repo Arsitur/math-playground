@@ -2,10 +2,10 @@ import { COUNTING, flatName, type Node, type Span, type Statement } from '../ast
 import { interval } from './brackets';
 import { Grammar, shown } from './grammar';
 import { readLatex } from './latex-lexer';
-import { nameAt } from './naming';
+import { markedAt, nameAt } from './naming';
 import { readText } from './text-lexer';
-import { cover, Problem, split, type Name, type Tok } from './token';
-import { isGlue, Vocabulary } from './vocabulary';
+import { cover, has, Problem, split, type Name, type Tok } from './token';
+import { isConstant, isGlue, Vocabulary } from './vocabulary';
 
 /** What stands on the left of a sign when it is a name: `a`, `v_{max}`, `f(x, y)`, `x_{n+1}`. */
 interface Left {
@@ -36,8 +36,9 @@ export function readLine(src: string, words: Vocabulary, text: boolean): Stateme
 
   const g = new Grammar(src, known, text);
   const parts = split(toks, ',;');
+  // a = 1; is finished, a = 1, is not
   const last = toks[toks.length - 1];
-  if (last.t === 'sep' && last.mark === ';') parts.pop();
+  if (last.t === 'sep' && last.mark === ';' && parts[parts.length - 1].length === 0) parts.pop();
   const lines: Statement[] = [];
   let names = 0;
   parts.forEach((part, i) => {
@@ -135,7 +136,9 @@ function sidesOf(part: Tok[], g: Grammar): Sides | null {
   const right = part.slice(at + 1);
   const isPlain = !left.params && left.index === undefined;
 
-  if (sign.t === 'to') return isPlain && signs.length === 1 ? { k: 'drive', left, to: right, arrow: sign } : null;
+  if (sign.t === 'to') {
+    return isPlain && signs.length === 1 ? { k: 'drive', left, to: right, arrow: sign } : null;
+  }
   if (sign.t !== 'rel') return null;
   if (sign.op === 'in') return isPlain && isInterval(right) ? { k: 'in', left, range: right } : null;
   if (sign.op !== '=') return null;
@@ -175,7 +178,7 @@ function isInterval(list: readonly Tok[]): boolean {
   if (open?.t !== 'open' || (open.kind !== '[' && open.kind !== '(')) return false;
   if (close.t !== 'close' || (close.kind !== '[' && close.kind !== '(')) return false;
   const inside = list.slice(1, -1);
-  return split(inside, ',;').length === 2 && !inside.some((tok) => tok.t === 'dots');
+  return split(inside, ',;').length === 2 && !has(inside, 'dots');
 }
 
 /** The left side as a name, or null when it is something to work out. */
@@ -212,13 +215,13 @@ function placeOf(sub: Node): { index: string; shift: number } | null {
 
 /** The list with the letters at its start as one name. Null when they cannot be one. */
 function asName(list: Tok[], words: Vocabulary): Tok[] | null {
-  if (list[0]?.t === 'accent') return list;
+  if (markedAt(list, 0) >= 0) return list;
   let end = 0;
   while (isLetter(list[end]) && (end === 0 || !list[end].gap)) end++;
   if (end === 0) return null;
   const run = list.slice(0, end) as Extract<Tok, { t: 'letter' | 'word' }>[];
   const name = run.map((tok) => tok.name).join('');
-  if (name === 'pi' || name === 'infinity' || (isGlue(name) && !words.own.has(name))) return null;
+  if (isConstant(name) || (isGlue(name) && !words.own.has(name))) return null;
   if (end > 1 && !words.own.has(name) && isProduct(run, words)) return null;
   const whole: Name = { t: 'name', name, fn: false, command: false, nudge: 0 };
   const { a, b, wrap } = cover(run[0], run[end - 1]);
@@ -247,7 +250,8 @@ function withParams(list: Tok[], words: Vocabulary): Tok[] {
   if (open < 1 || close.t !== 'close') return list;
   const out = list.slice(0, open + 1);
   split(list.slice(open + 1, -1), ',').forEach((part, i) => {
-    if (i > 0) out.push({ t: 'sep', mark: ',', a: part[0]?.a ?? close.a, b: close.a, gap: false, wrap: null });
+    const a = part[0]?.a ?? close.a;
+    if (i > 0) out.push({ t: 'sep', mark: ',', a, b: close.a, gap: false, wrap: null });
     out.push(...(asName(part, words) ?? part));
   });
   out.push(close);
@@ -267,18 +271,15 @@ function wordsOf(toks: readonly Tok[], g: Grammar): string[] {
     if (sides) found.push(sides.left.name, ...(sides.left.params ?? []));
   }
   collectBound(toks, g.words, found);
-  return found;
+  return found.filter((name) => !isConstant(name));
 }
 
 function collectBound(list: readonly Tok[], words: Vocabulary, found: string[]): void {
-  const hasMap = list.some((tok) => tok.t === 'maps');
   list.forEach((tok, i) => {
-    if (hasMap && isLetter(tok) && !isLetter(list[i - 1])) {
-      const name = nameAt(list, i, words);
-      const next = name && list[name.end];
-      if (next && (next.t === 'maps' || next.t === 'sep' || next.t === 'close')) found.push(name.name);
-    }
     switch (tok.t) {
+      case 'maps':
+        found.push(...paramsBefore(list, i, words));
+        break;
       case 'script': {
         const isBig = !tok.up && list.slice(Math.max(0, i - 2), i).some((t) => t.t === 'big');
         const name = isBig ? nameAt(tok.list, 0, words) : null;
@@ -298,4 +299,14 @@ function collectBound(list: readonly Tok[], words: Vocabulary, found: string[]):
         for (const row of tok.rows) for (const cell of row) collectBound(cell, words, found);
     }
   });
+}
+
+/** The names in front of the ↦ at `end`: `x`, or `(x, y)`. */
+function paramsBefore(list: readonly Tok[], end: number, words: Vocabulary): string[] {
+  let from = end - 1;
+  const isWrapped = list[from]?.t === 'close';
+  if (isWrapped) while (from >= 0 && list[from].t !== 'open') from--;
+  else while (from > 0 && isLetter(list[from - 1]) && !list[from].gap) from--;
+  const names = isWrapped ? list.slice(from + 1, end - 1) : list.slice(Math.max(0, from), end);
+  return split(names, ',').flatMap((part) => nameAt(part, 0, words)?.name ?? []);
 }

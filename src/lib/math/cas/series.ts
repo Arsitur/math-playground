@@ -165,7 +165,8 @@ class Expansion {
       // e^(a + k ln t) = e^a t^k
       const rate = tidy(sub(replace(first, LOG, ONE), replace(first, LOG, ZERO)));
       const k = small(rate, 1000);
-      if (k === null || !isZero(tidy(sub(first, add(mul(rate, LOG), replace(first, LOG, ZERO)))))) return none();
+      const rest = replace(first, LOG, ZERO);
+      if (k === null || !isZero(tidy(sub(first, add(mul(rate, LOG), rest))))) return none();
       shift = k;
       first = replace(first, LOG, ZERO);
     }
@@ -275,8 +276,10 @@ class Expansion {
     const known = Math.min(this.n, u.low + u.c.length);
     const [h, c]: [Ex[], Ex[]] = [[fn('sin', at)], [fn('cos', at)]];
     for (let i = 1; i < known; i++) {
-      const sum = (of: readonly Ex[]): Ex =>
-        tidy(scale(q(1, i), sumOf(Array.from({ length: i }, (_, j) => mul(q(j + 1), step[j + 1], of[i - j - 1])))));
+      const sum = (of: readonly Ex[]): Ex => {
+        const parts = Array.from({ length: i }, (_, j) => mul(q(j + 1), step[j + 1], of[i - j - 1]));
+        return tidy(scale(q(1, i), sumOf(parts)));
+      };
       const [up, down] = [sum(c), sum(h)];
       h.push(up);
       c.push(negate(down));
@@ -429,7 +432,8 @@ export function taylorOf(x: Ex, v: string, at: Ex, order: number): Ex[] | null {
 const startAt = (at: Ex, way: 1 | -1, n: number): Series => {
   const zeros = Array.from({ length: n }, () => ZERO);
   const step = q(way);
-  return isZero(at) ? { low: 1, c: [step, ...zeros.slice(1)] } : { low: 0, c: [at, step, ...zeros.slice(2)] };
+  if (isZero(at)) return { low: 1, c: [step, ...zeros.slice(1)] };
+  return { low: 0, c: [at, step, ...zeros.slice(2)] };
 };
 
 /** `x` as `v` goes to `to`, from one side or from both. Null when unknown or when there is none. */
@@ -468,7 +472,8 @@ function oneSided(x: Ex, v: string, to: Ex, way: 1 | -1): Ex | null {
 function squeezed(x: Ex, v: string, to: Ex, way: 1 | -1): Ex | null {
   if (x.t !== '*') return null;
   const isHeld = (f: Ex): boolean => isFn(f, 'sin') || isFn(f, 'cos');
-  const held = x.fs.filter((f) => depends(f, v) && isHeld(f.t === '^' && isWhole(f.e) && f.e.n > 0n ? f.b : f));
+  const insideOf = (f: Ex): Ex => (f.t === '^' && isWhole(f.e) && f.e.n > 0n ? f.b : f);
+  const held = x.fs.filter((f) => depends(f, v) && isHeld(insideOf(f)));
   if (!held.length) return null;
   const rest = prodOf([x.c, ...x.fs.filter((f) => !held.includes(f))]);
   const limit = depends(rest, v) ? oneSided(rest, v, to, way) : null;
@@ -491,7 +496,11 @@ function near(v: string, at: Ex, way: 1 | -1 | 0): (cond: Ex) => boolean | null 
     const point = evaluate(at, {});
     const steps = (way ? [way] : [1, -1]).flatMap((w) => [1e-5 * w, 1e-8 * w]);
     const seen = steps.map((h) =>
-      holds(cond, { [v]: Number.isFinite(point) ? point + h * Math.max(1, Math.abs(point)) : Math.sign(point) / Math.abs(h) })
+      holds(cond, {
+        [v]: Number.isFinite(point)
+          ? point + h * Math.max(1, Math.abs(point))
+          : Math.sign(point) / Math.abs(h)
+      })
     );
     return seen.every((b) => b === seen[0]) ? seen[0] : null;
   };

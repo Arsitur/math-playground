@@ -29,9 +29,13 @@ const QUOTES = '"\u201c\u201d\u201e';
 const OPENING = '([{\u230a\u2308';
 const LETTER = /\p{L}/u;
 /** What a value can start with. */
-const VALUE = /[\p{L}\d.([{|\u221a\u221e\u2016\\]/u;
+const VALUE = /[\p{L}\d.([{|"\u201c\u201e\u2202\u2207\u2211\u220f\u221a\u221e\u222b\u2016\\]/u;
 /** After these a value is complete. */
-const CLOSED = new Set<Tok['t']>(['num', 'letter', 'word', 'name', 'close', 'script', 'prime', 'post']);
+const CLOSED = new Set<Tok['t']>(
+  ['num', 'letter', 'word', 'name', 'close', 'script', 'prime', 'post']
+);
+/** A + or - with no value after it: 0^+ is from the right. */
+const SIDE = /^[+\-\u2212](?![\p{L}\d.([{|\u221a\u221e\u2016\\+\-\u2212])/u;
 
 class Reader {
   private i = 0;
@@ -169,7 +173,7 @@ class Reader {
   private small(up: boolean, a: number): void {
     let text = '';
     this.i = a;
-    for (let s = smallAt(this.src[a]); s?.up === up; s = smallAt(this.src[this.i] ?? '')) {
+    for (let s = smallAt(this.src[a]); s?.up === up; s = smallAt(this.src[this.i])) {
       text += s.plain;
       this.i++;
     }
@@ -245,19 +249,14 @@ class Reader {
     brackets.push('{');
     while (this.i < src.length && (src[this.i] !== '}' || brackets.length > depth + 1)) this.next();
     brackets.length = depth;
-    if (this.i >= src.length) {
-      this.push({ t: 'bad', why: 'incomplete', message: 'A { is never closed.' }, this.i);
-    }
-    this.i++;
+    if (this.i < src.length) this.i++;
+    else this.push({ t: 'bad', why: 'incomplete', message: 'A { is never closed.' }, this.i);
     return true;
   }
 
   private raised(big: boolean): void {
     const { src } = this;
-    // from the right, or from the left: 0^+
-    if (/^[+\-\u2212](?![\p{L}\d.([{|\u221a\u221e\u2016\\+\-\u2212])/u.test(src.slice(this.i, this.i + 3))) {
-      return this.sign();
-    }
+    if (SIDE.test(src.slice(this.i, this.i + 3))) return this.sign();
     this.operand(big);
     // what still belongs to the value: 2^n!, 2^x_1, 2^3^2
     for (;;) {

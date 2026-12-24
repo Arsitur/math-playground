@@ -125,7 +125,7 @@ function isPositive(x: Ex): boolean {
   const sign = signOf(x);
   if (sign) return sign > 0;
   if (nonNegative(x)) return true;
-  return !nonNegative(negate(x)) && termsOf(x).some((t) => coefficient(t).n > 0n) && coefficient(termsOf(x)[0]).n > 0n;
+  return !nonNegative(negate(x)) && coefficient(termsOf(x)[0]).n > 0n;
 }
 
 /** x^4 + p x^2 + r^2 = (x^2 + s x + r)(x^2 - s x + r), with roots in the coefficients. */

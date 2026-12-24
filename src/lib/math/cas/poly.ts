@@ -24,7 +24,8 @@ export const constantPoly = (c: bigint, vars: number): Poly =>
 export const variable = (i: number, vars: number, k = 1): Poly => [
   { e: Array.from({ length: vars }, (_, j) => (i === j ? k : 0)), c: 1n }
 ];
-export const isConstant = (p: Poly): boolean => p.length === 0 || (p.length === 1 && p[0].e.every((k) => k === 0));
+export const isConstant = (p: Poly): boolean =>
+  p.length === 0 || (p.length === 1 && p[0].e.every((k) => k === 0));
 
 export function collect(terms: Iterable<Term>): Poly {
   const seen = new Map<string, { e: readonly number[]; c: bigint }>();
@@ -37,8 +38,19 @@ export function collect(terms: Iterable<Term>): Poly {
   return [...seen.values()].filter((t) => t.c !== 0n).sort(byDegree);
 }
 
+/** With hundreds of variables it is their exponents that take the time, not the terms. */
+const MANY = 32;
+const widthOf = (p: Poly): number => (p.length ? 1 + Math.floor(p[0].e.length / MANY) : 1);
+
+/** All of them added up in one go, which for a long list is much faster than one by one. */
+export function total(ps: readonly Poly[]): Poly {
+  const terms = ps.flat();
+  spend(terms.length * widthOf(terms));
+  return collect(terms);
+}
+
 export function plus(a: Poly, b: Poly, times = 1n): Poly {
-  spend(a.length + b.length);
+  spend((a.length + b.length) * widthOf(a));
   const out: Term[] = [];
   let i = 0;
   let j = 0;
@@ -60,7 +72,7 @@ export const scaled = (a: Poly, c: bigint): Poly =>
   c === 0n ? [] : c === 1n ? a : a.map((t) => ({ e: t.e, c: t.c * c }));
 
 export function times(a: Poly, b: Poly): Poly {
-  spend(a.length * b.length);
+  spend(a.length * b.length * widthOf(a));
   const all: Term[] = [];
   for (const s of a) for (const t of b) all.push({ e: s.e.map((k, i) => k + t.e[i]), c: s.c * t.c });
   return a.length === 1 || b.length === 1 ? all : collect(all);
@@ -107,14 +119,23 @@ export const usedVars = (p: Poly): number[] =>
   p.length ? p[0].e.map((_, i) => i).filter((i) => p.some((t) => t.e[i] > 0)) : [];
 
 /** The largest power of every variable that divides all terms. */
-export const commonPowers = (ps: readonly Poly[]): number[] =>
-  ps[0][0].e.map((_, i) => Math.min(...ps.map((p) => Math.min(...p.map((t) => t.e[i])))));
+export function commonPowers(ps: readonly Poly[]): number[] {
+  const least = [...ps[0][0].e];
+  for (const p of ps) {
+    spend(p.length * (widthOf(p) - 1));
+    for (const { e } of p) for (let i = 0; i < least.length; i++) if (e[i] < least[i]) least[i] = e[i];
+  }
+  return least;
+}
 export const shift = (p: Poly, by: readonly number[], sign: 1 | -1): Poly =>
   by.every((k) => k === 0) ? p : p.map((t) => ({ e: t.e.map((k, i) => k + sign * by[i]), c: t.c }));
 
 /** The coefficients of the powers of one variable, lowest first. */
 export function coefficientsIn(p: Poly, i: number): Poly[] {
-  const out: Term[][] = Array.from({ length: degree(p, i) + 1 }, () => []);
+  const highest = degree(p, i);
+  // x^1000000 - 1 is short to write and long to go through
+  spend(3 * highest);
+  const out: Term[][] = Array.from({ length: highest + 1 }, () => []);
   for (const t of p) out[t.e[i]].push({ e: t.e.map((k, j) => (j === i ? 0 : k)), c: t.c });
   return out.map((ts) => collect(ts));
 }
@@ -129,8 +150,9 @@ export const slope = (p: Poly, i: number): Poly =>
 /** Puts a whole number in place of one variable. */
 export function at(p: Poly, i: number, x: bigint): Poly {
   const powers: bigint[] = [1n];
-  for (let k = 1; k <= degree(p, i); k++) powers.push(powers[k - 1] * x);
-  spend(p.length);
+  const highest = degree(p, i);
+  spend(p.length + 3 * highest);
+  for (let k = 1; k <= highest; k++) powers.push(powers[k - 1] * x);
   return collect(p.map((t) => ({ e: t.e.map((k, j) => (j === i ? 0 : k)), c: t.c * powers[t.e[i]] })));
 }
 

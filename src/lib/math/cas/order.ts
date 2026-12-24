@@ -58,9 +58,28 @@ export class Order {
     const terms = this.byPower(x);
     if (!isNegative(terms[0]) || terms.every(isNegative)) return terms;
     if (constant(x)) return positiveFirst(terms);
-    if (!isNegative(terms[terms.length - 1])) return terms.reverse();
+    const groups = this.byDegree(terms);
+    const [top, bottom] = [groups[0], groups[groups.length - 1]];
+    if (!top.every(isNegative)) return [positiveFirst(top), ...groups.slice(1)].flat();
+    // 4 - x^2 - y^2: the powers go up instead of down, but x stays in front of y
+    if (!bottom.every(isNegative)) {
+      return [positiveFirst(bottom), ...groups.slice(0, -1).reverse()].flat();
+    }
     // -x^2 + 3x - 2 is how a polynomial is written; with functions in it a minus in front is noise
     return terms.some(hasFunction) ? positiveFirst(terms) : terms;
+  }
+
+  /** Sorted terms in groups of the same degree, plain numbers apart. */
+  private byDegree(terms: readonly Ex[]): Ex[][] {
+    const groups: Ex[][] = [];
+    let kind = '';
+    for (const term of terms) {
+      const own = `${this.degree(term)} ${constant(term)}`;
+      if (own === kind) groups[groups.length - 1].push(term);
+      else groups.push([term]);
+      kind = own;
+    }
+    return groups;
   }
 
   /** Whether `x` rather than `-x` is the natural way round: x - 1, a - b, 1 - cos x. */
@@ -90,7 +109,11 @@ export class Order {
       // 1/x before 1/(x + 1)
       if (a.degree < 0 && a.sums !== b.sums) return a.sums - b.sums;
       const i = a.powers.findIndex((p, j) => p !== b.powers[j]);
-      if (i >= 0) return b.powers[i] - a.powers[i];
+      if (i >= 0) {
+        const [p, q] = [a.powers[i], b.powers[i]];
+        // 1/a + 1/b: a below the line is still there, and comes before a term without it
+        return p && q ? q - p : Math.abs(q) - Math.abs(p);
+      }
       return (
         a.last - b.last ||
         functionRank(a.term) - functionRank(b.term) ||
@@ -116,7 +139,8 @@ export class Order {
     for (const f of factorsOf(term)) {
       const b = baseOf(f);
       const e = exponentOf(f);
-      const own = b.t === 's' && this.main.has(this.show(b.name)) ? 1 : b.t === '+' ? this.degreeOfSum(b) : 0;
+      const isMain = b.t === 's' && this.main.has(this.show(b.name));
+      const own = isMain ? 1 : b.t === '+' ? this.degreeOfSum(b) : 0;
       if (own) total += own * (e.t === 'q' ? e.v : 1000);
     }
     return total;
@@ -156,7 +180,7 @@ export class Order {
 
 const numberIn = (x: Ex): number => termsOf(x).find(isQ)?.v ?? 0;
 const isNegative = (x: Ex): boolean => coefficient(x).n < 0n;
-const positiveFirst = (xs: Ex[]): Ex[] => [
+const positiveFirst = (xs: readonly Ex[]): Ex[] => [
   ...xs.filter((x) => !isNegative(x)),
   ...xs.filter(isNegative)
 ];
@@ -210,7 +234,8 @@ function kindOf(f: Ex): number {
 /** The names a sum is sorted by. */
 function mainOf(names: readonly string[]): string[] {
   for (const group of VARYING) {
-    const found = names.filter((n) => group.includes(letterOf(n)) || (isNudge(n) && group.includes(letterOf(n.slice(1)))));
+    const isIn = (n: string): boolean => group.includes(letterOf(n));
+    const found = names.filter((n) => isIn(n) || (isNudge(n) && isIn(n.slice(1))));
     if (found.some((n) => !isNudge(n))) return found;
   }
   return [...names];

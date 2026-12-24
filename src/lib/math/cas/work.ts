@@ -1,7 +1,7 @@
 /** Carrying out what a line asks for: d/dx, integrals, limits, sums, and choices between cases. */
 
-import type { Node } from '../ast';
-import { mul, prodOf, sub, sumOf } from './algebra';
+import type { CmpOp, Node } from '../ast';
+import { mul, negate, prodOf, sub, sumOf } from './algebra';
 import { differentiateTimes } from './diff';
 import {
   INF,
@@ -161,7 +161,7 @@ export function decide(cond: Ex): boolean | null {
 
 /** Whether `gap op 0` holds wherever the gap is defined (true), nowhere (false), or depends. */
 export function comparesWithZero(op: CmpOp, gap: Ex): boolean | null {
-  const [down, up] = [gap, scale(MINUS, gap)];
+  const [down, up] = [gap, negate(gap)];
   switch (op) {
     case '<':
       return positive(up) ? true : nonNegative(down) ? false : null;

@@ -31,7 +31,7 @@ import {
   type Ex,
   type Fn
 } from './ex';
-import { withFuel } from './fuel';
+import { spend, withFuel } from './fuel';
 import { fn } from './fns';
 import * as P from './poly';
 import { couldBeZero, provenZero } from './prove';
@@ -56,7 +56,11 @@ export class Simplifier {
   price(x: Ex): number {
     const key = decimalKey(x);
     let price = this.prices.get(key);
-    if (price === undefined) this.prices.set(key, (price = cost(this.draft(x))));
+    if (price === undefined) {
+      // sums are sorted again at every level, so what is long takes much longer to put on paper
+      spend(key.length ** 2 / 100);
+      this.prices.set(key, (price = cost(this.draft(x))));
+    }
     return price;
   }
 
@@ -77,8 +81,14 @@ export class Simplifier {
     this.done.set(decimalKey(out), out);
     return out;
   };
+  /** The shortest form there was time to find. */
   private shorten(x: Ex): Ex {
-    return withFuel(400_000, () => this.search(x), () => x);
+    let best = x;
+    const keep = (y: Ex): void => {
+      best = y;
+    };
+    withFuel(400_000, () => this.search(x, keep), () => undefined);
+    return best;
   }
 
   /** Simplifies what stands inside functions, roots and exponents; sums and products wait. */
@@ -109,9 +119,9 @@ export class Simplifier {
     return xs.reduce((a, b) => (this.price(b) < this.price(a) ? b : a));
   }
 
-  private search(start: Ex): Ex {
-    if (!isScalar(start) || !isOpen(start)) return start;
-    if (couldBeZero(start) && provenZero(start)) return ZERO;
+  private search(start: Ex, keep: (x: Ex) => void): void {
+    if (!isScalar(start) || !isOpen(start)) return;
+    if (couldBeZero(start) && provenZero(start)) return keep(ZERO);
     let best = start;
     let price = this.price(start);
     for (let round = 0; round < 4; round++) {
@@ -121,11 +131,11 @@ export class Simplifier {
           const p = this.price(y);
           if (p > price - GAIN) continue;
           [best, price, better] = [y, p, true];
+          keep(best);
         }
       }
       if (!better) break;
     }
-    return best;
   }
 }
 

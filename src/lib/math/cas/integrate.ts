@@ -80,6 +80,27 @@ export function isRight(f: Ex, x: Ex, v: string): boolean {
   return tried.length >= enough && tried.every(({ value, size }) => Math.abs(value) <= 1e-7 * size);
 }
 
+/**
+ * Whether the slope still comes out when `f` itself is worked out in decimals. Huge terms that
+ * cancel are right on paper, and nothing but noise in a graph.
+ */
+export function isSteady(f: Ex, x: Ex, v: string): boolean {
+  const names = [...new Set([...namesIn(f), ...namesIn(x)])];
+  const next = randomFrom('steady');
+  const h = 1e-3;
+  let [tried, wrong] = [0, 0];
+  for (let i = 0; i < 16 && tried < 7; i++) {
+    const env = Object.fromEntries(names.map((n) => [n, (0.2 + 2.3 * next()) * (i % 3 === 2 ? -1 : 1)]));
+    const at = (t: number): number => evaluate(f, { ...env, [v]: t });
+    const off = (at(env[v] + h) - at(env[v] - h)) / (2 * h) - evaluate(x, env);
+    if (Number.isNaN(off)) continue;
+    tried++;
+    if (Math.abs(off) > 1e-2 * Math.max(1, Math.abs(evaluate(x, env)))) wrong++;
+  }
+  // a pole close by spoils a single place, noise spoils more
+  return wrong <= 1;
+}
+
 /** Functions with corners or jumps. Differentiating is blind to jumps, so these need a second look. */
 const BROKEN = new Set([
   'abs', 'sign', 'step', 'relu', 'floor', 'ceil', 'round', 'mod', 'max', 'min', 'clamp'
@@ -229,7 +250,8 @@ class Integrator {
    * L = bell'/bell, which is straight, P = S' + S L + c.
    */
   private underBell(y: Ex, v: string): Ex | null {
-    const bell = factorsOf(y).find((f) => depends(f, v) && (isFn(f, 'gauss') || (f.t === '^' && depends(f.e, v))));
+    const isBell = (f: Ex): boolean => isFn(f, 'gauss') || (f.t === '^' && depends(f.e, v));
+    const bell = factorsOf(y).find((f) => depends(f, v) && isBell(f));
     if (!bell) return null;
     const above = polynomialIn(prodOf(factorsOf(y).filter((f) => f !== bell)), v);
     const rate = above && polynomialIn(tidy(div(diff(bell, v), bell)), v);
@@ -393,7 +415,8 @@ function* quotients(y: Ex, slope: Ex): Generator<Ex> {
 function insides(y: Ex, v: string): Ex[] {
   const found = new Map<string, Ex>();
   const put = (g: Ex): void => {
-    if (g.t !== 's' && !equal(g, y) && depends(g, v) && isScalar(g) && !found.has(g.key)) found.set(g.key, g);
+    if (g.t === 's' || equal(g, y) || !depends(g, v) || !isScalar(g)) return;
+    if (!found.has(g.key)) found.set(g.key, g);
   };
   const roots = new Map<string, { b: Ex; d: bigint }>();
   const rates: { unit: Ex; base: Ex; e: Ex }[] = [];

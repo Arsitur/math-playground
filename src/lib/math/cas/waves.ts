@@ -58,7 +58,8 @@ export function integrateWave(x: Ex, v: string): Ex | null {
     else if (!depends(b, v) && straight(e, v)) upstairs.push(b === E ? e : mul(e, fn('ln', b)));
     else if (b.t === 'f' && !b.own && SHAPES.has(b.name) && k !== null && k > 0 && straight(b.args[0], v)) {
       for (let i = 0; i < k; i++) {
-        waves = waves.flatMap((w) => meet(w, { times: ONE, shape: b.name as Shape, angle: b.args[0] }) ?? []);
+        const other = { times: ONE, shape: b.name as Shape, angle: b.args[0] };
+        waves = waves.flatMap((w) => meet(w, other) ?? []);
         if (!waves.length) return null;
         spend(waves.length);
       }
@@ -94,7 +95,8 @@ function meet(a: Wave, b: Wave): Wave[] | null {
     ];
   }
   // sin a sin b = (cos(a - b) - cos(a + b))/2, and sinh the other way round
-  const [first, second] = !odd(a) ? [half, half] : isRound(a.shape) ? [negate(half), half] : [half, negate(half)];
+  const signs = isRound(a.shape) ? [negate(half), half] : [half, negate(half)];
+  const [first, second] = odd(a) ? signs : [half, half];
   return [
     { times: first, shape: even, angle: up },
     { times: second, shape: even, angle: down }

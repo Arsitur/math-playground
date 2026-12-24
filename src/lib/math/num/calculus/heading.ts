@@ -102,6 +102,34 @@ export function wynn(s: readonly number[]): Guess {
   return best;
 }
 
+/**
+ * For a sequence whose remainder is `size[k]` (c + d h + e h² + …), where only c, d, e … are
+ * unknown: every entry divided by its size, the polynomial falls out of the differences (Sidi's
+ * W-algorithm). For the sums of 1, 2, 4 … terms of a series the size is n times the last term, and
+ * that covers 1/n², 1/(n + 5000)² and 0.9999ⁿ alike.
+ */
+export function measured(s: readonly number[], size: readonly number[]): Guess {
+  let best = LOST;
+  let over = s.map((y, k) => y / size[k]);
+  let under = size.map((w) => 1 / w);
+  let guesses = s;
+  for (let j = 1; j < s.length && j <= 12; j++) {
+    const lower = (x: readonly number[]) =>
+      Array.from({ length: x.length - 1 }, (_, n) => (x[n + 1] - x[n]) / (2 ** -(n + j) - 2 ** -n));
+    over = lower(over);
+    under = lower(under);
+    const now = over.map((y, n) => y / under[n]);
+    for (let n = 2; n < now.length; n++) {
+      const apart = spread(now, n, guesses[n + 1]);
+      if (!(apart < best.error)) continue;
+      const error = Math.max(apart, rounding(s, n + j, now[n]));
+      if (error < best.error) best = { value: now[n], error };
+    }
+    guesses = now;
+  }
+  return best;
+}
+
 /** What the largest remainder is multiplied by from one entry to the next. */
 function firstFactor(s: readonly number[]): number {
   const ratios: number[] = [];

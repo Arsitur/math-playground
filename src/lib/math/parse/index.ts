@@ -1,9 +1,13 @@
 import type { Node, Parsed, Statement } from '../ast';
 import { LatexPrinter, printStatement } from './print-latex';
+import { printText } from './print-text';
+import { LEVEL } from './printing';
 import { nameLatex as writeName } from './spelling';
 import { readLine, readNames } from './statement';
 import { Problem } from './token';
 import { Vocabulary } from './vocabulary';
+
+export { paint, type Mark } from './paint';
 
 export interface ParseOptions {
   /** Names with more than one letter that are defined on the board. The built-in ones are known. */
@@ -46,11 +50,25 @@ export function definedNames(src: string, format?: ParseOptions['format']): stri
   }
 }
 
-/** The LaTeX of a node, which reads back as the same node. */
-export const toLatex = (node: Node): string => new LatexPrinter(NOTHING_KNOWN).put(node, 1);
+/** The LaTeX of an expression, which reads back as the same expression. */
+export const toLatex = (node: Node): string => new LatexPrinter(NOTHING_KNOWN).put(node, LEVEL.whole);
 
 export const statementLatex = (s: Statement): string =>
   printStatement(s, new LatexPrinter(NOTHING_KNOWN));
 
 /** `v_max` → `v_{\mathrm{max}}`, `dtheta` → `d\theta`, `loss` → `\mathrm{loss}`. */
 export const nameLatex = (name: string): string => writeName(name);
+
+/**
+ * An expression as it would be typed. Reads back as the same expression, for somebody who knows
+ * its names: `loss` is only a word where it has been defined.
+ */
+export const toText = (node: Node): string => printText(node, NOTHING_KNOWN);
+
+/** What somebody typed, as LaTeX. Null when it cannot be read, or is not finished yet. */
+export function textToLatex(text: string, words: ReadonlySet<string> = NONE): string | null {
+  const parsed = parse(text, { words, format: 'text' });
+  if (!parsed.ok) return null;
+  const printer = new LatexPrinter(new Vocabulary(words));
+  return parsed.parts.map((part) => printStatement(part, printer)).join(',\\ ');
+}

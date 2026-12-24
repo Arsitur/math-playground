@@ -67,7 +67,9 @@ export function substitute(n: Node, name: string, by: Node): Node {
     if (!isEntry(node, bound) && flatName(node) !== null) return flatName(node) === name ? by : node;
     if (node.k === 'deriv' || (node.k === 'int' && !node.from)) {
       if (node.v === name) return contains(node.body, name) ? atPoint(node, by) : node;
-      if (!names.has(node.v) || !contains(node.body, name)) return mapChildren(node, (c) => visit(c, bound));
+      if (!names.has(node.v) || !contains(node.body, name)) {
+        return mapChildren(node, (c) => visit(c, bound));
+      }
       // d/dx (a x^2) with a = x: the x that is typed in is not the one that moves
       const letter = spareLetter([node.v, name], node);
       return atPoint(mapInside(relabel(node, node.v, letter), (c) => visit(c, bound)), sym(node.v));

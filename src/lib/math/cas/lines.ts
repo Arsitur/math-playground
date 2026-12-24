@@ -31,7 +31,11 @@ export const degreeOf = (p: Line): number => p.length - 1;
 export const top = (p: Line): Ex => p[p.length - 1] ?? ZERO;
 
 export const plusLine = (a: Line, b: Line): Line =>
-  trim(Array.from({ length: Math.max(a.length, b.length) }, (_, i) => tidy(add(a[i] ?? ZERO, b[i] ?? ZERO))));
+  trim(
+    Array.from({ length: Math.max(a.length, b.length) }, (_, i) =>
+      tidy(add(a[i] ?? ZERO, b[i] ?? ZERO))
+    )
+  );
 export const timesLine = (a: Line, b: Line): Line => {
   if (!a.length || !b.length) return [];
   spend(a.length * b.length);
@@ -74,7 +78,11 @@ export function bezout(a: Line, b: Line): [Line, Line] {
 export const lineToEx = (p: Line, v: string): Ex => sumOf(p.map((c, i) => mul(c, pow(s(v), q(i)))));
 
 /** `x` as a fraction of polynomials in `v`, or null when `v` is also somewhere else. */
-export function fractionIn(x: Ex, v: string, expand = 12): { num: P.Poly; den: P.Poly; field: Field; at: number } | null {
+export function fractionIn(
+  x: Ex,
+  v: string,
+  expand = 12
+): { num: P.Poly; den: P.Poly; field: Field; at: number } | null {
   const field = new Field([x], { expand });
   const at = field.place(s(v));
   for (let i = 0; i < field.size; i++) {

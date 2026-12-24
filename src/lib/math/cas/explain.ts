@@ -88,7 +88,9 @@ function times(...fs: Node[]): Node {
 }
 /** 2 3 would be read as 23. */
 const joinsDigits = (n: Node): boolean =>
-  n.k === 'num' || n.k === 'neg' || (n.k === 'bin' && (n.op === '*' || n.op === '^' || n.op === 'dot') && joinsDigits(n.a));
+  n.k === 'num' ||
+  n.k === 'neg' ||
+  (n.k === 'bin' && (n.op === '*' || n.op === '^' || n.op === 'dot') && joinsDigits(n.a));
 
 /** a + b, without the zeros. */
 function plus(terms: readonly (readonly [sign: 1 | -1, n: Node])[]): Node {
@@ -119,7 +121,9 @@ class Teller {
     // what is obvious is filled in at once: dx/dx = 1, d(3x)/dx = 3
     const open = move.parts.map((p) => this.obvious(p) ?? this.d(p));
     this.steps.push({ rule: move.rule, from: this.d(n), to: move.build(open), say: move.say });
-    const changes = move.parts.map((p) => this.obvious(p) ?? (this.steps.length > LONGEST ? this.d(p) : this.tell(p)));
+    const changes = move.parts.map(
+      (p) => this.obvious(p) ?? (this.steps.length > LONGEST ? this.d(p) : this.tell(p))
+    );
     const change = move.build(changes);
     this.told.set(text(n), change);
     if (at === 0) return change;
@@ -145,7 +149,9 @@ class Teller {
       rule: stuck ? 'no formula' : 'formula',
       from: this.d(n),
       to,
-      say: stuck ? 'There is no formula for this one. It can still be measured with a small nudge.' : 'This one has a formula of its own.'
+      say: stuck
+        ? 'There is no formula for this one. It can still be measured with a small nudge.'
+        : 'This one has a formula of its own.'
     };
   }
 
@@ -220,7 +226,8 @@ class Teller {
             n.to,
             height,
             'fundamental theorem',
-            'Moving the right end a little adds one thin slice. Its height is what is inside the integral at that end, so the area grows at exactly that rate.',
+            'Moving the right end a little adds one thin slice. Its height is what is inside the ' +
+              'integral at that end, so the area grows at exactly that rate.',
             'The outside is an area with a moving right end: it grows at the rate of its height there.'
           );
         }
@@ -245,9 +252,10 @@ class Teller {
         };
         visit(n, 1);
         const still = terms.some(([, t]) => !this.moves(t));
+        const rest = still ? ` What does not depend on ${this.v} adds nothing.` : '';
         return {
           rule: 'sum rule',
-          say: `The nudge of a sum is the sum of the nudges.${still ? ' What does not depend on ' + this.v + ' adds nothing.' : ''}`,
+          say: `The nudge of a sum is the sum of the nudges.${rest}`,
           parts: terms.map(([, t]) => t),
           build: (changes) => plus(changes.map((c, i) => [terms[i][0], c] as const))
         };
@@ -281,7 +289,10 @@ class Teller {
     if (still.length) {
       return {
         rule: 'constant factor',
-        say: `${still.length > 1 ? 'The constants only scale' : 'The constant only scales'} the change, so ${still.length > 1 ? 'they stay' : 'it stays'} in front.`,
+        say:
+          still.length > 1
+            ? 'The constants only scale the change, so they stay in front.'
+            : 'The constant only scales the change, so it stays in front.',
         parts: [times(...moving)],
         build: ([change]) => times(...still, change)
       };
@@ -290,7 +301,9 @@ class Teller {
       const [left, right] = moving;
       return {
         rule: 'product rule',
-        say: 'Left d right plus right d left: picture a rectangle with these two sides, where nudging each side adds a thin strip as long as the other one.',
+        say:
+          'Left d right plus right d left: picture a rectangle with these two sides, where nudging ' +
+          'each side adds a thin strip as long as the other one.',
         parts: [left, right],
         build: ([dLeft, dRight]) => add(times(left, dRight), times(right, dLeft))
       };
@@ -299,7 +312,8 @@ class Teller {
       rule: 'product rule',
       say: 'Each factor gets its turn to change while the others hold still.',
       parts: moving,
-      build: (changes) => plus(changes.map((c, i) => [1, times(...moving.filter((_, j) => j !== i), c)] as const))
+      build: (changes) =>
+        plus(changes.map((c, i) => [1, times(...moving.filter((_, j) => j !== i), c)] as const))
     };
   }
 
@@ -316,7 +330,9 @@ class Teller {
     if (!this.moves(top)) {
       return {
         rule: 'reciprocal rule',
-        say: 'When the bottom grows, the fraction shrinks: minus the nudge of the bottom, over the bottom squared.',
+        say:
+          'When the bottom grows, the fraction shrinks: minus the nudge of the bottom, over the ' +
+          'bottom squared.',
         parts: [bottom],
         build: ([change]) => neg(div(times(top, change), squared(bottom)))
       };
@@ -334,7 +350,8 @@ class Teller {
     const [base, exponent] = [n.a, n.b];
     if (!this.moves(exponent)) {
       const lower = simplify(sub(exponent, ONE));
-      const outside = isNumber(lower, 0) ? exponent : times(exponent, isNumber(lower, 1) ? base : pow(base, lower));
+      const left = isNumber(lower, 1) ? base : pow(base, lower);
+      const outside = isNumber(lower, 0) ? exponent : times(exponent, left);
       const hop = 'The exponent hops down in front and leaves one less of itself behind.';
       const picture =
         flatName(base) !== v
@@ -344,14 +361,16 @@ class Teller {
             : isNumber(exponent, 3)
               ? `A cube with side ${v} grows by three thin slabs, each ${v}^2 in area and d${v} thick.`
               : hop;
-      return this.outside(base, outside, 'power rule', picture, 'The outside is a power: its exponent hops down in front.');
+      const about = 'The outside is a power: its exponent hops down in front.';
+      return this.outside(base, outside, 'power rule', picture, about);
     }
     if (!this.moves(base)) {
       const isE = flatName(base) === 'e';
       const outside = isE ? n : times(n, call('ln', base));
       const say = isE
         ? 'It is its own rate of change: the higher it is, the faster it grows.'
-        : 'It grows in proportion to its own size, and the natural logarithm of the base is that proportion.';
+        : 'It grows in proportion to its own size, and the natural logarithm of the base is that ' +
+          'proportion.';
       const about = isE
         ? 'The outside is e to something, which is its own derivative.'
         : 'The outside is an exponential, which grows in proportion to itself.';
@@ -359,7 +378,9 @@ class Teller {
     }
     return {
       rule: 'moving base and exponent',
-      say: 'Both the base and the exponent move, so write it as e to the (exponent times ln of the base). That changes by itself times the nudge of what is upstairs.',
+      say:
+        'Both the base and the exponent move, so write it as e to the (exponent times ln of the ' +
+        'base). That changes by itself times the nudge of what is upstairs.',
       parts: [times(exponent, call('ln', base))],
       build: ([change]) => times(n, change)
     };
@@ -382,7 +403,9 @@ class Teller {
     }
     const slopeHere = substitute(slope, SLOT, inside);
     if (!known) {
-      const unknown = `Nothing is known about ${name ?? 'this function'}, so its rate of change just gets a name: ${name ?? 'the function'} with a prime.`;
+      const unknown =
+        `Nothing is known about ${name ?? 'this function'}, so its rate of change just gets a ` +
+        `name: ${name ?? 'the function'} with a prime.`;
       return this.outside(inside, slopeHere, 'unknown function', unknown);
     }
     const [rule, say, about] = FUNCTIONS[name] ?? [name, 'This one has a formula of its own.'];
@@ -416,12 +439,14 @@ function hasDeriv(n: Node): boolean {
 const FUNCTIONS: Readonly<Record<string, readonly [rule: string, say: string, about?: string]>> = {
   sin: [
     'sine',
-    'On the unit circle, a small step along the arc raises the height by the cosine of the angle times that step.',
+    'On the unit circle, a small step along the arc raises the height by the cosine of the angle ' +
+      'times that step.',
     'The outside is a sine, which turns into a cosine.'
   ],
   cos: [
     'cosine',
-    'On the unit circle, a small step along the arc pulls you back sideways by the sine of the angle times that step.',
+    'On the unit circle, a small step along the arc pulls you back sideways by the sine of the ' +
+      'angle times that step.',
     'The outside is a cosine, which turns into minus a sine.'
   ],
   tan: [
@@ -441,7 +466,8 @@ const FUNCTIONS: Readonly<Record<string, readonly [rule: string, say: string, ab
   ],
   sqrt: [
     'square root',
-    'A square with this area grows by two strips along its sides, so the side changes by one over twice its length.',
+    'A square with this area grows by two strips along its sides, so the side changes by one over ' +
+      'twice its length.',
     'The outside is a square root, which turns into one over twice that root.'
   ],
   exp: [

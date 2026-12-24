@@ -409,7 +409,11 @@ const RULES: Readonly<Record<string, Rule>> = {
     if (isEndless(y)) return scale(equal(y, INF) ? HALF : q(-1, 2), PI);
     return angleOf(y, 'tan') ?? odd('arctan', y);
   },
-  sinh: curve('sinh', ZERO, INF, 'odd', undoes('arcsinh', same), undoes('arccosh', (x) => sqrt(sub(pow(x, TWO), ONE)))),
+  sinh: curve(
+    'sinh', ZERO, INF, 'odd',
+    undoes('arcsinh', same),
+    undoes('arccosh', (x) => sqrt(sub(pow(x, TWO), ONE)))
+  ),
   cosh: curve('cosh', ONE, INF, 'even', undoes('arccosh', same), undoes('arcsinh', hypot)),
   tanh: curve('tanh', ZERO, ONE, 'odd', undoes('arctanh', same)),
   arcsinh: curve('arcsinh', ZERO, INF, 'odd', undoes('sinh', same)),

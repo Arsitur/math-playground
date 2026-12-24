@@ -2,7 +2,7 @@ import type { Node } from '../ast';
 import { CONSTANTS } from '../names';
 import { shown, soundsLikeFunction, type Grammar } from './grammar';
 import { labelOf, nameAt, unwrapped } from './naming';
-import { Problem, split, type Tok } from './token';
+import { has, Problem, split, type Tok } from './token';
 
 /** Signs that work on what comes after them: Σ, ∏, ∫, lim, d/dx, ∂, ∇. */
 
@@ -19,7 +19,7 @@ function scripts(g: Grammar): Scripts {
     if (found[where]) {
       throw new Problem('syntax', `There are two things ${where} the same sign.`, g.span(g.i, g.i));
     }
-    found[where] = unwrapped(g.tok.list);
+    found[where] = g.tok.list;
     g.i++;
   }
   return found;
@@ -91,11 +91,12 @@ function under(
   list: Tok[],
   sign: string
 ): { v?: string; from?: Node; to?: Node; over?: Node[] } {
-  const parts = split(list, ',;');
+  const parts = split(unwrapped(list), ',;');
   const counters = parts.map((part) => {
     const name = nameAt(part, 0, g.words);
     const equals = name && part[name.end];
-    return equals?.t === 'rel' && equals.op === '=' ? name : null;
+    // i = j ∧ k > 2 is a condition
+    return equals?.t === 'rel' && equals.op === '=' && !has(part, 'logic') ? name : null;
   });
   const [counter] = counters;
   if (!counter && counters.every((c) => !c)) return { over: parts.map((part) => g.read(part)) };
@@ -123,7 +124,8 @@ export function integral(g: Grammar, times: number): Node {
     throw signError(g, start, 'Write one ∫ for every direction, each with its own ends.');
   }
   if (!below !== !above) {
-    const message = `An integral has two ends or none. The ${below ? 'upper' : 'lower'} one is missing.`;
+    const which = below ? 'upper' : 'lower';
+    const message = `An integral has two ends or none. The ${which} one is missing.`;
     throw new Problem('incomplete', message, g.span(start));
   }
   return integrand(g, times, start, below && g.read(below), above && g.read(above));
@@ -189,7 +191,10 @@ function differential(g: Grammar, skip: number): Differential | null {
         return { v: found.v, toks, first: g.i, end: i + 1, next: i + 1 };
       }
     } else {
-      const found = differentialAt(g.toks, i, g);
+      // the dx of d/dx is taken
+      const before = i > g.i ? g.toks[i - 1] : undefined;
+      const isUnder = before?.t === 'op' && before.op === '/';
+      const found = isUnder ? null : differentialAt(g.toks, i, g);
       if (!found) continue;
       const { width, v } = found;
       if (width === 0) i += 2;
@@ -201,7 +206,11 @@ function differential(g: Grammar, skip: number): Differential | null {
 }
 
 /** `dx`, or `dx_1`. The two in `dy/dx` belong to each other: width 0. */
-function differentialAt(toks: readonly Tok[], i: number, g: Grammar): { v: string; width: number } | null {
+function differentialAt(
+  toks: readonly Tok[],
+  i: number,
+  g: Grammar
+): { v: string; width: number } | null {
   const tok = toks[i];
   if (tok?.t !== 'name' || tok.nudge !== 1) return null;
   const slash = toks[i + 1];
@@ -297,15 +306,21 @@ function noDifferential(g: Grammar, start: number): Problem {
 
 // -------------------------------------------------------------------- limits
 
+/** Where somebody is still writing. */
+const isOpenEnd = (tok: Tok): boolean =>
+  tok.t === 'hole' || (tok.t === 'bad' && tok.why === 'incomplete');
+
 export function limit(g: Grammar): Node {
   const start = g.i++;
   const { below } = scripts(g);
-  const list = below ?? [];
+  const list = unwrapped(below ?? []);
   const name = nameAt(list, 0, g.words);
   const arrow = name && list[name.end];
   if (!name || arrow?.t !== 'to') {
     const message = 'Say where it goes under lim, with an arrow: h → 0.';
-    const isUnfinished = below ? !arrow || list.some((tok) => tok.t === 'hole') : !g.tok;
+    // the - of an arrow comes first
+    const isArrow = arrow?.t === 'op' && arrow.op === '-' && list.length <= name!.end + 2;
+    const isUnfinished = below ? !arrow || isArrow || list.some(isOpenEnd) : !g.tok;
     throw new Problem(isUnfinished ? 'incomplete' : 'syntax', message, g.span(start));
   }
   let to = list.slice(name.end + 1);
@@ -351,7 +366,12 @@ const wholeIn = (list: readonly Tok[]): number => {
 };
 
 /** One `dx^2` or `\partial x^2` at `i`. */
-function variableAt(g: Grammar, list: readonly Tok[], i: number, isPartial: boolean): (Variable & { end: number }) | null {
+function variableAt(
+  g: Grammar,
+  list: readonly Tok[],
+  i: number,
+  isPartial: boolean
+): (Variable & { end: number }) | null {
   const isWrapped = !isPartial && list[i]?.t === 'open' && list[i + 2]?.t === 'close';
   let end = isWrapped ? i + 1 : i;
   if (isPartial) {
@@ -389,14 +409,21 @@ function variables(g: Grammar, under: Tok[], isPartial: boolean): Variable[] | n
 }
 
 /** Puts `\frac{\partial^2}{\partial x\partial y}` around a body, x outermost. */
-function derived(g: Grammar, { n, isPartial }: Above, by: Variable[], body: Node, start: number): Node {
+function derived(
+  g: Grammar,
+  { n, isPartial }: Above,
+  by: Variable[],
+  body: Node,
+  start: number
+): Node {
   if (by.reduce((total, { n }) => total + n, 0) !== n) {
-    const message = `The powers do not match: ${n} above the line, ${by.map((v) => v.n).join(' + ')} below.`;
+    const below = by.map((v) => v.n).join(' + ');
+    const message = `The powers do not match: ${n} above the line, ${below} below.`;
     throw new Problem('syntax', message, g.span(start, start));
   }
   let node = body;
   for (const { v, n } of [...by].reverse()) {
-    node = g.place(isPartial ? { k: 'deriv', v, n, body: node, partial: true } : { k: 'deriv', v, n, body: node }, start);
+    node = g.place({ k: 'deriv', v, n, body: node, ...(isPartial && { partial: true }) }, start);
   }
   return node;
 }
@@ -436,8 +463,9 @@ export function flatDerivative(g: Grammar): Node | null {
 
   let body: Node | null = null;
   if (!isSlash()) {
-    const isBody = (isPartial || n > 1) && g.tok?.t === 'name' && !g.tok.gap;
-    body = isBody || (n > 1 && g.tok?.t === 'name') ? g.attempt(() => g.factor()) : null;
+    const { tok } = g;
+    const isBody = tok?.t === 'name' || (tok?.t === 'open' && tok.kind === '(');
+    body = isBody && (isPartial || n > 1) ? g.attempt(() => g.factor()) : null;
     if (!body || !isSlash()) {
       g.i = start;
       return null;
@@ -445,10 +473,13 @@ export function flatDerivative(g: Grammar): Node | null {
   }
   const by: Variable[] = [];
   g.i++;
+  // in ∂/∂x ∂f/∂y the second ∂ starts something new
+  let left = n || 1;
   for (let next = variableAt(g, g.toks, g.i, isPartial); next && next.end <= g.end; ) {
     by.push(next);
     g.i = next.end;
-    next = isPartial ? variableAt(g, g.toks, g.i, true) : null;
+    left -= next.n;
+    next = isPartial && left > 0 ? variableAt(g, g.toks, g.i, true) : null;
   }
   if (by.length === 0) {
     g.i = start;

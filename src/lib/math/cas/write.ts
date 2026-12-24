@@ -161,7 +161,7 @@ export class Writer {
 
   private power({ b, e }: Pow): Node {
     if (equal(e, HALF)) return call('sqrt', this.write(b));
-    if (isQ(b) && isQ(e) && e.d !== 1n && !e.dec && b.n > 0n) {
+    if (isQ(b) && isQ(e) && e.d !== 1n && !e.dec && b.n > 0n && isShort(b, e)) {
       return call('root', whole(b.n ** e.n), whole(e.d));
     }
     const even = isQ(e) && e.d === 1n && e.n % 2n === 0n;
@@ -292,6 +292,10 @@ function plain(text: string): Node {
   return String(v) === text ? num(v) : { k: 'num', v, raw: text };
 }
 
+/** Whether the power inside a root can be worked out: 2^100001 is best left the way it is. */
+const isShort = (b: Q, e: Q): boolean =>
+  R.bits(e.n) <= 40 && R.bits(b.n) * Number(R.abs(e.n)) <= 4096;
+
 /** Whole numbers up to this many digits are written out; longer ones read better as powers. */
 const DIGITS = 21;
 
@@ -324,7 +328,8 @@ function gatherRoots(
   const down = [...below];
   const numbers = new Map<string, { e: Q; n: bigint }>();
   for (const f of above) {
-    if (f.t !== '^' || !isQ(f.b) || !isQ(f.e) || f.b.d !== 1n || f.b.n < 0n) {
+    const isRoot = f.t === '^' && isQ(f.b) && isQ(f.e) && f.b.d === 1n && f.b.n > 0n && f.e.d !== 1n;
+    if (!isRoot || !isShort(f.b, f.e)) {
       up.push(f);
       continue;
     }

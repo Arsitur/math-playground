@@ -101,7 +101,7 @@ function splitOne(p: Poly, x: number): Poly[] {
     out.push(line);
     rest = next;
   }
-  while (degree(rest, x) >= 4) {
+  while (degree(rest, x) >= 4 && degree(rest, x) <= HIGHEST) {
     const part = quadraticPart(rest, x);
     if (!part) break;
     out.push(part);
@@ -110,6 +110,11 @@ function splitOne(p: Poly, x: number): Poly[] {
   if (!isConstant(rest)) out.push(primitive(rest));
   return out;
 }
+
+/** Above this degree nobody looks for quadratic factors: every candidate takes a long division. */
+const HIGHEST = 200;
+/** Digits, in base two, of the largest numbers that candidates for a root are tried with. */
+const LONGEST = 12_000;
 
 /** Every whole number that divides n, or none when there are too many to try. */
 function divisors(n: bigint): bigint[] {
@@ -135,8 +140,11 @@ export function rationalRoots(p: Poly, x: number): R.Rat[] {
   for (const d of bottoms) {
     for (const size of tops) {
       if (R.gcd(size, d) !== 1n) continue;
+      // 3 to the 100000th power is too long a number to try out, 1 to any power is not
+      const grows = size > 1n || d > 1n;
+      if (grows && (R.bits(size) + R.bits(d)) * cs.length > LONGEST) continue;
       for (const n of [size, -size]) {
-        spend();
+        spend(cs.length);
         // c0 d^k + c1 n d^(k-1) + ... + ck n^k
         let value = 0n;
         let scale = 1n;
@@ -190,14 +198,17 @@ function splitMany(p: Poly, vars: readonly number[]): Poly[] {
     const line = minus(scaled(times(a, variable(x, p[0].e.length)), 2n), minus(root, b));
     const content = coefficientsIn(line, x).reduce<Poly>((g, k) => gcd(g, k), []);
     const one = primitive(divide(line, content)!);
-    return [one, primitive(divide(p, one)!)];
+    const other = divide(p, one);
+    // with very large numbers a common part can go unnoticed, and then the line does not fit
+    if (other) return [one, primitive(other)];
   }
   if (vars.length === 2) {
     const total = p[0].e.reduce((a, b) => a + b);
     if (p.every((t) => t.e.reduce((a, b) => a + b) === total)) {
       // x^3 - y^3 factors the way x^3 - 1 does
       const [x, y] = vars;
-      const parts = splitOne(collect(p.map((t) => ({ e: t.e.map((k, i) => (i === y ? 0 : k)), c: t.c }))), x);
+      const without = p.map((t) => ({ e: t.e.map((k, i) => (i === y ? 0 : k)), c: t.c }));
+      const parts = splitOne(collect(without), x);
       if (parts.length > 1) {
         return parts.map((q) => {
           const d = degree(q, x);

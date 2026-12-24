@@ -5,6 +5,31 @@ import { add, cover, type Bracket, type Sign, type Tok, type Wrap } from './toke
 /** Reads LaTeX the way MathLive writes it, and most of what people paste. */
 export const readLatex = (src: string): Tok[] => new Reader(src).list('end');
 
+/** Where the pieces of a line are, for those who want to put something around them. */
+export interface Trace {
+  /** Where signs, and braces or commands around them, start and end. */
+  starts: Set<number>;
+  ends: Set<number>;
+  /** Commands that belong to what they contain, `\mathrm{loss}`, by where their content starts. */
+  wraps: Map<number, { a: number; b: number; end: number }>;
+  /** Where an argument without braces starts: the 2 in `x^2`. */
+  bare: Set<number>;
+  /** Exponents, subscripts and primes: from where to where. */
+  scripts: Map<number, number>;
+}
+
+export function traceLatex(src: string): Trace {
+  const trace: Trace = {
+    starts: new Set(),
+    ends: new Set(),
+    wraps: new Map(),
+    bare: new Set(),
+    scripts: new Map()
+  };
+  new Reader(src, trace).list('end');
+  return trace;
+}
+
 type End = 'end' | '}' | ']' | 'cell';
 
 const set = (names: string): ReadonlySet<string> => new Set(names.split(' '));
@@ -33,6 +58,8 @@ const STYLED: ReadonlyMap<string, number> = new Map([
   ['fcolorbox', 2]
 ]);
 const NAMED = set('mathrm mathit mathsf mathtt operatorname');
+/** How wide a space is: the `3mu` of `\kern3mu`. */
+const WIDTH = /^\s*-?[\d.]*\s*(mu|em|ex|pt|px|cm|mm|in|pc)?/;
 const TEXT = set(
   'text textrm textbf textit texttt textsf textup textmd textsl textsc textnormal mbox hbox'
 );
@@ -56,7 +83,10 @@ class Reader {
   private wrap: Wrap | null = null;
   private out: Tok[] = [];
 
-  constructor(private readonly src: string) {}
+  constructor(
+    private readonly src: string,
+    private readonly trace?: Trace
+  ) {}
 
   /** Everything up to what ends the list, which is left for the caller. */
   list(end: End): Tok[] {
@@ -82,8 +112,13 @@ class Reader {
   }
 
   private push(sign: Sign, a: number): void {
-    add(this.out, { ...sign, a, b: this.i, gap: this.gap, wrap: this.wrap });
+    const { trace, i } = this;
+    add(this.out, { ...sign, a, b: i, gap: this.gap, wrap: this.wrap });
     this.gap = false;
+    if (!trace) return;
+    trace.starts.add(a);
+    trace.ends.add(i);
+    if ("^_'".includes(this.src[a])) trace.scripts.set(a, i);
   }
 
   private unknown(what: string, a: number): void {
@@ -98,6 +133,11 @@ class Reader {
 
   private blanks(): void {
     while (/\s/.test(this.src[this.i] ?? '')) this.i++;
+  }
+
+  /** The next character, whatever it is. Empty at the end of the line. */
+  private take(): string {
+    return this.i < this.src.length ? this.src[this.i++] : '';
   }
 
   // ---------------------------------------------------------------- one sign
@@ -213,7 +253,7 @@ class Reader {
   private small(up: boolean, a: number): void {
     let text = '';
     this.i = a;
-    for (let s = smallAt(this.src[a]); s?.up === up; s = smallAt(this.src[this.i] ?? '')) {
+    for (let s = smallAt(this.src[a]); s?.up === up; s = smallAt(this.src[this.i])) {
       text += s.plain;
       this.i++;
     }
@@ -237,6 +277,7 @@ class Reader {
     if (this.i >= src.length || src[this.i] === '}' || src[this.i] === '&') {
       this.push({ t: 'hole' }, this.i);
     } else {
+      this.trace?.bare.add(this.i);
       this.one();
     }
     this.out = out;
@@ -253,13 +294,11 @@ class Reader {
 
   /** What is in the braces that just opened belongs to the list around them. */
   private inside(a: number): void {
-    const own: Wrap = { a, b: this.src.length, up: this.wrap };
-    this.wrap = own;
-    while (!this.over('}')) this.next();
-    if (this.src[this.i] === '}') this.i++;
-    else this.out.push(this.unclosed());
-    own.b = this.i;
-    this.wrap = own.up;
+    this.wrapped(a, () => {
+      while (!this.over('}')) this.next();
+      if (this.src[this.i] === '}') this.i++;
+      else this.out.push(this.unclosed());
+    });
   }
 
   /** The same for the argument of a command that started at `a`. */
@@ -269,26 +308,42 @@ class Reader {
       this.i++;
       return this.inside(a);
     }
+    this.trace?.bare.add(this.i);
+    this.wrapped(a, () => this.one());
+  }
+
+  private wrapped(a: number, read: () => void): void {
     const own: Wrap = { a, b: this.src.length, up: this.wrap };
     this.wrap = own;
-    this.one();
+    read();
     own.b = this.i;
     this.wrap = own.up;
+    this.trace?.starts.add(a);
+    this.trace?.ends.add(own.b);
+  }
+
+  /** A command that is part of the letters in it: a font, an arrow on top. */
+  private dressed(a: number): void {
+    this.blanks();
+    const width = this.src[this.i] === '{' ? 1 : 0;
+    const from = this.i + width;
+    this.clear(a);
+    this.trace?.wraps.set(from, { a, b: this.i, end: this.i - width });
   }
 
   /** The text of an argument that is not math: a color, a length, words. */
   private raw(open = '{', close = '}'): string {
     this.blanks();
     const { src } = this;
-    if (src[this.i] !== open) return open === '{' ? (src[this.i++] ?? '') : '';
+    if (src[this.i] !== open) return open === '{' ? this.take() : '';
     const from = ++this.i;
-    for (let depth = 1; this.i < src.length; this.i++) {
-      const c = src[this.i];
-      if (c === '\\') this.i++;
+    for (let depth = 1; this.i < src.length; ) {
+      const c = this.take();
+      if (c === '\\') this.take();
       else if (c === open) depth++;
-      else if (c === close && --depth === 0) break;
+      else if (c === close && --depth === 0) return src.slice(from, this.i - 1);
     }
-    return src.slice(from, this.i++);
+    return src.slice(from);
   }
 
   // ---------------------------------------------------------------- commands
@@ -307,7 +362,7 @@ class Reader {
       return;
     }
     if (LOOKS.has(name)) return;
-    if (CLEAR.has(name)) return this.clear(a);
+    if (CLEAR.has(name)) return this.dressed(a);
     if (NAMED.has(name)) return this.named(name, a);
     if (TEXT.has(name)) return this.words(this.raw(), a);
     const skip = STYLED.get(name);
@@ -316,11 +371,20 @@ class Reader {
       return this.clear(a);
     }
     const mark = ACCENTS.get(name);
-    if (mark) return this.push({ t: 'accent', mark, list: this.argument() }, a);
+    if (mark) return this.marked(mark, a);
     if (/^(left|mleft|[bB]igg?l)$/.test(name)) return this.delimiter('open', a);
     if (/^(right|mright|[bB]igg?r)$/.test(name)) return this.delimiter('close', a);
     if (/^(middle|[bB]igg?m?)$/.test(name)) return this.delimiter(null, a);
     this.special(name, a);
+  }
+
+  /** `\hat{x}`. The mark in `\hat{y_i}` is on the y alone: an entry of `\hat{y}`. */
+  private marked(mark: string, a: number): void {
+    const list = this.argument();
+    const [letter, below] = list;
+    const isEntry = list.length === 2 && below.t === 'script' && !below.up;
+    this.push({ t: 'accent', mark, list: isEntry ? [letter] : list }, a);
+    if (isEntry) add(this.out, { ...below, b: this.i, wrap: null });
   }
 
   private special(name: string, a: number): void {
@@ -370,7 +434,7 @@ class Reader {
       case 'mkern':
       case 'hskip':
       case 'mskip':
-        this.i += /^\s*-?[\d.]*\s*(mu|em|ex|pt|px|cm|mm|in|pc)?/.exec(this.src.slice(this.i))![0].length;
+        this.i += WIDTH.exec(this.src.slice(this.i))![0].length;
         this.gap = true;
         return;
       case 'phantom':
@@ -402,7 +466,7 @@ class Reader {
     if (glued && this.src[this.i] === '*') this.i++;
     const { out } = this;
     const start = out.length;
-    this.clear(a);
+    this.dressed(a);
     for (let i = start; i < out.length; i++) {
       let end = i;
       let name = '';
@@ -431,16 +495,16 @@ class Reader {
   private delimiter(side: 'open' | 'close' | null, a: number): void {
     this.blanks();
     const { src } = this;
+    if (this.i >= src.length) return this.push({ t: 'hole' }, a);
     let sign: Sign | undefined;
     if (src[this.i] === '\\') {
       const from = ++this.i;
       while (/[a-zA-Z]/.test(src[this.i] ?? '')) this.i++;
-      if (this.i === from) this.i++;
+      if (this.i === from) this.take();
       sign = COMMANDS.get(src.slice(from, this.i));
     } else {
-      sign = CHARS.get(src[this.i]);
-      if (src[this.i] === '.') sign = { t: 'open', kind: '.' };
-      this.i++;
+      const char = this.take();
+      sign = char === '.' ? { t: 'open', kind: '.' } : CHARS.get(char);
     }
     const kind = sign && kindOf(sign);
     if (!kind) this.unknown('this kind of bracket', a);

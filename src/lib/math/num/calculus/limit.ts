@@ -36,7 +36,7 @@ export function limit(f: Fn, a: number, side?: 1 | -1): number {
     return follow(f, way)?.value ?? NaN;
   }
   const far = 2 ** Math.floor(Math.log2(Math.max(1, Math.abs(a))) - 1);
-  const close = a === 0 ? 2 ** -1022 : 2 ** Math.ceil(Math.log2(Math.abs(a)) - 50);
+  const close = a === 0 ? 2 ** -1022 : 2 ** Math.max(-1022, Math.ceil(Math.log2(Math.abs(a)) - 50));
   const from = (sign: 1 | -1) =>
     follow(f, { at: (h) => a + sign * h, far, close, between: BETWEEN });
   if (side) return from(side)?.value ?? NaN;
@@ -87,7 +87,7 @@ function follow(f: Fn, way: Way): Arrival | null {
   for (let h = way.far; h >= way.close && s.length < 48; h /= 2) s.push(f(way.at(h)));
   if (s.slice(-8).every((y) => y !== y)) return null;
 
-  const tries = WINDOWS.filter((n, i) => i === 0 || WINDOWS[i - 1] < s.length).map((n) => {
+  const tries = WINDOWS.filter((_, i) => i === 0 || WINDOWS[i - 1] < s.length).map((n) => {
     const seen = s.slice(0, n);
     return { n: seen.length, run: seen.slice(1 + seen.findLastIndex((y) => !Number.isFinite(y))) };
   });
