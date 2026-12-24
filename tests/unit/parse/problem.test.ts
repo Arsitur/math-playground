@@ -240,7 +240,7 @@ describe('nothing breaks it', () => {
           const [a, b] = parsed.at ?? [0, 0];
           expect(a >= 0 && a <= b && b <= src.length, `${a} to ${b}`).toBe(true);
         }
-        definedNames(src, format);
+        definedNames(src, { format });
         textToLatex(src);
         paint(src, [{ at: [0, src.length], color: 'red' }, { at: [1, 2], id: 'a' }]);
       }),

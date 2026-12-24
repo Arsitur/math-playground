@@ -8,6 +8,8 @@ import { ratio } from './change';
 import type { Compiler } from './compile';
 import type { Locals, Run } from './entry';
 import type { Env } from './frame';
+import { withoutI } from './identity';
+import { reread } from './reread';
 import { both, looseVector, plainNumber, tidy } from './values';
 
 export function negative(c: Compiler, a: Code): Code {
@@ -25,6 +27,13 @@ export function binary(c: Compiler, node: Bin, env: Env): Code {
   }
   if (node.a.k === 'sym' && node.a.name === 'nabla' && (node.op === 'dot' || node.op === 'cross')) {
     return flowOf(c, node.b, node.op, env);
+  }
+  const kind = (n: Node) => c.kind(n, env);
+  const meant = reread(node, { kind, inputs: (n) => c.inputs(n, env) });
+  if (meant !== node) return c.code(meant, env);
+  if (!env.names.has('I') && !c.host.lookup('I', env.line)) {
+    const plain = withoutI(node, kind);
+    if (plain !== node) return c.code(plain, env);
   }
   const a = c.code(node.a, env);
   const b = c.code(node.b, env);

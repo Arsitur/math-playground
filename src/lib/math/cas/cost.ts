@@ -1,7 +1,7 @@
 /** How much there is to read: about one for every sign on the paper. */
 
 import { walk, type Node } from '../ast';
-import { builtin, CONSTANTS, GREEK } from '../names';
+import { builtin, CONSTANTS, GREEK, spelled } from '../names';
 
 /** Something still to be worked out. Any actual answer is better, however long. */
 const UNWORKED = 1000;
@@ -12,7 +12,7 @@ const isSum = (n: Node): boolean => (n.k === 'bin' && (n.op === '+' || n.op === 
 const isGreek = (name: string): boolean => GREEK.has(name.toLowerCase()) || name === 'infinity';
 
 function nameCost(name: string): number {
-  return name
+  return spelled(name)
     .split('_')
     .reduce((t, part) => t + (isGreek(part) ? 1 : isGreek(part.slice(1)) ? 2 : part.length), 0);
 }

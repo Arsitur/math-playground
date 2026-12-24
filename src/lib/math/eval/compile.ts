@@ -1,11 +1,21 @@
-import { callBelow, children, flatName, sym, walk, type CmpOp, type Hanging, type Node } from '../ast';
+import {
+  callBelow,
+  children,
+  flatName,
+  sym,
+  walk,
+  type CmpOp,
+  type Fun,
+  type Hanging,
+  type Node
+} from '../ast';
 import { builtin, isNudge } from '../names';
 import type { Ctx } from '../num/builtins';
 import { factorial, length, size } from '../num/ops';
 import { complex, list, MathError, vector, type FnValue, type Value } from '../value';
 import { arithmetic, binary, cases, compare, dots, logic, mat, negative, side, vec } from './arithmetic';
 import { everyMember, isBorrowed, pinned, placeIn } from './axis';
-import { derivative, integral, limit, prime, quantityPrime } from './calculus';
+import { derivative, integral, limit, prime } from './calculus';
 import { change } from './change';
 import { builtinValue, call, hanging, lambda } from './calls';
 import { constant, mix, speed, spread, Writer, type Code, type Js } from './code';
@@ -17,15 +27,20 @@ import {
   reaching,
   throughName,
   Trouble,
+  withInput,
   withName,
   type Env,
   type Host,
   type Local
 } from './frame';
 import { fold } from './gather';
+import { inputsOf, kindOf, type Inputs, type Kind } from './kinds';
 import { beside, overAxes } from './place';
+import { applied, combined } from './functions';
 import { series } from './series';
+import { meant } from './sides';
 import { index, terms } from './terms';
+import { slopeOfAll } from './unfold';
 import { howManyInputs, numberAt, plainNumber, spreadOut, textOf } from './values';
 
 type Filler = (out: Float64Array) => void;
@@ -60,6 +75,8 @@ class KeptValue implements Kept {
   }
 }
 
+const localsOf = (env: Env): Inputs => ({ has: (name) => env.names.has(name) });
+
 const EMPTY: ReadonlyMap<string, Entry | null> = new Map();
 const NEVER_NUMBERS = new Set(['vec', 'mat', 'list', 'dots', 'str', 'fun', 'cmp', 'logic']);
 
@@ -88,6 +105,8 @@ export class Compiler {
 
   readonly nudges = new Map<string, () => number>();
   readonly still = new Set<string>();
+  readonly held = new Set<string>();
+  readonly unwritten = new Set<string>();
   private readonly moving = new Set<string>();
   private readonly procs = new Map<string, Proc>();
   private readonly guards: (() => boolean)[] = [];
@@ -138,7 +157,7 @@ export class Compiler {
       case 'function': {
         const { params } = entry;
         const slots = params.map(() => frame.slot());
-        const inside = params.reduce((all, p, k) => withName(all, p, slots[k]), env);
+        const inside = params.reduce((all, p, k) => withInput(all, p, slots[k]), env);
         const body = line.fn ? this.machine(slots) : this.code(entry.body!, inside);
         return this.done(frame, params.length, body);
       }
@@ -183,6 +202,8 @@ export class Compiler {
         nudges: this.nudges,
         moving: this.moving,
         still: this.still,
+        held: this.held,
+        unwritten: this.unwritten,
         chancy: this.chancy,
         check: () => {
           w.numeric.ok = speed.on && this.guards.every((ok) => ok());
@@ -212,8 +233,8 @@ export class Compiler {
 
   /** `a = b`, `y = x^2`, `x^2 + y^2 < 4`: both sides, and how far apart they are. */
   private equation(env: Env): Bound {
-    const { entry } = this;
-    const { st } = entry;
+    const { entry, host } = this;
+    const { st, line } = entry;
     const { frame } = env;
     let inside = env;
     let ops: readonly CmpOp[] = ['='];
@@ -227,7 +248,7 @@ export class Compiler {
     else if (st.k === 'define' || st.k === 'recur') items = [st.lhs, st.body];
 
     const coords = entry.role === 'relation' ? (entry.coords ?? []) : [];
-    const axes = beside(coords, this.entry.line, this.host);
+    const axes = beside(coords, line, host);
     for (const name of axes.names) inside = withName(inside, name, frame.slot());
     // f(x) = … said twice: the two formulas have to agree for every x
     for (const name of entry.forAll) inside = withName(inside, name, frame.need(name));
@@ -238,9 +259,14 @@ export class Compiler {
       return this.done(frame, 2, code, { slope: this.proc(frame, 2, code) });
     }
 
-    const sides = items.map((item) => side(this, axes.read(item), inside));
+    const names = (name: string) => inside.names.has(name);
+    const { nodes, forAll } = coords.length ? { nodes: items, forAll: [] } : meant(items, line, host, names);
+    for (const name of forAll) inside = withName(inside, name, frame.need(name));
+    const sides = nodes.map((node) => side(this, axes.read(node), inside));
     const gap = this.gap(ops, sides);
-    const more: Partial<Bound> = { sides: { ops, items: sides } };
+    const more: Partial<Bound> = {
+      sides: { ops, items: sides, nodes, forAll: [...entry.forAll, ...forAll] }
+    };
     if (coords.length && ops.length === 1 && ops[0] === '=') {
       // `y = x^2` gives y for every x. For `y = x` both would do, and the last axis is the answer
       search: for (let at = coords.length - 1; at >= 0; at--) {
@@ -325,6 +351,8 @@ export class Compiler {
   private translate(node: Node, env: Env): Code {
     const below = node.k === 'call' ? null : callBelow(node);
     if (below) return hanging(this, node as Hanging, below, env);
+    const whole = this.combined(node, env);
+    if (whole) return lambda(this, whole, env);
     switch (node.k) {
       case 'num':
         return this.number(node.v);
@@ -340,11 +368,11 @@ export class Compiler {
         return binary(this, node, env);
       case 'call':
         return call(this, node, env);
-      case 'prime':
-        return (
-          quantityPrime(this, node.a, node.n, env) ??
-          this.asValue(prime(this, node.a, node.n, env), textOf(node), env)
-        );
+      case 'prime': {
+        const slope = slopeOfAll(node, env.line, this.host, (name) => env.names.has(name), this.held);
+        if (slope) return derivative(this, slope, env);
+        return this.asValue(prime(this, node.a, node.n, env), textOf(node), env);
+      }
       case 'fact':
         return this.each1(this.code(node.a, env), factorial, factorial as (x: number) => number);
       case 'bars':
@@ -390,6 +418,26 @@ export class Compiler {
       case 'hole':
         throw new MathError('Something is still missing here.');
     }
+  }
+
+  /** What something will come to, going by how it is written. */
+  kind(node: Node, env: Env): Kind | undefined {
+    return kindOf(node, env.line, this.host, localsOf(env));
+  }
+
+  /** What the inputs of a function that is written without them are called. */
+  inputs(node: Node, env: Env): readonly string[] {
+    return inputsOf(node, env.line, this.host, localsOf(env));
+  }
+
+  /** `(fg)′`, `f(g)`: a function made of others. */
+  combined(node: Node, env: Env): Fun | undefined {
+    return combined(node, env.line, this.host, localsOf(env));
+  }
+
+  /** `f` where only a quantity makes sense. */
+  applied(node: Node, env: Env): Node {
+    return applied(node, env.line, this.host, localsOf(env));
   }
 
   number(x: number): Code {
@@ -700,14 +748,14 @@ export class Compiler {
     this.procs.set(key, unfinished);
     const frame = new Frame();
     const names = new Map<string, Local>();
-    for (const p of entry.params) names.set(p, { slot: frame.slot(), base: env.level });
+    for (const p of entry.params) names.set(p, { slot: frame.slot(), base: env.level, any: true });
     if (sequence) frame.slot();
     const passed = new Map<string, number>();
     for (const [here, there] of given) {
       const slot = frame.slot();
       passed.set(here, slot);
-      const { base, shallow } = env.names.get(here)!;
-      names.set(there, { slot, base, shallow });
+      const { base, shallow, any } = env.names.get(here)!;
+      names.set(there, { slot, base, shallow, any });
     }
     const { level, folded, only, opened } = env;
     const inside: Env = { line: entry.line, frame, names, level, folded, only, opened };

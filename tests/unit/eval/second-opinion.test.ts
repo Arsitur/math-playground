@@ -9,7 +9,8 @@ import { Sheet } from './sheet';
  * the formula it gives while nobody has said what `x` is.
  *
  * Names mean on the inside what they mean outside: with `q = x^2` and `f(x) = x + q`, `f(3)` is
- * 3 + 9. Only what `∂/∂x` moves does not reach any further.
+ * 3 + 9. Only what `∂/∂x` moves does not reach any further, unless it finds no `x` at all where it
+ * looks: then it is `d/dx`.
  */
 
 type E =
@@ -133,7 +134,7 @@ class Opinion {
           }
           // ∂q/∂x is about what q itself is made of
           const body = e.body.k === 'name' && e.body.name === 'q' ? this.board.q : e.body;
-          return slope((x) => this.of(body, inside, new Map(free).set(v, x)), at);
+          if (mentions(body, v)) return slope((x) => this.of(body, inside, new Map(free).set(v, x)), at);
         }
         return slope((x) => this.of(e.body, new Map(env).set(v, x), free), at);
       }
@@ -153,10 +154,30 @@ class Opinion {
   }
 }
 
+/** Whether `name` stands in there and means the one outside. */
 function mentions(e: E, name: string): boolean {
-  if (e.k === 'name') return e.name === name;
-  if (e.k === 'beside' && e.name === name) return true;
-  return Object.values(e).some((part) => typeof part === 'object' && mentions(part as E, name));
+  switch (e.k) {
+    case 'num':
+      return false;
+    case 'name':
+      return e.name === name;
+    case 'op':
+      return mentions(e.a, name) || mentions(e.b, name);
+    case 'beside':
+      return e.name === name || mentions(e.a, name);
+    case 'here':
+      return name === 'x' || mentions(e.body, name);
+    case 'sum':
+      return name !== 'n' && mentions(e.body, name);
+    case 'deriv':
+      return mentions(e.at, name) || (e.v !== name && mentions(e.body, name));
+    case 'int':
+    case 'grow':
+    case 'at':
+      return mentions(e.to, name) || (e.v !== name && mentions(e.body, name));
+    default:
+      return mentions(e.a, name);
+  }
 }
 
 let inside = 0;

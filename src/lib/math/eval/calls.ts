@@ -21,10 +21,10 @@ import { mix, type Code } from './code';
 import { changedBy, changeOf } from './change';
 import type { Compiler } from './compile';
 import type { Proc, Run } from './entry';
-import { withName, type Env } from './frame';
+import { withInput, type Env } from './frame';
 import { fold } from './gather';
 import { scan } from './scan';
-import { atBar, isCalled, slopeFunction } from './unfold';
+import { atBar, isCalled, slopeFunction, slopeOfAll, wordBehind } from './unfold';
 import { howManyInputs, looseVector, plainNumber, spreadOut, textOf, undo } from './values';
 
 /** What `a(b)` is: a call, a product, or something that shows only when it is run. */
@@ -38,7 +38,8 @@ function natureOf(c: Compiler, { f, args }: Call, env: Env): 'call' | 'product' 
   if (f.k !== 'sym' && f.k !== 'index') return 'call';
   const name = flatName(f);
   if (name === null || isLocal(name)) return 'later';
-  if (known(name)?.role === 'value') return 'later';
+  const entry = known(name);
+  if (entry?.role === 'value' && !wordBehind(name, entry)) return 'later';
   if (name === 'nabla' || changedBy(c, { k: 'call', f, args }, env)) return 'call';
   return isCalled(f, args.length, isLocal, known) ? 'call' : 'product';
 }
@@ -59,14 +60,21 @@ export function hanging(c: Compiler, node: Hanging, below: Call, env: Env): Code
 export function call(c: Compiler, node: Call, env: Env): Code {
   const { f, args } = node;
   if (node.maybe && natureOf(c, node, env) === 'product') return c.code(asProduct(node), env);
-  if (f.k === 'prime') return apply(c, prime(c, f.a, f.n, env), textOf(f), args, env);
+  const whole = c.combined(f, env);
+  if (whole) return apply(c, onTheSpot(c, whole, env), textOf(f), args, env);
+  if (f.k === 'prime') {
+    const slope = slopeOfAll(f, env.line, c.host, (name) => env.names.has(name), c.held);
+    if (!slope) return apply(c, prime(c, f.a, f.n, env), textOf(f), args, env);
+    const there: Fun = { k: 'fun', params: [slope.v], body: slope };
+    return apply(c, onTheSpot(c, there, env), 'This slope', args, env);
+  }
   if (f.k === 'call' && f.f.k === 'sym' && f.f.name === 'nabla') {
     return apply(c, gradient(c, f.args[0], env), '∇', args, env);
   }
   if (f.k === 'sym' && f.name === 'nabla') return gradientHere(c, args[0], env);
   if (f.k === 'bin' && f.op === '^') return powered(c, node, f, env);
   if (isAtPlace(node)) {
-    const plain = atBar(node, env.line, c.host, (name) => env.names.has(name));
+    const plain = atBar(node, env.line, c.host, (name) => env.names.has(name), c.held);
     if (plain !== node) return c.code(plain, env);
   }
   if (f.k === 'fun') return apply(c, onTheSpot(c, f, env), 'This function', args, env);
@@ -81,7 +89,7 @@ export function call(c: Compiler, node: Call, env: Env): Code {
   if (env.names.has(name)) return dynamic(c, c.name(name, env), node, env);
 
   const entry = c.host.lookup(name, env.line);
-  if (entry) {
+  if (entry && !wordBehind(name, entry)) {
     if (entry.role === 'function') return apply(c, c.procOf(entry, env), name, args, env);
     if (entry.role === 'number' || entry.role === 'running') {
       throw new MathError(`${name} is a number, not a function.`);
@@ -104,7 +112,7 @@ export function call(c: Compiler, node: Call, env: Env): Code {
       return arithmetic(c, '-', after, c.code(whole, env));
     }
   }
-  // a function nobody has written yet
+  c.unwritten.add(name);
   return mix([c.open(name, env), ...args.map((a) => c.code(a, env))], () => NaN);
 }
 
@@ -211,7 +219,7 @@ export function lambda(c: Compiler, node: Fun, env: Env): Code {
   let inside = env;
   const slots = node.params.map((p) => {
     const slot = env.frame.slot();
-    inside = withName(inside, p, slot);
+    inside = withInput(inside, p, slot);
     return slot;
   });
   const body = c.without(slots, c.code(node.body, inside));

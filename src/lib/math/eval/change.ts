@@ -1,12 +1,13 @@
 import { flatName, sym, walk, type Bin, type Node } from '../ast';
 import { isNudge } from '../names';
 import { arithmetic } from './arithmetic';
-import { derivative } from './calculus';
+import { derivative, seenFrom } from './calculus';
 import type { Compiler } from './compile';
 import type { Code } from './code';
 import type { Entry } from './entry';
 import { atRest, type Env } from './frame';
-import { applied, isChangeOf, ratioIn } from './unfold';
+import { isChangeOf } from './reread';
+import { placeNamed, ratioIn } from './unfold';
 import { numberAt } from './values';
 
 /**
@@ -33,18 +34,20 @@ export function change(c: Compiler, name: string, env: Env): Code | undefined {
     const moves = c.moves(on, up(env));
     return moves ? difference(c, sym(name), env) : c.open(`d${name}`, env);
   }
-  return changing(c, applied(sym(name), env.line, c.host), on, env);
+  return changing(c, c.applied(sym(name), env), on, env);
 }
 
-/** Everything a definition depends on, its inputs included. */
+/** Everything a definition depends on, its inputs included, also those of `h = f + g`. */
 function follows(c: Compiler, entry: Entry, env: Env): ReadonlyMap<string, Entry | null> {
   const { on } = c.use(entry);
-  const inputs = entry.params.map((p) => [p, c.host.lookup(p, env.line) ?? null] as const);
+  const params = entry.role === 'function' ? entry.params : c.inputs(sym(entry.name!), env);
+  const inputs = params.map((p) => [p, c.host.lookup(p, env.line) ?? null] as const);
   return new Map([...inputs, ...on]);
 }
 
 /** `d(x^2)`: what an expression changes by. */
-export function changeOf(c: Compiler, node: Node, env: Env): Code {
+export function changeOf(c: Compiler, inside: Node, env: Env): Code {
+  const node = c.applied(inside, env);
   const on = new Map(c.code(node, env).on);
   walk(node, (n) => {
     const name = flatName(n);
@@ -103,9 +106,13 @@ export function changedBy(c: Compiler, node: Node, env: Env): Node | undefined {
   return node.args[0];
 }
 
+/** Whether it stands for something here, if only for an entry of a vector. */
+const isKnown = (c: Compiler, name: string, env: Env): boolean =>
+  env.names.has(name) || !!c.host.lookup(name, env.line) || !!placeNamed(name, seenFrom(c, env));
+
 /** Whether there is an actual `dx` here: somebody gave one, or something below `x` moves. */
 function hasSize(c: Compiler, nudge: string, env: Env): boolean {
-  if (env.names.has(nudge) || c.host.lookup(nudge, env.line)) return true;
+  if (isKnown(c, nudge, env)) return true;
   const name = nudge.slice(1);
   const entry = env.names.has(name) ? undefined : c.host.lookup(name, env.line);
   if (entry?.role !== 'value' && entry?.role !== 'function') return entry?.role === 'running';
@@ -121,9 +128,10 @@ export function ratio(c: Compiler, node: Bin, env: Env): Code | undefined {
   if (!found) return undefined;
   const { of, top, below, order } = found;
   const v = below.slice(1);
-  const known = (name: string) => env.names.has(name) || !!c.host.lookup(name, env.line);
+  const known = (name: string) => isKnown(c, name, env);
   if (hasSize(c, below, env)) {
-    const nudge = c.name(below, atRest(env));
+    const step = placeNamed(below, seenFrom(c, env))?.node ?? sym(below);
+    const nudge = c.code(step, atRest(env));
     if (!nudge.reads.length && !nudge.axes.length) {
       c.nudges.set(below, () => numberAt(nudge.run([]), 0));
     }

@@ -1,14 +1,15 @@
-import { COUNTING, flatName, walk, type Node, type Span } from '../ast';
+import { call, COUNTING, flatName, walk, type Node, type Span } from '../ast';
 import { freeNames } from '../cas';
-import { pattern, recognize } from '../discover';
-import { formatNumber } from '../format';
-import { isNudge } from '../names';
+import { isMet, pattern, recognize } from '../discover';
+import { formatNumber, isNowhere, nameOf } from '../format';
+import { builtin, isNudge, spelled } from '../names';
+import { largeIn, writeLarge } from '../num/large';
 import { area, isBody, perimeter } from '../num/shapes';
 import { toLatex } from '../parse';
-import { isShape, list, type Shape } from '../value';
-import type { Hint, Line, Part, Problem, Reading } from '../world-types';
+import { isFn, isShape, list, type Shape } from '../value';
+import type { Hint, Line, Part, Problem, Reading, Verdict } from '../world-types';
 import { snapshot } from './axis';
-import { verdictOf } from './claims';
+import { aboutFunctions, verdictOf } from './claims';
 import { Adder } from './code';
 import type { Entry } from './entry';
 import {
@@ -17,29 +18,35 @@ import {
   isTooLong,
   numberFrom,
   sizeOf,
-  withConstant
+  withConstant,
+  writtenOut
 } from './formula';
 import { Trouble } from './frame';
+import { asFunction } from './functions';
+import { kindOf } from './kinds';
+import { isAboutArrays, tryMatrices } from './matrices';
 import { hasFactor } from './place';
 import { plotted } from './plot';
 import { firstTerm } from './sequence';
-import { isChangeOf } from './unfold';
+import { isChangeOf } from './reread';
+import { isAboutKnown, literal } from './roles';
 import type { Info, World } from './world';
 
 /** What the board has to say about a line, in the form the page shows it. */
 export function readingOf(world: World, info: Info, quick: boolean): Reading {
   const { id, rev, parsed, entries } = info;
   if (!parsed.ok) {
-    if (parsed.why !== 'syntax') return { id, rev, state: parsed.why, parts: [] };
-    const { message, at } = parsed;
-    return { id, rev, state: 'error', problem: { message, at }, parts: [] };
+    const { why, message, at } = parsed;
+    if (why === 'empty') return { id, rev, state: why, parts: [] };
+    return { id, rev, state: why === 'syntax' ? 'error' : why, problem: { message, at }, parts: [] };
   }
   for (const entry of entries) world.settle(entry);
   const failed = entries.find((e) => e.error);
   if (failed) return { id, rev, state: 'error', problem: problemOf(failed), parts: [] };
 
-  const missing = [...new Set(entries.flatMap(missingIn))];
   const parts = entries.map((entry) => partFor(world, entry, quick));
+  const open = entries.flatMap((entry, k) => (parts[k].verdict ? [] : missingIn(entry)));
+  const missing = [...new Set(open.map(spelled))];
   if (!missing.length) return { id, rev, state: 'ok', parts };
   const names = missing.join(', ');
   const message = `${names} ${missing.length === 1 ? 'has' : 'have'} no value yet.`;
@@ -68,9 +75,26 @@ function placeOf({ st }: Entry, name: string | undefined): Span | undefined {
 /** Names that keep a line from saying anything. In a claim, an open name stands for any number. */
 function missingIn(entry: Entry): readonly string[] {
   const { role, missing, line } = entry;
-  if (role === 'claim') return [];
+  if (role === 'claim') return missing.filter((name) => isUnwritten(entry, name));
   if (role === 'show' && line.coords) return missing.filter((name) => !line.coords!.includes(name));
   return missing;
+}
+
+/** Whether a name without a value is used as a function, here or in something this is built on. */
+function isUnwritten(entry: Entry, name: string, seen = new Set<Entry>()): boolean {
+  if (seen.has(entry)) return false;
+  seen.add(entry);
+  if (entry.bound?.unwritten.has(name)) return true;
+  return [...entry.deps].some((dep) => isUnwritten(dep, name, seen));
+}
+
+/** `norm(v) = |v_1| + |v_2|` is perhaps meant to be another norm than the one that is there. */
+function notesOnNorm({ st, rival }: Entry, verdict?: Verdict): string[] | undefined {
+  if (st.k !== 'define' || st.name !== 'norm' || rival || !isAboutKnown(st)) return undefined;
+  if (verdict?.is === 'always' || verdict?.is === 'true' || isAboutArrays(st.body)) return undefined;
+  const used = new Set([...freeNames(st.body)].map((name) => name.split('_', 1)[0]));
+  const isOther = st.params!.every((param) => used.has(param));
+  return isOther ? ['norm is the length, so another norm needs a name of its own'] : undefined;
 }
 
 function partFor(world: World, entry: Entry, quick: boolean): Part {
@@ -88,6 +112,7 @@ function partFor(world: World, entry: Entry, quick: boolean): Part {
 
     case 'function': {
       const part: Part = { kind: 'function', name, params: [...entry.params], axes: [] };
+      if (builtin(name!)) part.notes = [`replaces the built-in ${name}`];
       return quick ? part : { ...part, exact: clearer(world, entry, entry.params) };
     }
 
@@ -96,7 +121,11 @@ function partFor(world: World, entry: Entry, quick: boolean): Part {
 
     case 'claim': {
       const axes = bound?.axes.map(snapshot) ?? [];
-      return { kind: 'claim', axes, verdict: verdictOf(world, entry, quick) };
+      const functions = missingIn(entry);
+      const verdict = functions.length
+        ? aboutFunctions(world, entry, functions, quick)
+        : verdictOf(world, entry, quick);
+      return { kind: 'claim', axes, verdict, notes: notesOnNorm(entry, verdict) };
     }
 
     case 'relation':
@@ -125,7 +154,7 @@ function partFor(world: World, entry: Entry, quick: boolean): Part {
         if (quick) return part;
         return { ...part, exact: clearer(world, entry), hint: patternOf(world, entry) };
       }
-      const notes = notesOnNudges(entry);
+      const notes = [...notesOnNudges(entry), ...notesOnHeld(entry)];
       if (axes.length) return familyPart(world, entry, { ...part, notes }, quick);
       return valuePart(world, entry, { ...part, notes }, quick);
     }
@@ -142,7 +171,13 @@ function valuePart(
   value = entry.value
 ): Part {
   const { body, line } = entry;
+  if (typeof value === 'number' && !Number.isFinite(value)) return endlessPart(world, entry, part, value);
+  if (typeof value === 'number' && [...entry.deps].some(isPole)) return { ...part, value: NaN };
   const said: Part = { ...part, value };
+  if (value !== undefined && isNowhere(value) && !quick) {
+    said.notes = [...(part.notes ?? []), ...notesOnInverses(world, entry)];
+  }
+  if (isFn(value) && body && !quick) return { ...said, exact: ruleOf(world, entry, body) };
   if (isShape(value)) said.total = totalOfShapes([value]);
   if (!quick && body && isAboutChange(world, line, body)) {
     const formula = clearerTree(world, entry);
@@ -155,6 +190,69 @@ function valuePart(
   const typed = body && !hidesAFormula(body, () => true) && !hasSum(body);
   const hint = typed ? undefined : recognize(value);
   return hint ? { ...said, hint } : said;
+}
+
+/** `1/0` has no value, and `200!` is only too large. What heads for infinity is infinite. */
+function endlessPart(world: World, entry: Entry, part: Part, value: number): Part {
+  const said: Part = { ...part, value };
+  if (isAboutInfinity(entry)) return said;
+  const tree = writtenOut(world, entry);
+  const large = tree && largeIn(tree, (node) => numberFrom(world, node, entry));
+  if (large) {
+    if (large.ln > MOST_LN) return { ...said, value: large.sign * Infinity, exact: writeLarge(large).latex };
+    // 200!/198! is no large number at all, and algebra knows it to the last digit
+    const small = formulaOf(world, entry, { numbers: true });
+    if (small?.k === 'num') return { ...said, value: small.v };
+    return { ...said, value: large.sign * Math.exp(large.ln), exact: small && toLatex(small) };
+  }
+  if (large === null || Number.isNaN(value)) return { ...said, value: NaN };
+  return { ...said, value: NaN, notes: [...(part.notes ?? []), 'too large, or divided by 0'] };
+}
+const MOST_LN = Math.log(Number.MAX_VALUE);
+
+/** Whether something in it, or behind it, may go on for ever: `∞`, a limit, an area. */
+function isAboutInfinity(entry: Entry, seen = new Set<Entry>()): boolean {
+  if (seen.has(entry)) return false;
+  seen.add(entry);
+  let found = false;
+  if (entry.body) {
+    walk(entry.body, (n) => {
+      if (n.k === 'lim' || n.k === 'int' || (n.k === 'sym' && n.name === 'infinity')) found = true;
+      return !found;
+    });
+  }
+  return found || [...entry.deps].some((dep) => isAboutInfinity(dep, seen));
+}
+
+/** `y = 1/x` where `x` is 0. Then `1/y` is not 0. */
+const isPole = (entry: Entry): boolean =>
+  entry.role === 'value' &&
+  typeof entry.value === 'number' &&
+  Math.abs(entry.value) === Infinity &&
+  !isAboutInfinity(entry);
+
+/** Why `A^{-1}` is not there. */
+function notesOnInverses(world: World, entry: Entry): string[] {
+  const { body, line } = entry;
+  const turned: Node[] = [];
+  walk(body!, (n) => {
+    const isPower = n.k === 'bin' && n.op === '^' && (literal(n.b) ?? 0) < 0;
+    if (isPower && kindOf(n.a, line, world) === 'matrix') turned.push(n.a);
+    if (n.k === 'call' && flatName(n.f) === 'inv') turned.push(n.args[0]);
+  });
+  const isFlat = turned.some((matrix, k) => {
+    const size = world.aside(entry, `size ${k}`, () => ({ k: 'show', body: call('det', matrix) }));
+    return size.value === 0;
+  });
+  return isFlat ? ['there is no inverse: the determinant is 0'] : [];
+}
+
+/** `2x` for the function `f′`. */
+function ruleOf(world: World, entry: Entry, body: Node): string | undefined {
+  const whole = asFunction(body, entry.line, world);
+  if (!whole || body.k === 'fun') return undefined;
+  const rule = formulaOf(world, entry, { free: whole.params }, whole.body);
+  return rule && !isTooLong(rule) ? toLatex(rule) : undefined;
 }
 
 const hasSum = (body: Node): boolean => {
@@ -204,7 +302,11 @@ function clearerTree(world: World, entry: Entry, free: readonly string[] = []): 
   const tree = body && formulaOf(world, entry, { free });
   if (!tree || isTooLong(tree) || toLatex(tree) === toLatex(body)) return undefined;
   const isHidden = hidesAFormula(body, (name) => isDerived(world, line, name));
-  return isHidden || sizeOf(tree) < sizeOf(body) ? tree : undefined;
+  if (!isHidden && sizeOf(tree) >= sizeOf(body)) return undefined;
+  // AB - BA is nothing for numbers, and a lot for matrices
+  const names = [...free, ...entry.missing];
+  const tries = tryMatrices(world, entry, names, [body, tree], (a, b) => isMet('=', a, b), false);
+  return tries?.wrong ? undefined : tree;
 }
 
 function clearer(world: World, entry: Entry, free?: readonly string[]): string | undefined {
@@ -286,3 +388,9 @@ function notesOnInterval({ axis }: Entry): string[] {
 /** `df/dx` was worked out with a real `dx`. Which one is worth knowing. */
 const notesOnNudges = ({ bound }: Entry): string[] =>
   [...(bound?.nudges ?? [])].map(([name, value]) => `uses ${name} = ${formatNumber(value()).text}`);
+
+/** `∂L/∂w` moves only the `w` in `L` itself. What else would follow is worth knowing. */
+function notesOnHeld({ bound }: Entry): string[] {
+  const names = [...(bound?.held ?? [])].map((name) => nameOf(name).text);
+  return names.length ? [`holds ${names.join(', ')} still`] : [];
+}

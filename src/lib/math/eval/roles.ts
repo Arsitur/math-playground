@@ -7,7 +7,7 @@ import {
   type Parsed,
   type Statement
 } from '../ast';
-import { isNudge } from '../names';
+import { builtin, isNudge } from '../names';
 import type { Line, Tune } from '../world-types';
 import type { Entry } from './entry';
 
@@ -83,6 +83,10 @@ export function assignRole(entry: Entry): void {
         entry.coords = coords;
         return;
       }
+      if (isAboutKnown(st)) {
+        entry.role = 'claim';
+        return;
+      }
       entry.name = st.name;
       if (entry.params.length) entry.role = 'function';
       else if (body.k === 'run') entry.role = 'running';
@@ -94,6 +98,27 @@ export function assignRole(entry: Entry): void {
       } else entry.role = 'value';
     }
   }
+}
+
+/**
+ * `norm(v) = 5` says something about a function that is there already: nobody makes a function
+ * without its inputs. Nor out of itself, so `det(AB) = det(A) det(B)` is a claim too. A line like
+ * `area(r) = pi r^2` makes a new one. But everybody means the same by `dot(u, v)`, and
+ * `dot(u, v) = norm(u) norm(v) cos(theta)` is a rule to try.
+ */
+export function isAboutKnown({ name, params, body }: Extract<Statement, { k: 'define' }>): boolean {
+  const known = builtin(name);
+  if (!params || !known) return false;
+  const [least, most] = known.args;
+  if (known.group === 'vectors' && params.length >= least && params.length <= most) return true;
+  const used = new Set<string>();
+  walk(body, (n) => {
+    const said = flatName(n);
+    if (said !== null) used.add(said);
+    // the v of v_1
+    if (n.k === 'call' && n.f.k === 'sym') used.add(n.f.name);
+  });
+  return used.has(name) || !params.every((p) => used.has(p));
 }
 
 /**
@@ -142,8 +167,10 @@ export function sameStatement(a: Statement, b: Statement): boolean {
   return JSON.stringify(a, withoutPlaces) === JSON.stringify(b, withoutPlaces);
 }
 
-const withoutPlaces = (key: string, value: unknown): unknown =>
-  key === 'at' || key === 'raw' || key === 'quiet' || key === 'run' ? undefined : value;
+const withoutPlaces = (key: string, value: unknown): unknown => (LOOKS.has(key) ? undefined : value);
+
+/** What only says how it was written. */
+const LOOKS = new Set(['at', 'raw', 'quiet', 'brackets', 'run']);
 
 /** A copy that no longer says where it came from. */
 export const unplaced = (node: Node): Node => {

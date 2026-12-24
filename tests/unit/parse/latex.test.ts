@@ -184,7 +184,7 @@ describe('what only changes the looks', () => {
     ['\\displaystyle\\frac12', '(1 / 2)'],
     ['{x}', 'x'],
     ['{{x}}^2', '(x ^ 2)'],
-    ['a\\,b\\;c\\quad d\\ e\\!f', '(((((a * b) * c) * d) * e) * f)'],
+    ['a\\,b\\;c\\quad m\\ n\\!k', '(((((a * b) * c) * m) * n) * k)'],
     ['a~b', '(a * b)'],
     ['\\boxed{x=2}', 'define x as 2'],
     ['\\underline{x}', 'x'],

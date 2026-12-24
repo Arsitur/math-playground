@@ -117,7 +117,7 @@ export const NAMES: readonly Name[] = [
   row('vectors', 'whole', 'kernel', 1, 'kernel(A)', 'list of directions A sends to zero'),
   row('vectors', 'whole', 'eigenvalues', 1, 'eigenvalues(A)', 'stretch factors of A'),
   row('vectors', 'whole', 'eigenvectors', 1, 'eigenvectors(A)', 'directions A only stretches'),
-  row('vectors', 'whole', 'identity', 1, 'identity(n)', 'the matrix that does nothing'),
+  row('vectors', 'whole', 'identity', 1, 'identity(n), identity(A)', 'the matrix that does nothing, of that size'),
   row('vectors', 'whole', 'diag', [1, N], 'diag(a, b)', 'diagonal matrix'),
   row('vectors', 'whole', 'rotation', [1, 2], 'rotation(a), rotation(a, axis)', 'matrix that turns by a'),
   row('vectors', 'whole', 'row', 2, 'row(A, i)', 'one row as a vector'),
@@ -192,6 +192,15 @@ export const builtin = (name: string): Name | undefined => byName.get(name);
 /** Built-in quantities. `e` and `i` give way to a definition on the board; `pi` does not. */
 export const CONSTANTS: ReadonlySet<string> = new Set(['pi', 'e', 'i', 'tau', 'infinity']);
 
+/**
+ * In a matrix that goes from `a` to `i`, `e` is no more a constant than `d` and `f` are. There it
+ * has a mark that nobody gets to see.
+ */
+const LETTER = '\u02d9';
+export const asLetter = (name: string): string => (CONSTANTS.has(name) ? name + LETTER : name);
+/** The name as it is written. */
+export const spelled = (name: string): string => name.replace(LETTER, '');
+
 /** Letters that have to be spelled out. */
 export const GREEK: ReadonlySet<string> = new Set(
   (
@@ -203,11 +212,16 @@ export const GREEK: ReadonlySet<string> = new Set(
 /**
  * What a name nobody has defined is when brackets follow: `f(x)` and `loss(x)` are most likely
  * functions somebody will still write, `a(b + c)`, `x_1(b + c)` and `alpha(b + c)` are products.
+ * So are `x(1, 3) + y(2, 4)` and `c_1(1, 3)`, which stretch arrows, but not `u(x, t)`.
  */
 export function soundsLikeFunction(name: string, args: number): boolean {
-  if (args !== 1) return true;
-  const [letter] = name.split('_');
-  if (letter.length === 1) return /^[fghFGHN]$/.test(letter);
-  if (GREEK.has(letter.toLowerCase())) return false;
-  return isNudge(letter) ? soundsLikeFunction(letter.slice(1), args) : true;
+  if (args < 1) return true;
+  const [letter, label] = name.split('_');
+  const isPair = args > 1;
+  if (letter.length === 1) {
+    if (/^[fghFGHN]$/.test(letter)) return true;
+    return isPair && !/^\d/.test(label ?? '') && !/^[a-eklmnrstxyAM]$/.test(letter);
+  }
+  if (GREEK.has(letter.toLowerCase())) return isPair && /^(phi|varphi|chi|psi|sigma)$/i.test(letter);
+  return isNudge(letter) && !isPair ? soundsLikeFunction(letter.slice(1), args) : true;
 }

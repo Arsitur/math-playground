@@ -1,5 +1,6 @@
 /** Turning values into something a person can read: `85.25`, `1.2 × 10⁻⁷`, `(1, 2)`, `2 + 3i`. */
 
+import { spelled } from './names';
 import type { Matrix, P, Shape, Value } from './value';
 
 export interface Written {
@@ -69,6 +70,13 @@ function withPower(mantissa: string, exponent: number): Written {
   return { text: `${front} × ${text}`, latex: `${front} \\times ${latex}` };
 }
 
+/** `7.886579 × 10^374`: a number that no computer number can hold, out of its first digits. */
+export function formatPower(sign: number, front: number, exponent: number, digits: number): Written {
+  const { mantissa, exponent: more } = rounded(front, digits);
+  const { text, latex } = withPower(mantissa, exponent + more);
+  return sign < 0 ? { text: MINUS + text, latex: `-${latex}` } : { text, latex };
+}
+
 /** Next to something 10^13 times larger, a number is what rounding left behind. */
 const NOISE = 1e-13;
 function withoutNoise(xs: readonly number[]): number[] {
@@ -84,8 +92,16 @@ export function valueLatex(v: Value, opts?: FormatOptions): string {
   return written(v, opts ?? {}).latex;
 }
 
+/** Whether nothing in it is defined, like the inverse of a matrix that has none. */
+export const isNowhere = (v: Value): boolean =>
+  typeof v === 'number'
+    ? Number.isNaN(v)
+    : typeof v === 'object' &&
+      ((v.t === 'vector' && v.v.length > 0 && v.v.every(Number.isNaN)) ||
+        (v.t === 'matrix' && v.d.length > 0 && v.d.every(Number.isNaN)));
+
 function written(v: Value, opts: FormatOptions): Written {
-  if (typeof v === 'number') return formatNumber(v, opts);
+  if (typeof v === 'number' || isNowhere(v)) return formatNumber(typeof v === 'number' ? v : NaN, opts);
   if (typeof v === 'boolean') return words(String(v));
   if (typeof v === 'string') return words(v);
   switch (v.t) {
@@ -170,7 +186,7 @@ function words(...parts: (string | Written)[]): Written {
 
 /** A name on its own: `dtheta` is `dθ`, `x_1` is `x₁`, and `v_max` is `v_{\text{max}}` in LaTeX. */
 export function nameOf(name: string): Written {
-  const [base, ...labels] = name.split('_').map(letter);
+  const [base, ...labels] = spelled(name).split('_').map(letter);
   if (!labels.length) return base;
   const isCount = labels.length === 1 && /^\d+$/.test(labels[0].text);
   const low = isCount ? lowered(labels[0].text) : `_${labels.map((l) => l.text).join('_')}`;

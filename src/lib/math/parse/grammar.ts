@@ -75,6 +75,8 @@ export class Grammar {
   readonly bound: Bound[] = [];
   private depth = 0;
   private failures = 0;
+  /** After `sin' = …` a function may stand for itself: `sin' = cos`. */
+  private isAboutFunctions = false;
 
   constructor(
     readonly src: string,
@@ -398,8 +400,11 @@ export class Grammar {
         if (!this.startsValue() || (bare && this.endsArgument(this.i))) break;
         const before = this.toks[this.i - 1];
         if (tok.t === 'num' && before.t === 'num') this.noSign(before, tok);
+        const from = this.i;
         const b = this.factor();
-        left = this.place({ k: 'bin', op: '*', a: left, b, quiet: true }, start);
+        const brackets = this.bracketsOf(b, from);
+        const whole: Bin = { k: 'bin', op: '*', a: left, b, quiet: true, ...(brackets && { brackets }) };
+        left = this.place(whole, start);
       }
     }
     negate();
@@ -448,15 +453,29 @@ export class Grammar {
 
   /** Whether one pair of brackets starts here and ends right before the bar. */
   private isWrapped(start: number): boolean {
+    const end = this.endOfBrackets(start);
+    return end >= 0 && this.toks[end + 1].t === 'bar';
+  }
+
+  /** Where the brackets close that open here. */
+  private endOfBrackets(start: number): number {
     const first = this.toks[start];
-    if (first.t !== 'open' || first.kind === '.') return false;
+    if (first.t !== 'open' || first.kind === '.') return -1;
     let depth = 0;
     for (let i = start; i < this.i; i++) {
       const { t } = this.toks[i];
       if (t === 'open') depth++;
-      else if (t === 'close' && --depth === 0) return this.toks[i + 1].t === 'bar';
+      else if (t === 'close' && --depth === 0) return i;
     }
-    return false;
+    return -1;
+  }
+
+  /** Whether the factor that was just read could be what a function in front of it works on. */
+  private bracketsOf(b: Node, from: number): Bin['brackets'] {
+    const tok = this.toks[from];
+    if (tok.t !== 'open' || tok.kind !== '(' || (tok.gap && !this.text)) return undefined;
+    if (this.endOfBrackets(from) === this.i - 1) return 'all';
+    return b.k === 'bin' && b.op === '^' ? 'base' : undefined;
   }
 
   /** One factor after `·` or `/`, which may have a sign of its own. */
@@ -831,6 +850,7 @@ export class Grammar {
     const isCall = this.tok?.t === 'open' && this.tok.kind === '(';
     const args = isCall ? this.args(takesNothing(tok.name)) : this.bareArgument(tok);
     if (!args) {
+      this.isAboutFunctions ||= f.k === 'prime';
       if (takesNothing(tok.name)) return this.place({ k: 'call', f, args: [] }, start);
       return power ? this.place({ k: 'bin', op: '^', a: f, b: power }, start) : f;
     }
@@ -851,7 +871,7 @@ export class Grammar {
     if (takesNothing(name.name)) return null;
     const what = shown(name);
     const why = !tok ? 'incomplete' : tok.t === 'op' || tok.t === 'post' ? 'syntax' : null;
-    if (!why) return null;
+    if (!why || this.isAboutFunctions) return null;
     throw new Problem(why, `${what} needs something after it: ${what}(x).`, [name.a, name.b]);
   }
 

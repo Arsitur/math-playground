@@ -158,3 +158,77 @@ describe('they stay apart when they are written back', () => {
     expect(sheet.read(sheet.tex(statementLatex(read.parts[0]))).parts[0].value).toBe(value);
   });
 });
+
+describe('letters on the left of an equals sign', () => {
+  const R = 'R = [0, -1; 1, 0]';
+  const S = 'S = [1, 1; 0, 1]';
+  const says = (sheet: Sheet, id: string) => sheet.read(id).parts[0]?.verdict?.say;
+
+  test('are a product when each of them means something', () => {
+    const sheet = new Sheet(R, S);
+    const id = sheet.tex('SR=RS');
+    expect(says(sheet, id)).toMatch(/^false/);
+    expect(sheet.read(sheet.tex('SR')).parts[0].value).toMatchObject({ rows: 2, cols: 2 });
+    expect(sheet.value('S R')).toEqual([[1, -1], [1, 0]]);
+    expect(sheet.value('R S')).toEqual([[0, -1], [1, 1]]);
+    expect(says(sheet, sheet.tex('RSR=R(SR)'))).toBe('true');
+  });
+
+  test('whatever is written first', () => {
+    const sheet = new Sheet();
+    const claim = sheet.tex('SR=RS');
+    const product = sheet.tex('SR');
+    // a rule about all matrices, as long as the board says nothing about them
+    expect(says(sheet, claim)).toBe('true for numbers, but not for matrices');
+    sheet.write(R);
+    expect(says(sheet, claim)).toMatch(/^true for S = /);
+    const s = sheet.write(S);
+    expect(says(sheet, claim)).toMatch(/^false/);
+    expect(sheet.read(product).parts[0].value).toMatchObject({ d: Float64Array.of(1, -1, 1, 0) });
+    sheet.rewrite(s, 'S = [2, 0; 0, 2]');
+    expect(says(sheet, claim)).toBe('true');
+    // without the S it is looked for again
+    sheet.world.delete(s);
+    expect(says(sheet, claim)).toMatch(/^true for S = /);
+  });
+
+  test('small letters as well, however many, and the names of axes', () => {
+    const sheet = new Sheet('a = 2', 'b = 3');
+    expect(says(sheet, sheet.tex('ab=ba'))).toMatch(/true$/);
+    expect(says(sheet, sheet.tex('ab=5'))).toBe('false: 6 and 5, off by 1');
+    expect(sheet.number('a b')).toBe(6);
+    const id = sheet.write('t', { owner: 'plane', coords: ['t', 's'] });
+    sheet.world.set({ ...sheet.world.lines.get(id)!.line, src: 'ts=4' });
+    expect(sheet.world.view(id).map((view) => view.k)).toEqual(['implicit']);
+    const all = sheet.write('x', { owner: 'space', coords: ['x', 'y', 'z'] });
+    sheet.world.set({ ...sheet.world.lines.get(all)!.line, src: 'xyz=1' });
+    expect(sheet.world.view(all).map((view) => view.k)).toEqual(['solid']);
+  });
+
+  test('small and large ones together', () => {
+    const sheet = new Sheet(R, S, 't = 3');
+    expect(says(sheet, sheet.tex('tSR=tRS'))).toMatch(/^false/);
+    expect(sheet.value('t S R')).toEqual([[3, -3], [3, 0]]);
+    expect(says(sheet, sheet.tex('SRt=tSR'))).toBe('true');
+  });
+
+  test('but a word stays a word', () => {
+    const sheet = new Sheet('r = 2', 'a = 3', 't = 5');
+    sheet.tex('rate=0.1');
+    expect(sheet.read(sheet.tex('rate')).parts[0].value).toBe(0.1);
+    sheet.tex('KE=8');
+    expect(sheet.read(sheet.tex('KE')).parts[0].value).toBe(8);
+    sheet.tex('dt=0.5');
+    expect(sheet.read(sheet.tex('dt')).parts[0].value).toBe(0.5);
+  });
+
+  test('in another idea they are what they are there', () => {
+    const sheet = new Sheet();
+    sheet.world.setIdeas([{ id: 'one', parent: null }, { id: 'two', parent: null }]);
+    sheet.write(R, { owner: 'n1', idea: 'one' });
+    sheet.write(S, { owner: 'n1', idea: 'one' });
+    const there = sheet.write('x', { owner: 'n2', idea: 'two' });
+    sheet.world.set({ ...sheet.world.lines.get(there)!.line, src: 'SR=4' });
+    expect(sheet.part('SR + 1', { owner: 'n2', idea: 'two' }).value).toBe(5);
+  });
+});

@@ -39,7 +39,8 @@ function judgeOpen(claim: Claim): Verdict {
   const { op, names, trees, whole = [] } = claim;
   const trial = new Trial(claim, trees ? PATIENCE : QUICK_PATIENCE);
   const shown = trees ? certain(op, trees.left, trees.right) : null;
-  if (shown !== null) return proven(claim, trial, shown);
+  // however long the proof took, there is time for a look
+  if (shown !== null) return proven(claim, new Trial(claim, QUICK_PATIENCE), shown);
   if (names.length > 1) return forSeveral(claim, trial);
   return whole.includes(names[0]) ? forWhole(claim, trial) : forOne(claim, trial);
 }
@@ -52,7 +53,7 @@ const FIRST_LOOK = 9;
 function proven(claim: Claim, trial: Trial, isTrue: boolean): Verdict {
   let tried = 0;
   for (const at of pointsFor(claim.names, claim.whole ?? [])) {
-    if (tried === FIRST_LOOK || trial.isPast(0.5)) break;
+    if (tried === FIRST_LOOK || (tried > 2 && trial.isPast(0.5))) break;
     trial.run(at);
     tried++;
   }
@@ -100,8 +101,11 @@ const notOnce = (claim: Claim, trial: Trial, wrong: Outcome): Verdict => ({
 
 /** With what is left of rounding, moving a hair to the side changes everything. */
 function isRounding(claim: Claim, trial: Trial, { at, gap, size }: Outcome): boolean {
-  if (Math.abs(gap) > 1e-5 * size || claim.names.every((name) => claim.whole?.includes(name))) return false;
-  const gaps = [-2, -1, 1, 2].map((k) => {
+  if (claim.names.every((name) => claim.whole?.includes(name))) return false;
+  // next to a 0 there is nothing to compare it with
+  const isLarge = Math.abs(gap) === size ? size > 1e-6 : Math.abs(gap) > 1e-5 * size;
+  if (isLarge) return false;
+  const gaps = [-4, -3, -2, -1, 1, 2, 3, 4].map((k) => {
     const near = at.map((x, i) => (claim.whole?.includes(claim.names[i]) ? x : x * (1 + k * 1e-13)));
     return trial.run(near).gap;
   });

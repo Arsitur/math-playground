@@ -6,7 +6,7 @@ import { formatNumber, valueText } from '../format';
 import { compare, same, truthy } from '../num/ops';
 import { isComplex, isList, isMatrix, isShape, isVector, type Value } from '../value';
 import type { Verdict } from '../world-types';
-import { ABOUT, distance, isUndefined, type Claim } from './claim';
+import { ABOUT, alike, distance, entriesOf, isUndefined, type Claim } from './claim';
 
 /** Closer than this, relative to their size, two numbers differ only by rounding. */
 const SAME = 1e-13;
@@ -23,9 +23,29 @@ export function compareKnown(claim: Claim): Verdict {
     return { is: 'unknown', say: `${which} is not defined` };
   }
   if (typeof a === 'number' && typeof b === 'number' && op !== 'in') return ofNumbers(claim, a, b);
+  if (isMet(op, a, b)) return yes('true');
+  if (isList(a) || isList(b)) return no(firstOf(op, a, b));
+  return no(apart(op, ...alike(a, b)));
+}
+
+/** Whether it holds for these two, as far as rounding lets anybody tell. */
+export function isMet(op: CmpOp, left: Value, right: Value, digits?: number): boolean {
+  const [a, b] = alike(left, right);
+  if (typeof a === 'number' && typeof b === 'number' && op !== 'in') {
+    if (Number.isNaN(a) || Number.isNaN(b)) return false;
+    const isEqual = !!areEqual(a, b);
+    if (op === '=') return isEqual || isRounded(a, b, digits);
+    if (op === '!=') return !isEqual;
+    if (op === '~') return isEqual || Math.abs(a - b) <= ABOUT * Math.max(Math.abs(a), Math.abs(b));
+    return isEqual ? op === '<=' || op === '>=' : a < b === op.startsWith('<');
+  }
+  const [p, q] = op === '=' || op === '!=' ? [entriesOf(a), entriesOf(b)] : [];
+  // what rounding leaves of a vector or a matrix of zeros
+  if (p && q && p.length === q.length && [p, q].some((xs) => xs.every((x) => x === 0))) {
+    if ([p, q].every((xs) => xs.every((x) => Math.abs(x) <= NOTHING))) return op === '=';
+  }
   const answer = compare(op, a, b);
-  if (truthy(answer)) return yes('true');
-  return no(isList(answer) ? firstOf(answer.items, a, b) : apart(op, a, b));
+  return isList(answer) ? answer.items.every(truthy) : truthy(answer);
 }
 
 const yes = (say: string): Verdict => ({ is: 'true', by: 'value', say });
@@ -34,7 +54,7 @@ const no = (why: string): Verdict => ({ is: 'false', by: 'value', say: `false: $
 function ofNumbers(claim: Claim, a: number, b: number): Verdict {
   const { op, digits } = claim;
   const isLess = a < b;
-  const isEqual = areEqual(claim, a, b);
+  const isEqual = areEqual(a, b, claim);
   const off = `off by ${amount(Math.abs(a - b))}`;
   const both = `both are ${formatNumber(b).text}`;
   switch (op) {
@@ -66,7 +86,7 @@ function ofNumbers(claim: Claim, a: number, b: number): Verdict {
 }
 
 /** `'nearly'`: as far as it can be calculated, which is not very far. */
-function areEqual({ trees }: Claim, a: number, b: number): boolean | 'nearly' {
+function areEqual(a: number, b: number, { trees }: Partial<Claim> = {}): boolean | 'nearly' {
   if (a === b) return true;
   const off = Math.abs(a - b);
   const size = Math.max(Math.abs(a), Math.abs(b));
@@ -133,8 +153,9 @@ const notBetween = (it: string, from: number, to: number): string =>
   `${it} is not between ${formatNumber(from).text} and ${formatNumber(to).text}`;
 
 /** The first member of a list that breaks it. */
-function firstOf(answers: readonly Value[], a: Value, b: Value): string {
-  const k = answers.findIndex((x) => !truthy(x));
+function firstOf(op: CmpOp, a: Value, b: Value): string {
+  const answer = compare(op, a, b);
+  const k = isList(answer) ? answer.items.findIndex((x) => !truthy(x)) : 0;
   const [x, y] = [a, b].map((side) => (isList(side) ? side.items[k] : side));
   return `number ${k + 1} is ${bothSides(x, y)}`;
 }

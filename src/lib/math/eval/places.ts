@@ -2,17 +2,19 @@ import { flatName, walk, type Node } from '../ast';
 import { isList, isMatrix, isVector, MathError, type Value } from '../value';
 import type { Code } from './code';
 import type { Compiler } from './compile';
+import { pairOf } from './entries';
 import type { Locals } from './entry';
 import type { Env } from './frame';
 import { sameLength, textOf } from './values';
 
 /** `Σ_i w_i x_i`: nobody says how far `i` goes, because the vectors already do. */
 
-/** Names used to point at an entry: the `i` of `x_i` and of `x_{i+1}`. */
+/** Names used to point at an entry: the `i` of `x_i` and of `x_{i+1}`, the `i` and `j` of `A_{ij}`. */
 export function countersIn(node: Node): string[] {
   const all = new Set<string>();
   walk(node, (n) => {
-    if (n.k === 'index') for (const s of n.sub) if (offset(s)) all.add(offset(s)!.name);
+    if (n.k !== 'index') return;
+    for (const s of pairOf(n) ?? n.sub) if (offset(s)) all.add(offset(s)!.name);
   });
   return [...all];
 }
@@ -28,7 +30,9 @@ export function placesOf(c: Compiler, body: Node, name: string, env: Env): Place
   const all: Place[] = [];
   walk(body, (n) => {
     if (n.k !== 'index') return;
-    n.sub.forEach((s, which) => {
+    const kind = c.kind(n.of, env);
+    const isMatrix = kind === 'matrix' || (kind === undefined && /^[A-Z]$/.test(flatName(n.of) ?? 'A'));
+    ((isMatrix && pairOf(n)) || n.sub).forEach((s, which) => {
       const at = offset(s);
       if (at?.name !== name) return;
       const base = flatName(n.of);

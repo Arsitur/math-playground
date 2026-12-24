@@ -1,10 +1,12 @@
-import { flatName, type Index, type Node } from '../ast';
+import { flatName, mapChildren, sym, type Index, type Node } from '../ast';
+import { asLetter } from '../names';
 import { entry as entryOf } from '../num/ops';
-import { MathError, type Value } from '../value';
+import { isMatrix, MathError, type Value } from '../value';
 import { placeIn, type RunningAxis } from './axis';
 import { mix, type Code } from './code';
 import { change } from './change';
 import type { Compiler } from './compile';
+import { inCapitals, isTwelfth, itemOf, pairOf } from './entries';
 import type { Entry, Kept, Locals, Run } from './entry';
 import { Trouble, withName, type Env } from './frame';
 import { looksBack } from './unfold';
@@ -15,48 +17,79 @@ import { looksBack } from './unfold';
  */
 export function index(c: Compiler, node: Index, env: Env): Code {
   const label = flatName(node);
-  if (label !== null && (env.names.has(label) || c.host.lookup(label, env.line))) {
-    return c.name(label, env);
-  }
+  const isGiven = (name: string) => env.names.has(name) || !!c.host.lookup(name, env.line);
+  if (label !== null && isGiven(label)) return c.name(label, env);
   const base = flatName(node.of);
   const [sub] = node.sub;
   const single = node.sub.length === 1;
   if (single && env.self && base === env.self.name) return earlier(c, env.self, sub, env);
 
+  const isMatrixName = (name: string) => isGiven(name) && c.kind(sym(name), env) === 'matrix';
   if (base !== null && !env.names.has(base)) {
     const sequence = single ? c.host.lookup(`${base}_`, env.line) : undefined;
-    if (sequence) return c.invoke(c.procOf(sequence, env), [c.code(sub, env)], env);
+    if (sequence) return c.invoke(c.procOf(sequence, env), [place(c, sub, env)], env);
 
     const entry = c.host.lookup(base, env.line);
-    if (label !== null) {
-      if (label.startsWith('d')) {
-        const moved = change(c, label.slice(1), env);
-        if (moved) return moved;
-      }
-      if (!entry && sub.k === 'sym' && env.names.has(sub.name)) {
-        // i counts something: either a_1, a_2 … are written out, or it is a that is missing
-        return numbered(c, base, sub, env) ?? c.open(base, env);
-      }
-      const plain = !entry || entry.role === 'number' || entry.role === 'running';
-      if (plain || isJustLabel(c, sub, env)) return c.open(label, env);
-    } else if (!entry) {
-      return (single ? numbered(c, base, sub, env) : undefined) ?? c.open(base, env);
+    // a_{12} in A = [a_{11}, a_{12}; …] is a name of its own
+    const isOutside = (name: string) => isMatrixName(name) && c.host.lookup(name, env.line) !== c.entry;
+    const inMatrix = entry ? undefined : inCapitals(node, isOutside);
+    if (inMatrix) return index(c, inMatrix, env);
+    const own = entry && nameThere(c, entry, node);
+    if (own) return c.open(own, env);
+    if (label?.startsWith('d')) {
+      const moved = change(c, label.slice(1), env);
+      if (moved) return moved;
+    }
+    const pair = pairOf(node);
+    const counts = (pair ?? node.sub).some((at) => at.k === 'sym' && env.names.has(at.name));
+    if (!entry && (counts || label === null)) {
+      // i counts something: either a_1, a_2 … are written out, or it is a that is missing
+      const given = single ? numbered(c, base, sub, env) : undefined;
+      if (given) return given;
+    } else if (label !== null) {
+      const isWhole = entry && entry.role !== 'number' && entry.role !== 'running';
+      const isPlace = (pair && isMatrixName(base)) || !isJustLabel(c, sub, env);
+      if (!isWhole || !isPlace) return c.open(label, env);
     }
   }
+  return entryIn(c, node, env);
+}
+
+/** `v = (v_1, v_2)` gives its numbers names. Then `v_1` is that name, and not an entry of itself. */
+function nameThere(c: Compiler, entry: Entry, node: Index): string | undefined {
+  if (entry === c.entry) return flatName(node) ?? undefined;
+  const item = entry.role === 'value' && entry.body ? itemOf(entry.body, node) : undefined;
+  const name = item?.k === 'index' ? flatName(item) : null;
+  return name !== null && !c.host.lookup(name, entry.line) ? name : undefined;
+}
+
+function entryIn(c: Compiler, node: Index, env: Env): Code {
   const of = c.code(node.of, env);
-  const at = node.sub.map((n) => c.code(n, env));
-  const runs = at.map((a) => a.run);
-  return mix([of, ...at], (v) => {
-    const places = runs.map((r) => r(v));
-    return entryOf(of.run(v), places);
+  const pair = c.kind(node.of, env) === 'vector' ? undefined : pairOf(node);
+  const both = pair?.map((at) => place(c, at, env));
+  // the i1 of A_{i1} is no name
+  const isSurePair = pair && node.sub[0].k === 'sym';
+  const one = isSurePair ? [] : node.sub.map((at) => place(c, at, env));
+  return mix([of, ...(both ?? []), ...one], (v) => {
+    const whole = of.run(v);
+    const isBoth = both && (isSurePair || (isMatrix(whole) && !isTwelfth(node, whole.rows)));
+    return entryOf(whole, (isBoth ? both : one).map(({ run }) => run(v)));
   });
 }
+
+/** Where something stands. The `i` in there counts, and is never the root of -1. */
+function place(c: Compiler, node: Node, env: Env): Code {
+  const isLetter = !env.names.has('i') && !c.host.lookup('i', env.line);
+  return c.code(isLetter ? withLetterI(node) : node, env);
+}
+const withLetterI = (node: Node): Node =>
+  node.k === 'sym' && node.name === 'i' ? { ...node, name: asLetter('i') } : mapChildren(node, withLetterI);
 
 /** `a_i` when `a_1 = 3`, `a_2 = 5`, `a_3 = 8` are lines of their own. */
 function numbered(c: Compiler, base: string, sub: Node, env: Env): Code | undefined {
   const given = [...c.host.starts(base, env.line)];
   if (!given.length) return undefined;
-  const at = c.code(sub, env);
+  const at = place(c, sub, env);
   const all = given.map(([k, entry]) => [k, c.defined(entry, env)] as const);
   const runs = new Map(all.map(([k, code]) => [k, code.run]));
   return mix([at, ...all.map(([, code]) => code)], (v) => {

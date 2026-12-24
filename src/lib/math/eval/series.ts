@@ -26,7 +26,8 @@ export function series(
   const start = c.code(from, env);
   const end = c.code(to, env);
   const slot = env.frame.slot();
-  const term = c.code(body, withName(env, v, slot));
+  const inside = withName(env, v, slot);
+  const term = c.code(c.applied(body, inside), inside);
   const free = c.without([slot], term);
   const parts = [start, end, free];
   const plain = isPlain(start) && isPlain(end) && isPlain(term);

@@ -4,7 +4,8 @@ import { bin, mapChildren, sub as minus, sym, type CmpOp, type Node } from '../a
 import { scale, sub } from './algebra';
 import { carefully, Desk, notLonger } from './desk';
 import { diff } from './diff';
-import { MINUS, ZERO, box, coefficient, equal, isScalar, isZero, type Ex } from './ex';
+import { isMat, isVec, type Mat, type Vec } from './arrays';
+import { MINUS, ZERO, box, coefficient, equal, headOf, isScalar, isZero, type Ex } from './ex';
 import { antiderivativeOf, isRight, isSteady, withoutConstant } from './integrate';
 import { evaluate } from './numeric';
 import { provenZero } from './prove';
@@ -16,16 +17,20 @@ import { depends, mapKids } from './tree';
 import { carryOut, comparesWithZero } from './work';
 import { bare } from './write';
 
-/** The shortest way to write the same thing. */
+/** The shortest way to write the same thing. Vectors and matrices are worked out entry by entry. */
 export function simplify(n: Node): Node {
   return carefully(
     () => {
       const desk = new Desk([n]);
-      return settle(notLonger(desk.write(desk.simplify(desk.read(n))), n));
+      const x = desk.simplify(desk.read(n));
+      const isWorkedOut = isArray(x) && !['vec', 'mat', 'list'].includes(n.k);
+      return settle(isWorkedOut ? desk.write(x) : notLonger(desk.write(x), n));
     },
     () => bare(n)
   );
 }
+
+const isArray = (x: Ex): x is Mat | Vec => isMat(x) || isVec(x);
 
 /**
  * What was written may read a little differently from what went in: names turn up in another order,
@@ -131,12 +136,39 @@ export function solve(left: Node, right: Node, v: string): Node[] | null {
     () => {
       const desk = new Desk([left, right], v);
       const [a, b] = [left, right].map((n) => desk.simplify(desk.read(n)));
-      const found = solutionsOf(a, b, v);
+      const pairs = entriesOf(a, b);
+      const found = pairs ? solutionsOfAll(pairs, v, desk) : solutionsOf(a, b, v);
       return found && found.map((x) => desk.write(desk.simplify(x)));
     },
     () => null
   );
 }
+
+/** Two vectors are equal where all of their entries are. */
+function solutionsOfAll(pairs: readonly (readonly [Ex, Ex])[], v: string, desk: Desk): Ex[] | null {
+  let left: Ex[] | undefined;
+  for (const [a, b] of pairs) {
+    if (matches(a, b, desk)) continue;
+    const found = solutionsOf(a, b, v);
+    if (!found) return null;
+    left = left ? left.filter((x) => found.some((y) => matches(x, y, desk))) : found;
+  }
+  return left ?? null;
+}
+
+/** What has to be equal for two vectors or matrices to be. 0 is the one with only zeros in it. */
+function entriesOf(a: Ex, b: Ex): (readonly [Ex, Ex])[] | null {
+  if (isArray(a) && isZero(b)) return a.kids.map((x) => [x, ZERO]);
+  if (isArray(b) && isZero(a)) return b.kids.map((x) => [ZERO, x]);
+  if (!isArray(a) || !isArray(b) || !isAlike(a, b)) return null;
+  return a.kids.map((x, i) => [x, b.kids[i]]);
+}
+
+/** It makes no difference whether a vector is written upright or lying down. */
+const isAlike = (a: Mat | Vec, b: Mat | Vec): boolean =>
+  isVec(a) && isVec(b)
+    ? a.node.k === b.node.k && a.kids.length === b.kids.length
+    : headOf(a.node) === headOf(b.node);
 
 /**
  * Whether `left op right` certainly holds wherever both sides have a value (true), certainly
@@ -149,8 +181,11 @@ export function certain(op: CmpOp, left: Node, right: Node): boolean | null {
       const [a, b] = [left, right].map((n) => desk.read(n));
       const isSame = matches(a, b, desk);
       if (op === '~') return isSame || null;
-      if (!isScalar(a) || !isScalar(b)) return op === '=' && isSame ? true : null;
-      return comparesWithZero(op, isSame ? ZERO : desk.simplify(sub(a, b)));
+      const compared = (x: Ex, y: Ex): boolean | null => comparesWithZero(op, desk.simplify(sub(x, y)));
+      if (isScalar(a) && isScalar(b)) return isSame ? comparesWithZero(op, ZERO) : compared(a, b);
+      if (op !== '=') return null;
+      if (isSame) return true;
+      return entriesOf(a, b)?.some(([x, y]) => compared(x, y) === false) ? false : null;
     },
     () => null
   );
@@ -197,6 +232,8 @@ function matches(x: Ex, y: Ex, desk: Desk): boolean {
     const [u, w] = [desk.simplify(x), desk.simplify(y)];
     return equal(u, w) || provenZero(sub(u, w));
   }
+  const entries = entriesOf(x, y);
+  if (entries) return entries.every(([a, b]) => matches(a, b, desk));
   if (x.t !== 'x' || y.t !== 'x' || x.kids.length !== y.kids.length) return false;
   const alike = box(x.node, y.kids, x.scalar, x.binds).key === y.key;
   return alike && x.kids.every((k, i) => matches(k, y.kids[i], desk));

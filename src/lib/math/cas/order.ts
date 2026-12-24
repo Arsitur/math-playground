@@ -1,7 +1,7 @@
 /** Which way round people write things: x before a in a sum, a before x in a product. */
 
 import { flatName, walk, type Node } from '../ast';
-import { builtin, CONSTANTS } from '../names';
+import { builtin, CONSTANTS, spelled } from '../names';
 import { baseOf, coefficient, exponentOf, factorsOf, isQ, termsOf, type Ex } from './ex';
 import { constant, namesIn } from './tree';
 
@@ -233,6 +233,8 @@ function kindOf(f: Ex): number {
 
 /** The names a sum is sorted by. */
 function mainOf(names: readonly string[]): string[] {
+  // a, b, c, … up to i: none of them stands out
+  if (names.some((name) => spelled(name) !== name)) return [...names];
   for (const group of VARYING) {
     const isIn = (n: string): boolean => group.includes(letterOf(n));
     const found = names.filter((n) => isIn(n) || (isNudge(n) && isIn(n.slice(1))));

@@ -1,11 +1,12 @@
 /** From algebra back to a tree, laid out the way a person would write it. */
 
 import { behind, bin, call, div, mapChildren, mul, neg, num, pow, sym, type Node } from '../ast';
-import { negate, prodOf, scale } from './algebra';
+import { negate, pow as raise, prodOf, scale } from './algebra';
 import {
   HALF,
   MINUS,
   baseOf,
+  box,
   coefficient,
   equal,
   exponentOf,
@@ -14,6 +15,7 @@ import {
   isFn,
   isOne,
   isQ,
+  isZero,
   ofRat,
   power,
   q,
@@ -27,6 +29,7 @@ import {
   type Pow,
   type Q
 } from './ex';
+import { isMat } from './arrays';
 import { cost } from './cost';
 import { Order } from './order';
 import * as R from './rat';
@@ -96,14 +99,17 @@ export class Writer {
     return out;
   }
 
-  /** A product or a power: one fraction, with everything that has a negative power below. */
+  /**
+   * A product or a power: one fraction, with everything that has a negative power below. Nobody
+   * divides by a matrix.
+   */
   private product(x: Mul | Pow): Node {
     const c = coefficient(x);
     const above: Ex[] = [];
     const below: Ex[] = [];
     for (const f of factorsOf(withoutCoefficient(x))) {
       const e = exponentOf(f);
-      if (e.t === 'q' && e.n < 0n) below.push(lifted(baseOf(f), ofRat(R.minus(e), e.dec)));
+      if (e.t === 'q' && e.n < 0n && !isMat(baseOf(f))) below.push(lifted(baseOf(f), ofRat(R.minus(e), e.dec)));
       else above.push(f);
     }
     gatherSizes(above, below);
@@ -206,6 +212,11 @@ export class Writer {
   }
 
   private box(x: Box): Node {
+    const shared = x.node.k === 'mat' || x.node.k === 'vec' ? belowAll(x.kids) : [];
+    if (shared.length) {
+      const inside = box(x.node, x.kids.map((k) => prodOf([k, ...shared])), false);
+      return mul(this.write(raise(prodOf(shared), MINUS)), this.box(inside));
+    }
     const outer = this.order;
     const added = this.bind(x);
     if (added.length) {
@@ -252,6 +263,18 @@ export class Writer {
         return n;
     }
   }
+}
+
+/** What every entry is divided by: the inverse of a matrix is 1/(ad - bc) times another one. */
+function belowAll(items: readonly Ex[]): Ex[] {
+  const [first, ...others] = items.filter((x) => !isZero(x)).map((x) => factorsOf(withoutCoefficient(x)));
+  if (!others.length) return [];
+  const isBelow = (f: Ex): boolean => {
+    const e = exponentOf(f);
+    return isQ(e) && e.n < 0n && !isQ(baseOf(f));
+  };
+  const all = first.filter((f) => isBelow(f) && others.every((fs) => fs.some((g) => equal(f, g))));
+  return all.map((f) => raise(f, MINUS));
 }
 
 const TEN = q(10);

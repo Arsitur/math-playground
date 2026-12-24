@@ -14,7 +14,23 @@ import {
   type Num
 } from '../ast';
 import { builtin, CONSTANTS, soundsLikeFunction } from '../names';
-import { crossOf, detOf, dotOf, isMat, isVec, lengthOf, timesOf, traceOf, transposeOf } from './arrays';
+import {
+  crossOf,
+  detOf,
+  diagonalOf,
+  dotOf,
+  identityOf,
+  inverseOf,
+  isMat,
+  isVec,
+  lengthOf,
+  mat,
+  matrixPower,
+  sizeOf,
+  timesOf,
+  traceOf,
+  transposeOf
+} from './arrays';
 import { div, mul, negate, pow, prodOf, scale, sumOf } from './algebra';
 import {
   E,
@@ -32,13 +48,14 @@ import {
   power,
   q,
   s,
+  small,
   type Ex
 } from './ex';
 import { differentiateTimes } from './diff';
 import { Undefined } from './fuel';
 import { fn, own } from './fns';
 import * as R from './rat';
-import { boundName, freshName, replace } from './tree';
+import { boundName, constant, freshName, replace } from './tree';
 
 type Scope = ReadonlyMap<string, string>;
 
@@ -267,10 +284,13 @@ export class Reader {
     const b = this.read(n.a, scope);
     // unless T is a quantity in this line as well, A^T is A turned over
     if (isTurned(n) && !this.plain.has('T') && !scope.has('T') && b.t !== 'q' && !equal(b, E)) {
-      return isMat(b) ? transposeOf(b) : box(n, [b, label('T')], false);
+      const isArray = isMat(b) || (isVec(b) && b.node.k === 'vec');
+      return isArray ? transposeOf(b) : box(n, [b, label('T')], false);
     }
     const e = this.read(n.b, scope);
-    return isScalar(b) ? pow(b, e) : power(b, e);
+    if (isScalar(b)) return pow(b, e);
+    const times = isMat(b) ? small(e, 1000) : null;
+    return (times !== null && isMat(b) && matrixPower(b, times)) || power(b, e);
   }
 
   private bars(n: Extract<Node, { k: 'bars' }>, scope: Scope): Ex {
@@ -351,8 +371,11 @@ export class Reader {
         return name === 'sum' ? sumOf(all) : scale(q(1, all.length), sumOf(all));
       }
       case 'dot':
-      case 'cross':
-        return this.vectorProduct(name, x, y, bin(name, num(0), num(0)));
+      case 'cross': {
+        // `cross(u, v)` with nothing but letters is about vectors, and u v is something else
+        const isOpen = [x, y].some((arg) => isScalar(arg) && !constant(arg));
+        return isOpen ? as(name === 'dot') : this.vectorProduct(name, x, y, bin(name, num(0), num(0)));
+      }
       case 'norm':
         return isScalar(x) ? fn('abs', x) : isVec(x) ? lengthOf(x) : as(true);
       case 'det':
@@ -360,7 +383,29 @@ export class Reader {
       case 'trace':
         return (isMat(x) && traceOf(x)) || as(true);
       case 'transpose':
-        return isMat(x) ? transposeOf(x) : as(false);
+        return isMat(x) || (isVec(x) && x.node.k === 'vec') ? transposeOf(x) : as(false);
+      case 'inv':
+        return (isMat(x) && inverseOf(x)) || as(false);
+      case 'identity': {
+        const size = isMat(x) ? sizeOf(x) : small(x, 6);
+        return size !== null && size > 1 ? identityOf(size) : as(false);
+      }
+      case 'diag': {
+        const items = args.length === 1 && isVec(x) ? x.kids : args;
+        return items.length > 1 && items.every(isScalar) ? diagonalOf(items) : as(false);
+      }
+      case 'rotation': {
+        if (args.length > 1 || !isScalar(x)) return as(false);
+        const [c, h] = [fn('cos', x), fn('sin', x)];
+        return mat([[c, negate(h)], [h, c]]);
+      }
+      case 'unit':
+        return isVec(x) && x.kids.every(isScalar) ? div(x, lengthOf(x)) : as(false);
+      case 'proj': {
+        if (!isVec(x) || !isVec(y)) return as(false);
+        const [along, whole] = [dotOf(x, y), dotOf(y, y)];
+        return along && whole ? mul(div(along, whole), y) : as(false);
+      }
       case 'random':
       case 'normal':
         // two throws of the dice never cancel out

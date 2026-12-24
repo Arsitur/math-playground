@@ -114,8 +114,9 @@ export class Trial {
     }
   }
 
-  private gapBetween(a: Value, b: Value): Pick<Outcome, 'gap' | 'size' | 'beyond'> {
+  private gapBetween(left: Value, right: Value): Pick<Outcome, 'gap' | 'size' | 'beyond'> {
     const { op } = this.claim;
+    const [a, b] = alike(left, right);
     if (typeof a === 'number' && typeof b === 'number' && op !== 'in') {
       const gap = a - b;
       if (Math.abs(gap) === Infinity) {
@@ -135,8 +136,19 @@ export class Trial {
   }
 }
 
+/** `AB - BA = 0`: next to a vector or a matrix, 0 is the one with nothing but zeros in it. */
+export function alike(a: Value, b: Value): [Value, Value] {
+  if (a === 0) return [nothingLike(b), b];
+  return b === 0 ? [a, nothingLike(a)] : [a, b];
+}
+
+function nothingLike(v: Value): Value {
+  if (isVector(v)) return { ...v, v: v.v.map(() => 0) };
+  return isMatrix(v) ? { ...v, d: v.d.map(() => 0) } : 0;
+}
+
 /** The numbers something is made of. */
-function entriesOf(v: Value): readonly number[] | null {
+export function entriesOf(v: Value): readonly number[] | null {
   if (typeof v === 'number') return [v, 0];
   if (isComplex(v)) return [v.re, v.im];
   if (isVector(v)) return v.v;
@@ -154,10 +166,17 @@ const lengthOf = (v: Value): number => hypot(entriesOf(v) ?? []);
 
 /** How far apart two things are that consist of equally many numbers. */
 export function distance(a: Value, b: Value): number | null {
-  if (isMatrix(a) !== isMatrix(b) || isList(a) !== isList(b)) return null;
+  const off = differences(a, b);
+  return off && hypot(off);
+}
+
+/** The same one by one. Null when they are not made of numbers in the same way. */
+export function differences(left: Value, right: Value): readonly number[] | null {
+  const [a, b] = alike(left, right);
+  if (isVector(a) !== isVector(b) || isMatrix(a) !== isMatrix(b) || isList(a) !== isList(b)) return null;
   if (isMatrix(a) && isMatrix(b) && a.cols !== b.cols) return null;
   const [p, q] = [entriesOf(a), entriesOf(b)];
-  return p && q && p.length === q.length ? hypot(p.map((x, i) => x - q[i])) : null;
+  return p && q && p.length === q.length ? p.map((x, i) => x - q[i]) : null;
 }
 
 export function isUndefined(v: Value): boolean {

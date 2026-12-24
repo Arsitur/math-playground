@@ -1,10 +1,11 @@
 import { COUNTING, flatName, type Bound, type Node, type Span, type Statement } from '../ast';
+import { builtin, isNudge } from '../names';
 import { interval } from './brackets';
 import { Grammar, shown } from './grammar';
 import { readLatex } from './latex-lexer';
 import { markedAt, nameAt } from './naming';
 import { readText } from './text-lexer';
-import { cover, has, Problem, split, type Name, type Tok } from './token';
+import { cover, has, listsIn, Problem, split, type Name, type Tok } from './token';
 import { isConstant, isGlue, Vocabulary } from './vocabulary';
 
 /** What stands on the left of a sign when it is a name: `a`, `v_{max}`, `f(x, y)`, `x_{n+1}`. */
@@ -34,6 +35,7 @@ export function readLine(
 ): { parts: Statement[]; bound: Bound[] } {
   let toks = text ? readText(src, words) : readLatex(src);
   if (toks.length === 0) return { parts: [], bound: [] };
+  words = words.plainly(toks);
   // the line itself says what some words are
   const known = words.and(wordsOf(toks, new Grammar(src, words, text)));
   if (text && known !== words) toks = readText(src, known);
@@ -66,11 +68,33 @@ export function readLine(
 
 /** The names a line defines. Works while the right side is still being written. */
 export function readNames(src: string, words: Vocabulary, text: boolean): string[] {
-  const g = new Grammar(src, words, text);
   const toks = text ? readText(src, words) : readLatex(src);
+  const g = new Grammar(src, words.plainly(toks), text);
   const parts = split(toks, ',;').map((part) => sidesOf(part, g));
   const names = parts.map((sides) => (sides && sides.k !== 'drive' ? sides.left.name : null));
   return [...new Set(names.filter((name) => name !== null))];
+}
+
+/** See `runsOf`. */
+export function readRuns(src: string, words: Vocabulary): { open: string[]; apart: string[] } {
+  const toks = readLatex(src);
+  words = words.plainly(toks);
+  const g = new Grammar(src, words, false);
+  const found: string[] = [];
+  const apart: string[] = [];
+  for (const part of split(toks, ',;')) {
+    const sides = sidesOf(part, g, apart);
+    if (sides?.k !== 'define') continue;
+    const { name, params = [] } = sides.left;
+    const all = words.and([name, ...params]);
+    // in g(ab) = ab^2 it is one letter of its own
+    const used = new Set(sides.chain.flatMap((side) => piecesOf(side, all)));
+    if (!sides.left.params) found.push(name);
+    else found.push(...params.filter((param) => !used.has(param)));
+  }
+  const lettersOf = (runs: readonly string[]) =>
+    [...new Set(runs)].filter((name) => /^[a-zA-Z]{2,}$/.test(name) && !isNudge(name));
+  return { open: lettersOf(found), apart: lettersOf(apart) };
 }
 
 const both = (
@@ -130,14 +154,14 @@ function readSide(side: Tok[], sign: Tok, g: Grammar): Node {
 // -------------------------------------------------------------------- what kind it is
 
 /** Takes a statement apart at its first sign, if there is a name on the left of it. */
-function sidesOf(part: Tok[], g: Grammar): Sides | null {
+function sidesOf(part: Tok[], g: Grammar, apart?: string[]): Sides | null {
   const signs = signsOf(part);
   const [at] = signs;
   if (at === undefined) return null;
   const sign = part[at];
-  const left = leftOf(part.slice(0, at), g);
-  if (!left) return null;
   const right = part.slice(at + 1);
+  const left = leftOf(part.slice(0, at), g, right, apart);
+  if (!left) return null;
   const isPlain = !left.params && left.index === undefined;
 
   if (sign.t === 'to') {
@@ -186,15 +210,20 @@ function isInterval(list: readonly Tok[]): boolean {
 }
 
 /** The left side as a name, or null when it is something to work out. */
-function leftOf(list: Tok[], g: Grammar): Left | null {
-  const named = asName(list, g.words);
+function leftOf(list: Tok[], g: Grammar, right: readonly Tok[], apart?: string[]): Left | null {
+  // f(ab, ba) = ab + ba uses its inputs, and does not take them apart
+  const pieces = piecesOf(right, g.words.and(runsIn(list)));
+  const named = asName(list, g.words, { right, pieces, apart });
   if (!named) return null;
-  const lhs = g.attempt(() => g.read(withParams(named, g.words)));
+  const lhs = g.attempt(() => g.read(withParams(named, g.words, { right, pieces })));
   if (!lhs) return null;
   if (lhs.k === 'call') {
     const name = lhs.maybe ? flatName(lhs.f) : null;
     const params = lhs.args.map(flatName);
     if (name === null || new Set(params).size < params.length) return null;
+    // d(uv) = u dv + v du is about how uv changes
+    const [first] = params;
+    if (name === 'd' && first && first.length > 1 && [...first].some((c) => pieces.includes(`d${c}`))) return null;
     return params.every((p) => p !== null) ? { name, params, lhs } : null;
   }
   if (lhs.k === 'index' && lhs.sub.length === 1) {
@@ -217,8 +246,31 @@ function placeOf(sub: Node): { index: string; shift: number } | null {
   return { index: a.name, shift: sub.op === '+' ? b.v : -b.v };
 }
 
-/** The list with the letters at its start as one name. Null when they cannot be one. */
-function asName(list: Tok[], words: Vocabulary): Tok[] | null {
+/** The other side of a statement, and all the names in it. */
+interface Other {
+  right: readonly Tok[];
+  pieces: readonly string[];
+  /** Collects letters on the left that the right side takes apart. */
+  apart?: string[];
+}
+
+/** All letters that stand next to each other, as if they were names. */
+function runsIn(list: readonly Tok[]): string[] {
+  const runs: string[] = [];
+  let run = '';
+  for (const tok of list) {
+    if (run && (!isLetter(tok) || tok.gap)) runs.push(run);
+    if (!isLetter(tok)) run = '';
+    else run = tok.gap ? tok.name : run + tok.name;
+  }
+  return run ? [...runs, run] : runs;
+}
+
+/**
+ * The list with the letters at its start as one name. Null when they cannot be one, going by what
+ * is on the other side as well.
+ */
+function asName(list: Tok[], words: Vocabulary, other: Other): Tok[] | null {
   if (markedAt(list, 0) >= 0) return list;
   let end = 0;
   while (isLetter(list[end]) && (end === 0 || !list[end].gap)) end++;
@@ -226,7 +278,13 @@ function asName(list: Tok[], words: Vocabulary): Tok[] | null {
   const run = list.slice(0, end) as Extract<Tok, { t: 'letter' | 'word' }>[];
   const name = run.map((tok) => tok.name).join('');
   if (isConstant(name) || (isGlue(name) && !words.own.has(name))) return null;
-  if (end > 1 && !words.own.has(name) && isProduct(run, words)) return null;
+  if (end > 1 && !words.own.has(name)) {
+    if (words.products.has(name) || isProduct(run, words) || hasCall(run, words)) return null;
+    if (!isNudge(name) && isTakenApart(name, other, words)) {
+      other.apart?.push(name, ...runsIn(other.right));
+      return null;
+    }
+  }
   const whole: Name = { t: 'name', name, fn: false, command: false, nudge: 0 };
   const { a, b, wrap } = cover(run[0], run[end - 1]);
   return [{ ...whole, a, b, wrap, gap: false }, ...list.slice(end)];
@@ -247,8 +305,78 @@ function isProduct(run: readonly Extract<Tok, { t: 'letter' | 'word' }>[], words
   return greek > 0 || (greek === 0 && !/^delta$/i.test(run[0].name));
 }
 
+/** `sinx = 1` and `\det M = 0` are about a function, while `tangent = 1` and `basin = 1` are not. */
+function hasCall(run: readonly Extract<Tok, { t: 'letter' | 'word' }>[], words: Vocabulary): boolean {
+  const pieces = words.cut(run) as (Tok & Name)[];
+  const at = pieces.findIndex((piece) => piece.fn);
+  if (at < 0 || at === pieces.length - 1) return false;
+  const { name, command } = pieces[at];
+  if (command) return true;
+  if (!isGlue(name) && builtin(name)?.group !== 'vectors') return false;
+  const after = pieces.slice(at + 1);
+  const isKnown = (piece: Name) => words.own.has(piece.name) || words.letters.has(piece.name);
+  return after.length === 1 || (after.length === 2 && after.every((p) => isKnown(p) || USUAL.test(p.name)));
+}
+
+/** Letters that are likely to stand behind a function: `sin kx`, `ln xy`. */
+const USUAL = /^([a-ckm-nt-z]|..+)$/;
+
+/**
+ * `ab = ba` and `f(ab) = f(a) f(b)`: whoever writes the letters one by one on the other side means
+ * them one by one here as well. So does `Av = λv` when there is an `A`. But `AB = B - A` and
+ * `AB = line(A, B)` are about two points, and give what lies between them a name.
+ */
+function isTakenApart(name: string, { right, pieces }: Other, { letters }: Vocabulary): boolean {
+  const alone = [...name].filter((letter) => pieces.includes(letter));
+  // IA = A: whoever writes that means the matrix that does nothing
+  const isCapital = /^[A-Z]+$/.test(name);
+  const isKnown = (c: string) => letters.has(c) || (c === 'I' && isCapital);
+  // Av = λv and ABA = A can hardly be names either, nor what gives (a v_1 + b v_2, …)
+  const isUsual = /^[A-SU-Z][a-z]$/.test(name)
+    ? alone.includes(name[1]) || hasEntries(right, name[1])
+    : alone.length > 0 && isCapital && /(.).*\1/.test(name);
+  const isApart = alone.length > 0 && [...name].every((c) => alone.includes(c) || isKnown(c));
+  if (!isUsual && !isApart) return false;
+  return !pieces.some((piece) => builtin(piece)?.group === 'shapes') && !isAboutPoints(name, right);
+}
+
+/** `b - a` for `ab`. With capital letters also `A - B` and anything that takes both, `dist(A, B)`. */
+function isAboutPoints(name: string, list: readonly Tok[]): boolean {
+  const isCapital = /^[A-Z]+$/.test(name);
+  return list.some((tok, i) => {
+    const isMinus = tok.t === 'op' && tok.op === '-';
+    const isComma = tok.t === 'sep' && tok.mark === ',';
+    if (!isMinus && !isComma) return listsIn(tok).some((inner) => isAboutPoints(name, inner));
+    const [before, after] = [list[i - 1], list[i + 1]];
+    if (before?.t !== 'letter' || after?.t !== 'letter') return false;
+    const first = name.indexOf(after.name);
+    const second = name.indexOf(before.name);
+    if (first < 0 || second < 0 || Math.abs(first - second) !== 1) return false;
+    return isCapital || (isMinus && first < second);
+  });
+}
+
+/** Whether numbers out of a vector are used somewhere: `v_1`. */
+function hasEntries(list: readonly Tok[], vector: string): boolean {
+  return list.some((tok, i) => {
+    if (tok.t !== 'letter') return listsIn(tok).some((inner) => hasEntries(inner, vector));
+    const next = list[i + 1];
+    return tok.name === vector && next?.t === 'script' && !next.up && next.list.every((t) => t.t === 'num');
+  });
+}
+
+/** Every name in a list and in the lists inside it. A name with a label is another name. */
+function piecesOf(list: readonly Tok[], words: Vocabulary): string[] {
+  const cut = words.read(list);
+  return cut.flatMap((tok, i) => {
+    if (tok.t !== 'name') return listsIn(tok).flatMap((inner) => piecesOf(inner, words));
+    const next = cut[i + 1];
+    return next?.t === 'script' && !next.up ? [] : [tok.name];
+  });
+}
+
 /** `loss(weight, bias)`: the words between the brackets are names too. */
-function withParams(list: Tok[], words: Vocabulary): Tok[] {
+function withParams(list: Tok[], words: Vocabulary, other: Other): Tok[] {
   const open = list.findIndex((tok) => tok.t === 'open');
   const close = list[list.length - 1];
   if (open < 1 || close.t !== 'close') return list;
@@ -256,7 +384,7 @@ function withParams(list: Tok[], words: Vocabulary): Tok[] {
   split(list.slice(open + 1, -1), ',').forEach((part, i) => {
     const a = part[0]?.a ?? close.a;
     if (i > 0) out.push({ t: 'sep', mark: ',', a, b: close.a, gap: false, wrap: null });
-    out.push(...(asName(part, words) ?? part));
+    out.push(...(asName(part, words, other) ?? part));
   });
   out.push(close);
   return out;

@@ -96,6 +96,11 @@ export interface Bin extends Placed {
   a: Node;
   b: Node;
   quiet?: boolean;
+  /**
+   * What is in `b` stands in brackets right behind `a`: `(f + g)(2)`, which is a call when `a` is a
+   * function. In `(f + g)(2)^2` only the base of `b` does.
+   */
+  brackets?: 'all' | 'base';
   /** Of a power: see `Hanging`. */
   maybe?: boolean;
 }

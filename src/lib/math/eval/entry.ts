@@ -1,6 +1,6 @@
 import type { CmpOp, Node, Statement } from '../ast';
 import type { Value } from '../value';
-import type { Line, Tune } from '../world-types';
+import type { Line, Tune, Verdict } from '../world-types';
 import type { RunningAxis } from './axis';
 import type { Code } from './code';
 
@@ -68,11 +68,15 @@ export interface Bound extends Proc {
   moving: ReadonlySet<string>;
   /** Names that could be nudged as well, but nobody says so. */
   still: ReadonlySet<string>;
+  /** What `∂L/∂w` holds still although it follows `w`. */
+  held: ReadonlySet<string>;
+  /** Functions in it that nobody has written yet. */
+  unwritten: ReadonlySet<string>;
   /**
    * For an equation: what stands on each side of the signs. `run` then gives left minus right,
    * so that it can be drawn where that is zero.
    */
-  sides?: { ops: readonly CmpOp[]; items: Code[] };
+  sides?: Sides;
   /** For `y = x^2` inside a plane: the axis it gives, as a function of all of them. */
   graph?: { of: string; proc: Proc };
   /** For `dy/dx = F(x, y)`: that F. */
@@ -85,6 +89,15 @@ export interface Bound extends Proc {
   fill?: (out: Float64Array) => void;
   /** Settles `numeric`. Called once the dependencies are up to date. */
   check(): void;
+}
+
+/** An equation, or a chain of them. */
+export interface Sides {
+  ops: readonly CmpOp[];
+  items: Code[];
+  nodes: readonly Node[];
+  /** Names that stand for anything in it. */
+  forAll: readonly string[];
 }
 
 /** Something worked out once and remembered until what it depends on changes. */
@@ -122,6 +135,10 @@ export class Entry {
   binding = false;
   /** For a claim that is only true in the end: how it gets there, in words. */
   inTheEnd: string | undefined;
+  /** For a claim with functions that nobody has written: what holds for all of them. */
+  always: Verdict | undefined;
+  /** Whether an `I` without a value in this equation is the identity matrix. */
+  hasIdentity = false;
   /** Everything it reads, known even when binding failed halfway. */
   readonly deps = new Set<Entry>();
   readonly users = new Set<Entry>();

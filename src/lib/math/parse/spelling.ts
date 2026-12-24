@@ -1,3 +1,4 @@
+import { spelled } from '../names';
 import { GREEK } from './signs';
 import type { Atom } from './vocabulary';
 
@@ -34,6 +35,7 @@ export function nudgeOf(name: string, known: ReadonlySet<string> = NONE): string
 
 /** `v_max` → `v_{\mathrm{max}}`. `known` are names on the board, which may be written plainly. */
 export function nameLatex(name: string, known: ReadonlySet<string> = NONE): string {
+  name = spelled(name);
   const nudged = nudgeOf(name, known);
   if (nudged !== null) return `d${nameLatex(nudged, known)}`;
   const [base, ...labels] = name.split('_');
@@ -74,6 +76,7 @@ export function labelLatex(label: string): string {
 
 /** The signs the LaTeX of a name is read as, to find out what they mean next to others. */
 export function atomsOf(name: string, known: ReadonlySet<string> = NONE): Atom[] {
+  name = spelled(name);
   const nudged = nudgeOf(name, known);
   if (nudged !== null) return [atom('letter', 'd'), ...atomsOf(nudged, known)];
   const [base] = name.split('_', 1);

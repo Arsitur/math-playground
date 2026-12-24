@@ -1,6 +1,7 @@
 import { isDigit, numeralAt } from './number';
 import { CHARS, COMMANDS, fractionOf, letterOf, pairAt, smallAt, WORDS } from './signs';
 import { add, cover, type Bracket, type Sign, type Tok, type Wrap } from './token';
+import { isD } from './vocabulary';
 
 /** Reads LaTeX the way MathLive writes it, and most of what people paste. */
 export const readLatex = (src: string): Tok[] => new Reader(src).list('end');
@@ -82,6 +83,8 @@ class Reader {
   private gap = false;
   private wrap: Wrap | null = null;
   private out: Tok[] = [];
+  /** The last one inside `\vec{…}` or another font. */
+  private dressedLast: Tok | undefined;
 
   constructor(
     private readonly src: string,
@@ -113,7 +116,12 @@ class Reader {
 
   private push(sign: Sign, a: number): void {
     const { trace, i } = this;
-    add(this.out, { ...sign, a, b: i, gap: this.gap, wrap: this.wrap });
+    const { out } = this;
+    const before = out[out.length - 1];
+    // the y in \vec{x}y has nothing to do with the arrow, while \mathrm{d}x is one thing
+    const isApart =
+      sign.t === 'letter' && before !== undefined && before === this.dressedLast && !isD(before);
+    add(out, { ...sign, a, b: i, gap: this.gap || isApart, wrap: this.wrap });
     this.gap = false;
     if (!trace) return;
     trace.starts.add(a);
@@ -322,12 +330,18 @@ class Reader {
     this.trace?.ends.add(own.b);
   }
 
-  /** A command that is part of the letters in it: a font, an arrow on top. */
+  /**
+   * A command that is part of the letters in it: a font, an arrow on top. They are no part of the
+   * letters around them, so `A\vec{v}` is a product. Only a d goes with what comes: `d\vec{r}`.
+   */
   private dressed(a: number): void {
     this.blanks();
     const width = this.src[this.i] === '{' ? 1 : 0;
     const from = this.i + width;
+    const before = this.out[this.out.length - 1];
+    if (before?.t === 'letter' && !isD(before)) this.gap = true;
     this.clear(a);
+    this.dressedLast = this.out[this.out.length - 1];
     this.trace?.wraps.set(from, { a, b: this.i, end: this.i - width });
   }
 

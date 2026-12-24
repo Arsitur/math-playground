@@ -2,11 +2,14 @@ import * as fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
 import { walk, type Node, type Span } from '../../../src/lib/math/ast';
 import { paint, parse, toLatex, toText, type Mark } from '../../../src/lib/math/parse';
-import { brief, expression } from './say';
+import { brief as briefly, expression } from './say';
 import { trees, typedTrees, WORDS } from './trees';
 
 /** `RUNS=30000` looks for what happens once in a blue moon. */
 const numRuns = Number(process.env.RUNS ?? 1500);
+
+/** An e among a, b, c, d and f is a letter and no constant, but looks the same. */
+const brief = (node: Node): string => briefly(node).replaceAll('\u02d9', '');
 
 /** In brackets, so that `x = 1` is an equation and not a definition. */
 const inside = (node: Node): Node => ({ k: 'vec', items: [node, { k: 'num', v: 0 }] });

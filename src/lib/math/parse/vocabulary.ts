@@ -1,5 +1,6 @@
 import { COUNTING } from '../ast';
-import { builtin } from '../names';
+import { asLetter as plainly, builtin } from '../names';
+import { alphabetIn } from './alphabet';
 import { ALIASES, GREEK } from './signs';
 import { cover, type Name, type Sign, type Tok } from './token';
 
@@ -7,6 +8,7 @@ import { cover, type Name, type Sign, type Tok } from './token';
 export type Atom = Extract<Tok, { t: 'letter' | 'word' }>;
 
 const set = (names: string): ReadonlySet<string> => new Set(names.split(' '));
+const NONE: ReadonlySet<string> = new Set();
 
 /** Functions that are recognised in the middle of other letters: `xlnx`, `rcos\theta`. */
 const GLUE = set(
@@ -77,11 +79,29 @@ export class Vocabulary {
   /** `loss` is a word when there is a `loss_0`. */
   private bases: ReadonlySet<string> | null = null;
 
-  constructor(readonly own: ReadonlySet<string>) {}
+  constructor(
+    readonly own: ReadonlySet<string>,
+    /** Runs on the left of `=` that are products and no names. */
+    readonly products: ReadonlySet<string> = NONE,
+    /** Letters that mean something by themselves. */
+    readonly letters: ReadonlySet<string> = NONE,
+    /** Letters without the special meaning they usually have, see `plainly`. */
+    readonly plain = ''
+  ) {}
 
   and(names: readonly string[]): Vocabulary {
     const more = names.filter((name) => name.length > 1 && !this.own.has(name));
-    return more.length ? new Vocabulary(new Set([...this.own, ...more])) : this;
+    if (!more.length) return this;
+    return new Vocabulary(new Set([...this.own, ...more]), this.products, this.letters, this.plain);
+  }
+
+  /** The same names, for a line in which some letters have no special meaning. */
+  plainly(line: readonly Tok[]): Vocabulary {
+    const plain = alphabetIn(
+      line,
+      (run) => this.own.has(run) || SIGNS.has(run) || ORDINARY.has(run) || GREEK.has(run) || !!builtin(run)
+    );
+    return plain === this.plain ? this : new Vocabulary(this.own, this.products, this.letters, plain);
   }
 
   /** Whether the letters are a function that needs something to work on. */
@@ -180,7 +200,7 @@ export class Vocabulary {
       out.push({ t: 'name', ...first[i], ...cover(run[i], run[end - 1]), gap: run[i].gap });
     }
     // somebody meant a word that nobody has defined yet
-    if (unknown) for (const tok of out) (tok as Name).run = all.split('_', 1)[0];
+    if (unknown && !this.plain) for (const tok of out) (tok as Name).run = all.split('_', 1)[0];
     return out;
   }
 
@@ -196,7 +216,8 @@ export class Vocabulary {
     // the letters gamma and zeta, unless they are called
     const lower = name.toLowerCase();
     const fn = next === '(' && (name === 'zeta' || lower === 'gamma') && !this.own.has(name);
-    return { name: fn ? lower : name, fn, command: false, nudge: 0 };
+    const isPlain = this.plain.includes(name);
+    return { name: fn ? lower : isPlain ? plainly(name) : name, fn, command: false, nudge: 0 };
   }
 
   private word(text: string, place: Place): Omit<Name, 't'> | null {
@@ -222,7 +243,8 @@ export class Vocabulary {
   private nudge(place: Place, from: number): number {
     const { run, end, next, nudges } = place;
     const d = run[from];
-    if (d.t !== 'letter' || d.name !== 'd' || (this.own.has('d') && !nudges)) return 0;
+    const isQuantity = this.own.has('d') || this.plain.includes('d');
+    if (d.t !== 'letter' || d.name !== 'd' || (isQuantity && !nudges)) return 0;
     if (from + 1 === end) return 0;
     if (from + 2 === end) return isNudged(run[from + 1], this) ? 1 : 0;
     const deeper = this.nudge(place, from + 1);

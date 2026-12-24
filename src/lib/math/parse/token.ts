@@ -151,3 +151,19 @@ export function split(list: readonly Tok[], marks: string): Tok[][] {
   parts.push(part);
   return parts;
 }
+
+/** What stands above, below or inside a sign. Not its label. */
+export function listsIn(tok: Tok): readonly Tok[][] {
+  switch (tok.t) {
+    case 'script':
+      return tok.up ? [tok.list] : [];
+    case 'frac':
+      return [tok.over, tok.under];
+    case 'root':
+      return [tok.list];
+    case 'table':
+      return tok.rows.flat();
+    default:
+      return [];
+  }
+}

@@ -194,8 +194,14 @@ export const vectors: Table = {
     },
     (v, i) => (i === 0 ? matrixIn(v) : entriesIn(v)) !== null
   ),
+  ...memberwise(
+    {
+      identity: (a) =>
+        collapse(identity(isMatrix(a.all[0]) ? a.square(0).rows : a.whole(0, 1, WIDEST)))
+    },
+    isMatrix
+  ),
   ...memberwise({
-    identity: (a) => collapse(identity(a.whole(0, 1, WIDEST))),
     zeros: fill(0),
     ones: fill(1)
   }),

@@ -145,9 +145,9 @@ describe('the names a line defines', () => {
   });
 
   test('typed', () => {
-    expect(definedNames('loss = (y - p)^2, x in [0, 1]', 'text')).toEqual(['loss', 'x']);
-    expect(definedNames('cost(weight) = weight +', 'text')).toEqual(['cost']);
-    expect(definedNames('x = 0 -> 3', 'text')).toEqual(['x']);
+    expect(definedNames('loss = (y - p)^2, x in [0, 1]', { format: 'text' })).toEqual(['loss', 'x']);
+    expect(definedNames('cost(weight) = weight +', { format: 'text' })).toEqual(['cost']);
+    expect(definedNames('x = 0 -> 3', { format: 'text' })).toEqual(['x']);
   });
 });
 

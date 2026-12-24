@@ -9,6 +9,7 @@ import {
   type Deriv,
   type Node
 } from '../ast';
+import { spelled } from '../names';
 import { isLateSlope, isNameLike, soundsLikeFunction, splitsSlope } from './grammar';
 import { Printer, type Tight } from './printer';
 import {
@@ -93,7 +94,7 @@ class TextPrinter extends Printer {
   }
 
   protected name(name: string): string {
-    return SPELLED.get(name) ?? name;
+    return SPELLED.get(name) ?? spelled(name);
   }
 
   /** On one line a fraction is a product like any other, and a bar belongs to all of one. */

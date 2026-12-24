@@ -1,18 +1,20 @@
-import type { Parsed, Statement } from '../ast';
+import { flatName, sym, walk, type Node, type Parsed, type Statement } from '../ast';
 import { freeNames } from '../cas';
-import { isNudge } from '../names';
+import { isNudge, spelled } from '../names';
 import { seeded } from '../num/builtins';
-import { definedNames, parse } from '../parse';
+import { definedNames, runsOf, parse } from '../parse';
 import { MathError, type Value } from '../value';
 import type { Handle, Idea, Line, Reading, Sweep, Token, View } from '../world-types';
 import { ask, probe, sweep, type Asked } from './ask';
 import { everyMember, layAxis, newAxis } from './axis';
 import { speed, spread } from './code';
 import { Compiler } from './compile';
+import { takenApart } from './entries';
 import { Entry, type Bound } from './entry';
 import { Trouble, type Host } from './frame';
 import { factorsOf } from './factors';
 import { handlesOf } from './handles';
+import { kindOf } from './kinds';
 import { readingOf } from './reading';
 import { axesOf } from './room';
 import {
@@ -37,6 +39,14 @@ interface Lookup {
   readonly found: Entry | undefined;
 }
 
+/** See `ParseOptions`. */
+interface Known {
+  /** Runs that are products, because every letter has a meaning of its own. */
+  products: readonly string[];
+  letters: readonly string[];
+}
+const NOTHING: Known = { products: [], letters: [] };
+
 /** One line, and everything known about it. */
 export interface Info {
   readonly id: string;
@@ -49,6 +59,12 @@ export interface Info {
   letters: string;
   /** Multi-letter names it defines. */
   words: readonly string[];
+  /** Letters next to each other on the left of `=`, which could be a product as well: `AB = 5`. */
+  runs: readonly string[];
+  /** Those that can only be a product here: `AB = BA`. */
+  apart: readonly string[];
+  /** What is known about them. */
+  known: Known;
   /**
    * Names looked up on its behalf, and what they meant, seen from each owner. When one of them
    * gets a new meaning, everything here has to go. `x_#` stands for how many `x_k` there are.
@@ -91,12 +107,18 @@ export class World implements Host {
   private readonly listeners = new Set<(changed: ReadonlySet<string>) => void>();
   /** Lines that show another line, by the id of that one. */
   private readonly echoes = new Map<string, Set<string>>();
+  /** Lines that begin with letters which may be one name or several. */
+  private readonly unsure = new Set<Info>();
+  /** Lines in which such letters are a product, going by the line itself. */
+  private readonly apart = new Map<string, Set<Info>>();
 
   private readonly changed = new Set<string>();
   private depth = 0;
   /** On whose behalf things are being looked up. */
   private current: Info | undefined;
   private readonly binding: Entry[] = [];
+  /** Lines like `v_1 = 5`, while it is found out whether they choose anything. */
+  private readonly deciding = new Set<Entry>();
   private work = 0;
   private rolls = 0;
   private dice: () => number = Math.random;
@@ -260,6 +282,13 @@ export class World implements Host {
     this.depth++;
     try {
       change();
+      if (this.depth === 1) {
+        for (const info of [...this.unsure]) {
+          const { products, letters } = this.knownIn(info, info.line);
+          const isNew = `${products} ${letters}` !== `${info.known.products} ${info.known.letters}`;
+          if (isNew) this.rewrite(info, info.line, true);
+        }
+      }
     } finally {
       if (--this.depth === 0 && this.changed.size) {
         const all = new Set(this.changed);
@@ -363,6 +392,9 @@ export class World implements Host {
       entries: [],
       letters: '',
       words: [],
+      runs: [],
+      apart: [],
+      known: NOTHING,
       watched: new Map(),
       answers: new Map()
     };
@@ -381,6 +413,8 @@ export class World implements Host {
     for (const entry of info.entries) this.detach(entry);
     info.entries = [];
     this.setWords(info, []);
+    this.setApart(info, []);
+    this.unsure.delete(info);
     this.unwatch(info);
     this.lines.delete(info.id);
     const { ref } = info.line;
@@ -397,10 +431,16 @@ export class World implements Host {
     const src = this.original(line) ? '' : line.fn ? `${line.src}=0` : line.src;
     if (info.line.src !== line.src || anyway) {
       info.letters = src.replace(/[^\p{L}]/gu, '');
-      this.setWords(info, wordsIn(src));
+      const { open, apart } = runsOf(src);
+      info.runs = open;
+      this.setApart(info, apart);
+      info.known = this.knownIn(info, line);
+      if (info.runs.length) this.unsure.add(info);
+      else this.unsure.delete(info);
+      this.setWords(info, wordsIn(src, optionsFor(info)));
     }
     info.line = line;
-    info.parsed = parse(src, { words: this.scopes.wordsFor(line.idea) });
+    info.parsed = parse(src, { words: this.scopes.wordsFor(line.idea), ...optionsFor(info) });
     if (line.fn) info.parsed = headOf(info.parsed);
     const said = info.parsed.ok ? unchain(info.parsed.parts) : [];
     const before = info.entries;
@@ -414,6 +454,59 @@ export class World implements Host {
       return this.attach(new Entry(`${info.id}/${k}`, line, now.st), now.forAll);
     });
     for (const gone of before.slice(said.length)) this.detach(gone);
+  }
+
+  /**
+   * `AB = 5` with an `A` and a `B` on the board says something about them, and does not make up a
+   * name `AB`. `rate = 0.1` does: hardly anybody has an `r`, an `a`, a `t` and an `e`. And so does
+   * `AB = B - A` for two points, which nobody can multiply. With a matrix `A` and a vector `v`,
+   * `Ax = b` and `cv = b` ask for the one letter that is still missing.
+   */
+  private knownIn(info: Info, line: Line): Known {
+    const { runs } = info;
+    if (!runs.length) return NOTHING;
+    const names = { lookup: (name: string, from: Line) => this.scopes.nearest(name, from) };
+    const isKnown = (letter: string) =>
+      !!line.coords?.includes(letter) ||
+      (names.lookup(letter, line)?.line.id ?? line.id) !== line.id;
+    const letters = [...new Set(runs.join(''))].filter(isKnown);
+    const kinds = new Map(
+      letters.map((letter) => [
+        letter,
+        line.coords?.includes(letter) ? 'number' : kindOf(sym(letter), line, names)
+      ])
+    );
+    const isProduct = (word: string): boolean => {
+      // with AB = BA somewhere else, AB = 0 is about the same two letters
+      if (this.isApart(word, info, line)) return true;
+      const all = [...word];
+      const isPlace = (letter: string) => /vector|shape/.test(kinds.get(letter) ?? '');
+      if (all.filter(isPlace).length > 1) return false;
+      const open = [...new Set(all)].filter((letter) => !letters.includes(letter));
+      if (open.length !== 1) return open.length === 0;
+      if (open[0] === 'T' || all.some((letter) => kinds.get(letter) === 'shape')) return false;
+      return all.some((letter, i) => {
+        const kind = kinds.get(letter);
+        return kind === 'matrix' || (kind === 'vector' && i > all.indexOf(open[0]));
+      });
+    };
+    return { products: runs.filter(isProduct), letters };
+  }
+
+  private setApart(info: Info, runs: readonly string[]): void {
+    for (const run of info.apart) this.apart.get(run)?.delete(info);
+    info.apart = runs;
+    for (const run of runs) {
+      const all = this.apart.get(run);
+      if (all) all.add(info);
+      else this.apart.set(run, new Set([info]));
+    }
+  }
+
+  private isApart(run: string, info: Info, { idea }: Line): boolean {
+    const { scopes } = this;
+    const others = [...(this.apart.get(run) ?? [])].filter((other) => other !== info);
+    return others.some(({ line }) => scopes.sees(idea, line.idea) || scopes.sees(line.idea, idea));
   }
 
   /** Whether an entry can stay when its statement is replaced by this one. */
@@ -439,7 +532,7 @@ export class World implements Host {
   private attach(entry: Entry, forAll: readonly string[]): Entry {
     assignRole(entry);
     entry.forAll = forAll;
-    entry.says = entry.name;
+    entry.says = entry.name && spelled(entry.name);
     if (entry.role === 'running') entry.axis = newAxis(entry, entry.name!);
     if (entry.says) {
       const { says } = entry;
@@ -564,6 +657,7 @@ export class World implements Host {
     entry.bound = undefined;
     entry.asking.clear();
     entry.inTheEnd = undefined;
+    entry.always = undefined;
     for (const other of entry.asides.values()) this.unbind(other);
     entry.asides.clear();
     entry.failure = undefined;
@@ -589,7 +683,8 @@ export class World implements Host {
 
   // ---------------------------------------------------------------- names
 
-  lookup(name: string, from: Line): Entry | undefined {
+  lookup(written: string, from: Line): Entry | undefined {
+    const name = spelled(written);
     const known = this.watch(name);
     let lookup = known?.get(from.owner);
     if (!lookup) {
@@ -597,7 +692,34 @@ export class World implements Host {
       if (known) this.remember(from.owner, known, lookup);
     }
     const { found } = lookup;
-    return found && this.isAboutChange(found) ? undefined : found;
+    return found && this.isAboutOthers(found) ? undefined : found;
+  }
+
+  /** Whether a line that looks as if it chose something is about what is there already. */
+  private isAboutOthers(entry: Entry): boolean {
+    return this.isAboutChange(entry) || this.isAboutEntry(entry);
+  }
+
+  /**
+   * `v_1 = 5` next to a `v = (3, 4)`, or `A_{12} = 2` next to an `A`. But what `v = (v_1, v_2)` is
+   * made of is for these lines to say, and `v_1 = (1, 0)` is an arrow of its own.
+   */
+  private isAboutEntry(entry: Entry): boolean {
+    const { says, st, line } = entry;
+    const { base, at } = (says && takenApart(says)) || {};
+    if (!base || !at || st.k !== 'define' || st.params || this.deciding.has(entry)) return false;
+    this.deciding.add(entry);
+    try {
+      const small = this.lookup(base, line);
+      const whole = small ?? (at.length > 1 ? this.lookup(base.toUpperCase(), line) : undefined);
+      if (whole?.role !== 'value' || !whole.body || mentions(whole.body, says!)) return false;
+      const kind = kindOf(whole.body, whole.line, this);
+      const isPair = at.length > 1;
+      const own = kind === 'matrix' ? (isPair ? 'number' : 'vector') : kind === 'vector' && !isPair ? 'number' : null;
+      return own !== null && kindOf(st.body, line, this) === own;
+    } finally {
+      this.deciding.delete(entry);
+    }
   }
 
   /**
@@ -742,8 +864,9 @@ export class World implements Host {
 
   /** `dy/dx = x - y` in a note describes a slope at every point, unless `y` is already something. */
   private settleRole(entry: Entry): void {
-    if (entry.says && !entry.rival && isNudge(entry.says) && entry.role !== 'relation') {
-      const isClaim = this.isAboutChange(entry);
+    const couldBeClaim = entry.says && (isNudge(entry.says) || takenApart(entry.says));
+    if (couldBeClaim && !entry.rival && entry.role !== 'relation' && entry.st.k !== 'recur') {
+      const isClaim = this.isAboutOthers(entry);
       if (isClaim !== (entry.role === 'claim')) {
         assignRole(entry);
         entry.forAll = [];
@@ -883,9 +1006,14 @@ function linesOf({ id, entries }: Info, others: (entry: Entry) => Iterable<Entry
 /** Which statement of its line it is. */
 const partOf = (entry: Entry): number => Number(entry.id.slice(entry.id.lastIndexOf('/') + 1));
 
+const optionsFor = ({ known: { products, letters } }: Info) => ({
+  products: new Set(products),
+  letters: new Set(letters)
+});
+
 /** Names that are whole words. They change how runs of letters are cut on every line that sees them. */
-function wordsIn(src: string): string[] {
-  const words = definedNames(src).map((name) => name.split('_')[0]);
+function wordsIn(src: string, options: ReturnType<typeof optionsFor>): string[] {
+  const words = definedNames(src, options).map((name) => name.split('_')[0]);
   return [...new Set(words)].filter((w) => w.length > 1 || w === 'd');
 }
 
@@ -897,4 +1025,14 @@ function readable(e: unknown): Error {
   }
   console.error(e);
   return new MathError('This is too much for the board. Try to write it in smaller steps.');
+}
+
+/** Whether a name is written somewhere in there: the `v_1` of `(v_1, v_2)`, or `a_{12}` for `A_{12}`. */
+function mentions(node: Node, name: string): boolean {
+  let found = false;
+  walk(node, (n) => {
+    if (n.k === 'index' && flatName(n)?.toLowerCase() === name.toLowerCase()) found = true;
+    return !found;
+  });
+  return found;
 }

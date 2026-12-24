@@ -65,7 +65,7 @@ export function ask(world: World, { entries }: Info, asked: readonly string[]): 
     const frame: Locals = new Array(bound.size);
     slots.forEach((slot, k) => (frame[slot] = from[k](at)!));
     try {
-      if (entry.role === 'claim') return holdsWith(entry, bound, frame);
+      if (entry.role === 'claim') return holdsWith(bound, frame);
       return list(Array.from(spread(bound.axes, bound.run, frame, undefined, everyMember)));
     } catch (e) {
       if (e instanceof MathError) return NaN;

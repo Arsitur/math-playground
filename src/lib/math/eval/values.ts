@@ -2,6 +2,8 @@ import { flatName, type Node } from '../ast';
 import { derivative, integral, zeros } from '../num/calculus';
 import { truthy } from '../num/ops';
 import {
+  complex,
+  isComplex,
   isList,
   isMatrix,
   isVector,
@@ -85,8 +87,20 @@ export function eachEntry(
   const entry = (k: number) => work((u) => numberAt(f(u), k));
   if (isVector(sample)) return vector(sample.v.map((_, k) => entry(k)), sample.col);
   if (isMatrix(sample)) return matrix(sample.rows, sample.cols, sample.d.map((_, k) => entry(k)));
+  if (isComplex(sample)) {
+    const [re, im] = ['re', 'im'] as const;
+    const part = (which: 're' | 'im') => work((u) => partOf(f(u), which));
+    return complex(part(re), part(im));
+  }
+  if (isList(sample)) {
+    const item = (x: Value, k: number): Value => (isList(x) ? (x.items[k] ?? NaN) : NaN);
+    return list(sample.items.map((x, k) => eachEntry(x, (u) => item(f(u), k), work)));
+  }
   return entry(0);
 }
+
+const partOf = (x: Value, which: 're' | 'im'): number =>
+  isComplex(x) ? x[which] : typeof x === 'number' ? (which === 're' ? x : 0) : NaN;
 
 export function slopeOf(f: (x: number) => Value, at: Value, order: number): Value {
   const x = plainNumber(at);
@@ -95,6 +109,16 @@ export function slopeOf(f: (x: number) => Value, at: Value, order: number): Valu
 
 export function integralOf(f: (x: number) => Value, a: number, b: number): Value {
   return eachEntry(f(somewhereIn(a, b)), f, (g) => integral(g, a, b));
+}
+
+export function limitOf(
+  f: (x: number) => Value,
+  at: number,
+  side: 1 | -1,
+  work: (g: (x: number) => number) => number
+): Value {
+  const near = Number.isFinite(at) ? at + side * 0.01 * Math.max(1, Math.abs(at)) : Math.sign(at) * 16;
+  return eachEntry(f(near), f, work);
 }
 
 function somewhereIn(a: number, b: number): number {

@@ -41,6 +41,9 @@ export function follow(run: (x: number) => Outcome, look: Look): Course {
 const EXACT = 1e-13;
 /** Sums and integrals are not known any better than this. */
 const ROUGH = 1e-9;
+/** And slopes that no formula gives, far away from zero, not even that well. */
+const ROUGHER = 1e-6;
+const FAR = 100;
 
 interface Sample {
   readonly x: number;
@@ -115,8 +118,9 @@ class Walk {
     // differences that never quite vanish are rounding, and then a smaller one means nothing
     const rough = all.filter(({ gap, size, sign }) => sign && Math.abs(gap) <= ROUGH * size);
     if (rough.length < ENOUGH_ROUGH) return all;
-    this.tolerance = ROUGH;
-    return all.map((s) => ({ ...s, sign: signOf(s, ROUGH) }));
+    const isSame = (s: Sample): boolean => !signOf(s, Math.abs(s.x) > FAR ? ROUGHER : ROUGH);
+    this.tolerance = all.every(isSame) ? ROUGHER : ROUGH;
+    return all.map((s) => ({ ...s, sign: signOf(s, this.tolerance) }));
   }
 
   /** With another sample wherever it comes down to zero and turns back, like (x - 1)^2 does. */

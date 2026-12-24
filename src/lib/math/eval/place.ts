@@ -3,6 +3,7 @@ import { builtin } from '../names';
 import { MathError } from '../value';
 import type { Line } from '../world-types';
 import type { Entry } from './entry';
+import { inputsOf } from './kinds';
 
 interface Names {
   lookup(name: string, from: Line): Entry | undefined;
@@ -78,12 +79,14 @@ export function hasFactor(node: Node, name: string): boolean {
  * are drawn as the functions they are.
  */
 export function overAxes(
-  body: Node,
+  written: Node,
   coords: readonly string[],
   line: Line,
   names: Names
 ): Node | undefined {
-  const inputs = inputsOf(body, line, names);
+  // on an axis s, a line that is only `s` still means the function s
+  const body = flatName(written) === null ? beside(coords, line, names).read(written) : written;
+  const inputs = inputsOf(body, line, names).length;
   if (inputs > 0) {
     if (inputs > coords.length) {
       throw new MathError(
@@ -158,21 +161,6 @@ function alone(node: Node, shared: ReadonlySet<string>): Node {
 /** What a Σ goes through when only names stand under it. */
 const namesUnder = (node: Node): (string | null)[] =>
   node.k === 'big' ? (node.over ?? []).map(flatName) : [];
-
-/** How many numbers the function that `node` names takes. Zero when it does not name one. */
-function inputsOf(node: Node, line: Line, names: Names): number {
-  if (node.k === 'prime') return inputsOf(node.a, line, names) === 1 ? 1 : 0;
-  if (node.k === 'fun') return node.params.length;
-  if (node.k === 'call' && node.f.k === 'sym' && node.f.name === 'nabla') {
-    return node.args.length === 1 ? inputsOf(node.args[0], line, names) : 0;
-  }
-  const name = flatName(node);
-  if (name === null) return 0;
-  const entry = names.lookup(name, line);
-  if (entry) return entry.role === 'function' ? entry.params.length : 0;
-  const known = builtin(name);
-  return known?.how === 'each' ? known.args[0] : 0;
-}
 
 /** Pieces `f(x) dx` of a quantity that runs: on a plane they stand next to each other as strips. */
 export const isStrip = (node: Node, across: string, line: Line, names: Names): boolean =>

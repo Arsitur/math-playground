@@ -57,6 +57,8 @@ export interface Local {
    * name meant before that is kept under `behind(name)`, and is what they see.
    */
   shallow?: boolean;
+  /** An input: it can be handed a vector or a matrix, which a formula does not expect. */
+  any?: boolean;
 }
 
 /** Nobody can type this name. */
@@ -91,6 +93,13 @@ export function withName(env: Env, name: string, slot: number, shallow?: boolean
   if (!shallow) names.delete(behind(name));
   else if (before && !before.shallow) names.set(behind(name), before);
   return { ...env, names: names.set(name, { slot, base: env.level, shallow }) };
+}
+
+/** The same for an input of a function. */
+export function withInput(env: Env, name: string, slot: number): Env {
+  const inside = withName(env, name, slot);
+  const names = new Map(inside.names);
+  return { ...inside, names: names.set(name, { slot, base: env.level, any: true }) };
 }
 
 /** What a name that has been taken over here means inside the definitions that are used. */

@@ -5,7 +5,8 @@ import { toLatex } from '../parse';
 import { MathError } from '../value';
 import { Compiler } from './compile';
 import { Entry } from './entry';
-import { isChangeOf, NoFormula, unfold, type How } from './unfold';
+import { isChangeOf } from './reread';
+import { NoFormula, unfold, type How } from './unfold';
 import type { World } from './world';
 
 /** The formula behind a line, as far as there is one. */
@@ -17,8 +18,12 @@ const LONGEST = 60;
  * The expression written out in full and simplified. Undefined when it has no formula, or none that
  * says more than the line itself.
  */
-export function formulaOf(world: World, entry: Entry, how: How = {}): Node | undefined {
-  const { body } = entry;
+export function formulaOf(
+  world: World,
+  entry: Entry,
+  how: How = {},
+  body = entry.body
+): Node | undefined {
   if (!body) return undefined;
   try {
     const { moving } = entry.bound ?? {};
@@ -27,6 +32,16 @@ export function formulaOf(world: World, entry: Entry, how: How = {}): Node | und
     const pieces = moving?.size ? expand(full) : undefined;
     const tree = pieces && isSumOfPieces(pieces) ? pieces : simplify(full);
     return isWorthSaying(tree, full, how) ? tree : undefined;
+  } catch (e) {
+    if (e instanceof NoFormula || e instanceof MathError) return undefined;
+    throw e;
+  }
+}
+
+/** The same with the value of every number in it, as it stands. */
+export function writtenOut(world: World, entry: Entry): Node | undefined {
+  try {
+    return entry.body && unfold(entry.body, entry.line, world, { numbers: true });
   } catch (e) {
     if (e instanceof NoFormula || e instanceof MathError) return undefined;
     throw e;
@@ -63,6 +78,8 @@ function isWorthSaying(tree: Node, full: Node, { numbers }: How): boolean {
       const known = n.f.k === 'sym' ? builtin(n.f.name) : undefined;
       if (known && known.how !== 'each') isFine = false;
     }
+    // [a, b; c, d]^9 is what was asked, and no answer
+    if (n.k === 'bin' && n.op === '^' && (n.a.k === 'mat' || n.b.k === 'mat')) isFine = false;
     if (numbers && n.k === 'num' && !Number.isInteger(n.v)) isFine = false;
     return isFine;
   });
@@ -101,7 +118,20 @@ const isUnsettled = (node: Node): boolean =>
 const isEndless = (node: Node): boolean =>
   (node.k === 'sym' && node.name === 'infinity') || children(node).some(isEndless);
 
-export const isTooLong = (tree: Node): boolean => sizeOf(tree) > LONGEST;
+export const isTooLong = (tree: Node): boolean => widthOf(tree) > LONGEST;
+
+/** What stands above each other takes no room: a fraction, and the columns of a matrix. */
+function widthOf(node: Node): number {
+  if (node.k === 'mat') {
+    const [first] = node.rows;
+    return 1 + totalOf(first.map((_, j) => Math.max(...node.rows.map((row) => widthOf(row[j])))));
+  }
+  const inside = children(node).map(widthOf);
+  const isFraction = node.k === 'bin' && node.op === '/';
+  return 1 + (isFraction ? Math.max(...inside) : totalOf(inside));
+}
+
+const totalOf = (sizes: readonly number[]): number => sizes.reduce((total, size) => total + size, 0);
 
 /** Works out a formula where the line is, to compare it with what came out some other way. */
 export function numberFrom(world: World, tree: Node, near: Entry): number {
@@ -119,18 +149,27 @@ export function numberFrom(world: World, tree: Node, near: Entry): number {
   }
 }
 
-/** Whether there is something in it that a formula would make clearer: `d/dx`, `∫`, `f(x + 1)`. */
+/**
+ * Whether there is something in it that a formula would make clearer: `d/dx`, `∫`, `f(x + 1)`, or
+ * something to be done with a matrix that is written out.
+ */
 export function hidesAFormula(node: Node, isDefined: (name: string) => boolean): boolean {
   let found = false;
   walk(node, (n) => {
     if (n.k === 'deriv' || n.k === 'int' || n.k === 'lim' || n.k === 'prime') found = true;
     if (isChangeOf(n)) found = true;
+    const isWork = n.k === 'bin' || n.k === 'bars' || n.k === 'call';
+    if (isWork && children(n).some(({ k }) => k === 'vec' || k === 'mat')) found = true;
     const name = n.k === 'call' ? flatName(n.f) : n.k === 'sym' ? n.name : null;
     if (name !== null && isDefined(name)) found = true;
+    if (n.k === 'call' && name !== null && MATRICES_OF_NUMBERS.has(name)) found = true;
     return !found;
   });
   return found;
 }
+
+/** What `rotation(t)` stands for is no secret, even when nobody knows `t`. */
+const MATRICES_OF_NUMBERS = new Set(['rotation', 'diag']);
 
 /** `+ C`, for an antiderivative standing on its own. */
 export const withConstant = (tree: Node): Node => bin('+', tree, { k: 'sym', name: 'C' });

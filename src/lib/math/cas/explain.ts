@@ -70,9 +70,12 @@ function shape(n: Node): string {
   if (n.k === 'num') return String(n.v);
   const { at: _, ...rest } = n;
   return JSON.stringify(rest, (key, value: unknown) =>
-    key !== '' && isNode(value) ? shape(value) : key === 'quiet' || key === 'raw' ? undefined : value
+    key !== '' && isNode(value) ? shape(value) : LOOKS.has(key) ? undefined : value
   );
 }
+/** What only says how it was written. */
+const LOOKS = new Set(['quiet', 'brackets', 'raw']);
+
 const isNode = (x: unknown): x is Node => typeof x === 'object' && x !== null && 'k' in x;
 
 const text = (n: Node): string => shape(bare(n));

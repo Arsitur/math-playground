@@ -1,16 +1,19 @@
-import { COUNTING, sub, sym, type CmpOp, type Node } from '../ast';
-import { judge, shrink } from '../discover';
-import { formatNumber, valueText } from '../format';
-import { isNudge } from '../names';
+import { COUNTING, flatName, num, sub, sym, walk, type CmpOp, type Node } from '../ast';
+import { certain, substitute } from '../cas';
+import { isMet, judge, shrink } from '../discover';
+import { formatNumber, nameOf, valueText } from '../format';
+import { isNudge, spelled } from '../names';
 import { limit } from '../num/calculus';
-import { compare, same, truthy } from '../num/ops';
-import { isList, type Value } from '../value';
+import { MathError, type Value } from '../value';
 import type { Verdict } from '../world-types';
 import { everyMember, sizeOf } from './axis';
-import type { Bound, Entry, Locals } from './entry';
+import type { Bound, Entry, Locals, Sides } from './entry';
+import { besides, countingIn, isIdentity, tryMatrices } from './matrices';
 import { fitting, nudgesOf, piecesAt } from './nudges';
 import { literal } from './roles';
+import { forSomeFunctions } from './samples';
 import { NoFormula, unfold } from './unfold';
+import { solveArrays } from './unknowns';
 import { numberAt } from './values';
 import type { World } from './world';
 
@@ -26,15 +29,40 @@ export function verdictOf(world: World, entry: Entry, quick: boolean): Verdict {
 
   let whole: Verdict | undefined;
   for (let k = 0; k < ops.length; k++) {
-    const verdict = toFirstOrder(world, entry, k) ?? overOpenNames(world, entry, bound!, k, quick);
+    const verdict = overOpenNames(world, entry, bound!, k, quick);
     const holds = verdict.is === 'true' || verdict.is === 'always';
     if (!holds) {
-      const better = verdict.is === 'false' ? inTheLimit(world, entry, k, quick) : undefined;
-      return better ?? named(verdict, items.length > 2 ? k : undefined);
+      const shrinking = bound!.needs.size ? asStepsShrink : inTheLimit;
+      return shrinking(world, entry, k, quick) ?? named(verdict, items.length > 2 ? k : undefined);
     }
     if (!whole || verdict.by !== 'proof') whole = verdict;
   }
   return heldStill(whole!, bound!);
+}
+
+/**
+ * What can be said about an equation whatever the functions in it turn out to be that nobody has
+ * written yet: the product rule is always true, `(fg)′ = f′g′` is no rule.
+ */
+export function aboutFunctions(
+  world: World,
+  entry: Entry,
+  functions: readonly string[],
+  quick: boolean
+): Verdict | undefined {
+  // nothing that gets dragged can change that
+  if (quick) return entry.always;
+  const { ops } = entry.bound!.sides!;
+  const all = ops.map((op, k): Verdict | undefined => {
+    const trees = treesOf(world, entry, k);
+    if (!trees) return undefined;
+    if (certain(op, trees.left, trees.right)) return { is: 'always', by: 'proof', say: 'always true' };
+    return forSomeFunctions(op, trees, functions);
+  });
+  const wrong = all.findIndex((verdict) => verdict?.is !== 'always');
+  if (wrong >= 0) entry.always = all[wrong] && named(all[wrong], ops.length > 1 ? wrong : undefined);
+  else entry.always = all.find((verdict) => verdict?.by === 'test') ?? all[0];
+  return entry.always;
 }
 
 /** `dS = 2ax dx` is true when only `x` moves, and the reader may have thought of `a` as well. */
@@ -56,31 +84,94 @@ function overOpenNames(
   k: number,
   quick: boolean
 ): Verdict {
-  const { ops, items } = bound.sides!;
-  const names = [...bound.needs.keys()];
+  const { ops, items, nodes } = bound.sides!;
+  const two = [nodes[k], nodes[k + 1]] as const;
+  const all = inOrder(bound.needs.keys(), two);
+  const counted = overPlaces(bound, k, all, two);
+  if (counted) return counted;
+  const solved = ops[k] === '=' ? solveArrays(world, entry, all, two) : undefined;
+  if (solved) return solved;
+
+  // (A + B)^2 = A^2 + 2AB + B^2 is only true because AB and BA are the same number
+  const agree = (a: Value, b: Value) => isMet(ops[k], a, b);
+  const tries = quick ? undefined : tryMatrices(world, entry, all, two, agree, ops[k] === '=');
+  if (!quick) entry.hasIdentity = all.includes('I') && isIdentity(tries);
+  const names = entry.hasIdentity ? all.filter((name) => name !== 'I') : all;
   const frame: Locals = new Array(bound.size);
+  if (entry.hasIdentity) frame[bound.needs.get('I')!] = 1;
   const side = (j: number) => (at: readonly number[]) => {
     names.forEach((name, i) => (frame[bound.needs.get(name)!] = at[i]));
     return items[j].run(frame);
   };
-  const nodes = sidesOf(entry);
   // 85.33 = ∫ … is about the digits that were typed, whichever side they are on
   const flip = ops[k] === '=' && decimals(nodes[k]) > 0 && decimals(nodes[k + 1]) === 0;
   const [l, r] = flip ? [k + 1, k] : [k, k + 1];
-  return judge({
+  const trees = quick ? undefined : treesOf(world, entry, k, entry.hasIdentity);
+  const verdict = judge({
     op: ops[k],
     left: side(l),
     right: side(r),
     names,
-    trees: quick ? undefined : treesOf(world, entry, nodes[l], nodes[r]),
+    trees: trees && (flip ? { left: trees.right, right: trees.left } : trees),
     digits: decimals(nodes[r]) || undefined,
-    whole: names.filter((name) => COUNTING.has(name))
+    whole: names.filter((name) => COUNTING.has(spelled(name)))
   });
+  return quick ? verdict : besides(verdict, ops[k], tries);
 }
 
-function sidesOf({ st }: Entry): readonly Node[] {
-  if (st.k === 'relate') return st.cmp.items;
-  return st.k === 'define' || st.k === 'recur' ? [st.lhs, st.body] : [];
+const FARTHEST = 12;
+
+/**
+ * `A_{ij} = A_{ji}` with a matrix that is known: tried at every place there is. Undefined when it
+ * is about something else, or about places that never end.
+ */
+function overPlaces(
+  { needs, size, sides }: Bound,
+  k: number,
+  names: readonly string[],
+  nodes: readonly Node[]
+): Verdict | undefined {
+  const counting = new Set(nodes.flatMap(countingIn));
+  if (!names.length || names.length > 3 || !names.every((name) => counting.has(spelled(name)))) return undefined;
+  const { ops, items } = sides!;
+  names = [...names].sort();
+  const frame: Locals = new Array(size);
+  const sidesAt = (at: readonly number[]): [Value, Value] | undefined => {
+    names.forEach((name, i) => (frame[needs.get(name)!] = at[i]));
+    try {
+      return [items[k].run(frame), items[k + 1].run(frame)];
+    } catch (e) {
+      if (e instanceof MathError) return undefined;
+      throw e;
+    }
+  };
+  if (sidesAt(names.map(() => FARTHEST + 1))) return undefined;
+  let held = 0;
+  let wrong = '';
+  for (let way = 0; way < FARTHEST ** names.length; way++) {
+    const at = names.map((_, i) => 1 + (Math.floor(way / FARTHEST ** (names.length - 1 - i)) % FARTHEST));
+    const found = sidesAt(at);
+    if (!found) continue;
+    if (isMet(ops[k], ...found)) held++;
+    else {
+      const where = names.map((name, i) => `${nameOf(name).text} = ${at[i]}`).join(', ');
+      wrong ||= `with ${where} it is ${valueText(found[0])} and ${valueText(found[1])}`;
+    }
+  }
+  if (!held && !wrong) return undefined;
+  const all = names.map((name) => nameOf(name).text).join(' and ');
+  if (!wrong) return { is: 'always', by: 'test', say: `true for every ${all}` };
+  return held
+    ? { is: 'sometimes', by: 'test', say: `not for every ${all}: ${wrong}` }
+    : { is: 'never', by: 'test', say: `false for every ${all}: ${wrong}` };
+}
+
+/** The names in the order they are read in. Those of definitions further away come last. */
+function inOrder(names: Iterable<string>, nodes: readonly Node[]): string[] {
+  const read: string[] = [];
+  for (const node of nodes) walk(node, (n) => void read.push(flatName(n) ?? ''));
+  const place = (name: string) => (read.includes(name) ? read.indexOf(name) : read.length);
+  return [...names].sort((a, b) => place(a) - place(b));
 }
 
 /**
@@ -95,31 +186,48 @@ function decimals(node: Node): number {
   return isShort || /e/i.test(raw) ? 0 : (raw.split('.')[1] ?? '').length;
 }
 
-function treesOf(world: World, entry: Entry, left: Node, right: Node): { left: Node; right: Node } | undefined {
+/** Both sides of the k-th equation, written out in full. For numbers, the identity is 1. */
+function treesOf(
+  world: World,
+  entry: Entry,
+  k: number,
+  hasIdentity = false
+): { left: Node; right: Node } | undefined {
+  const { nodes, forAll: free } = entry.bound!.sides!;
   try {
-    const free = entry.forAll;
-    return {
-      left: unfold(left, entry.line, world, { free, numbers: true }),
-      right: unfold(right, entry.line, world, { free, numbers: true })
-    };
+    const [left, right] = nodes.slice(k, k + 2).map((node) => {
+      const tree = unfold(node, entry.line, world, { free, numbers: true });
+      return hasIdentity ? substitute(tree, 'I', num(1)) : tree;
+    });
+    return { left, right };
   } catch (e) {
     if (e instanceof NoFormula) return undefined;
     throw e;
   }
 }
 
+/** For every sign of an equation: whether it holds for the values between the signs. */
+function signsOf({ ops, nodes }: Sides): ((values: readonly Value[]) => boolean)[] {
+  const digits = nodes.map(decimals);
+  return ops.map((op, k) => {
+    const flip = !!digits[k] && !digits[k + 1];
+    const [l, r] = flip && op === '=' ? [k + 1, k] : [k, k + 1];
+    return (values) => isMet(op, values[l], values[r], digits[r] || undefined);
+  });
+}
+
 // ------------------------------------------------------------------ over everything that runs
 
 /** Whether it holds for one choice of the names in it, whatever runs. NaN where it says nothing. */
-export function holdsWith(entry: Entry, { axes, sides }: Bound, frame: Locals): Value {
+export function holdsWith({ axes, sides }: Bound, frame: Locals): Value {
   const { ops, items } = sides!;
-  const digits = sidesOf(entry).map(decimals);
+  const holds = signsOf(sides!);
   let answer: boolean | undefined;
   everyMember(axes, () => {
     if (answer === false) return;
     const values = items.map((side) => side.run(frame));
     if (values.some((x) => typeof x === 'number' && Number.isNaN(x))) return;
-    answer = ops.every((op, k) => holds(op, values[k], values[k + 1], digits[k] || digits[k + 1]));
+    answer = holds.every((isTrue) => isTrue(values));
   });
   return answer ?? NaN;
 }
@@ -133,7 +241,7 @@ function overFamily({ axes, size, needs, sides }: Bound, entry: Entry): Verdict 
   }
   const { ops, items } = sides!;
   const frame: Locals = new Array(size);
-  const digits = sidesOf(entry).map(decimals);
+  const holds = signsOf(sides!);
   let checked = 0;
   let held = 0;
   let counter: Verdict['counter'];
@@ -142,13 +250,13 @@ function overFamily({ axes, size, needs, sides }: Bound, entry: Entry): Verdict 
     const values = items.map((side) => side.run(frame));
     if (values.some((x) => typeof x === 'number' && Number.isNaN(x))) return;
     checked++;
-    const wrong = ops.findIndex(
-      (op, k) => !holds(op, values[k], values[k + 1], digits[k] || digits[k + 1])
-    );
+    const wrong = holds.findIndex((isTrue) => !isTrue(values));
     if (wrong < 0) held++;
     else if (!first) {
       const at = Object.fromEntries(axes.map((ax) => [ax.name, ax.values[ax.i]]));
-      const where = Object.entries(at).map(([name, x]) => `${name} = ${formatNumber(x).text}`);
+      const where = Object.entries(at).map(
+        ([name, x]) => `${nameOf(name).text} = ${formatNumber(x).text}`
+      );
       const [a, b] = [values[wrong], values[wrong + 1]];
       first = `with ${where.join(', ')} it is ${valueText(a)} and ${valueText(b)}`;
       if (typeof a === 'number' && typeof b === 'number') counter = { at, left: a, right: b };
@@ -159,15 +267,6 @@ function overFamily({ axes, size, needs, sides }: Bound, entry: Entry): Verdict 
   if (held === checked) return { is: 'true', by: 'value', say: `true for all ${all}` };
   if (!held) return { is: 'false', by: 'value', say: `false: ${first}`, counter };
   return { is: 'sometimes', by: 'value', say: `true for ${held} of ${all}: ${first}`, counter };
-}
-
-function holds(op: CmpOp, a: Value, b: Value, digits: number): boolean {
-  if (op === '=' && digits && typeof a === 'number' && typeof b === 'number') {
-    return Math.abs(a - b) <= 0.5 * 10 ** -digits * (1 + 1e-9);
-  }
-  if (op === '=') return same(a, b, 1e-9);
-  const answer = compare(op, a, b);
-  return isList(answer) ? answer.items.every(truthy) : truthy(answer);
 }
 
 // ------------------------------------------------------------------ as the pieces get smaller
@@ -245,7 +344,7 @@ function gapAt(world: World, entry: Entry, k: number, nudges: Nudges): Gap | und
 /** The same for every member of a family at once: the largest there is. */
 function widestGap(world: World, entry: Entry, k: number, nudges: Nudges): Gap | undefined {
   if (world.lookup('max', entry.line)) return undefined;
-  const [l, r] = sidesOf(entry).slice(k, k + 2);
+  const [l, r] = entry.bound!.sides!.nodes.slice(k, k + 2);
   const widest = [sub(l, r), l, r].map((side, i) => {
     const size: Node = { k: 'call', f: sym('max'), args: [{ k: 'bars', a: side, double: false }] };
     const all = world.aside(entry, `widest ${k} ${i}`, () => ({ k: 'show', body: size }));
@@ -260,12 +359,12 @@ function widestGap(world: World, entry: Entry, k: number, nudges: Nudges): Gap |
 }
 
 /**
- * `df = 2x dx` where nobody said how large `dx` is: true when what is left between the sides
- * vanishes faster than `dx`, wherever `x` is.
+ * The same wherever an open `x` is. `df = 2x dx` is true when what is left between the sides
+ * vanishes faster than `dx`, and `(f(x + dx) - f(x)) / dx = 2x` when it vanishes at all.
  */
-function toFirstOrder(world: World, entry: Entry, k: number): Verdict | undefined {
+function asStepsShrink(world: World, entry: Entry, k: number): Verdict | undefined {
   const usual = entry.bound!;
-  if (usual.sides!.ops[k] !== '=' || ![...usual.needs.keys()].some(isNudge)) return undefined;
+  if (usual.sides!.ops[k] !== '=') return undefined;
   // all steps shrink together, also those that have a value
   const given = [...nudgesOf(world, entry, usual).keys()];
   const bound = given.length ? world.asking(entry, given) : usual;
@@ -273,8 +372,10 @@ function toFirstOrder(world: World, entry: Entry, k: number): Verdict | undefine
   const { needs, size } = bound;
   const names = [...needs.keys()];
   const nudges = names.filter(isNudge);
+  if (!nudges.length) return undefined;
   const items = bound.sides!.items.slice(k, k + 2);
   let tried = 0;
+  let isFaster = true;
   for (let round = 0; round < PLACES.length; round++) {
     const place = (i: number) => PLACES[(round + 3 * i) % PLACES.length];
     const sidesAt = (h: number): number[] => {
@@ -285,15 +386,24 @@ function toFirstOrder(world: World, entry: Entry, k: number): Verdict | undefine
     const [l, r] = sidesAt(1e-3);
     if (Number.isNaN(l - r)) continue;
     tried++;
-    const left = limit((h) => {
+    const largest = Math.abs(l) + Math.abs(r);
+    const vanishes = (f: (h: number) => number, size: number) =>
+      Math.abs(limit(f, 0, 1)) <= 1e-6 * Math.max(1e-6, size);
+    const gap = (h: number): number => {
       const [a, b] = sidesAt(h);
-      return (a - b) / h;
-    }, 0, 1);
-    const scale = Math.max(1e-6, (Math.abs(l) + Math.abs(r)) / 1e-3);
-    if (!(Math.abs(left) <= 1e-6 * scale)) return undefined;
+      return a - b;
+    };
+    isFaster &&= vanishes((h) => gap(h) / h, largest / 1e-3);
+    if (isFaster) continue;
+    // where both sides vanish, coming closer to each other means nothing
+    if (vanishes((h) => sidesAt(h)[0], largest) || !vanishes(gap, largest)) return undefined;
   }
   if (!tried) return undefined;
-  return { is: 'limit', by: 'test', say: `true, ignoring what shrinks faster than ${nudges.join(', ')}` };
+  const all = nudges.map((name) => nameOf(name).text);
+  const say = isFaster
+    ? `true, ignoring what shrinks faster than ${all.join(', ')}`
+    : `equal as ${all.map((name) => `${name} → 0`).join(', ')}`;
+  return { is: 'limit', by: 'test', say };
 }
 
 /** Where to try things out: nothing special about any of them. */

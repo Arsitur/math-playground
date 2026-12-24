@@ -133,7 +133,8 @@ function whatToFold(c: Compiler, body: Node, over: readonly Node[], env: Env): A
     if (name !== null) {
       const entry = env.names.has(name) ? undefined : c.host.lookup(name, env.line);
       if (entry?.role === 'running') named.push(entry);
-      else if (!(isFree(name) && count(name))) throw notRunning(c, name, env);
+      // in Σ_i a_i Σ_i b_i every sum has an i of its own
+      else if (!((isFree(name) || COUNTING.has(name)) && count(name))) throw notRunning(c, name, env);
       continue;
     }
     const element = item.k === 'cmp' && item.ops[0] === 'in' ? flatName(item.items[0]) : null;

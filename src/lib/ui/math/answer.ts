@@ -3,6 +3,7 @@ import type { Family, Part, Reading } from '../../math/world-types';
 import { isMatrix, isShape } from '../../math/value';
 import { numberLatex, numberText } from './numbers';
 import { countOf, familyText, isCut, isWordy, shortLatex, valueLatex } from './values';
+import { isNowhere } from '../../math/format';
 import { nameLatex } from '../../math/parse';
 
 /** One thing said about a line. The view only has to draw these, in this order. */
@@ -197,6 +198,7 @@ function familyBits(part: Part, family: Family, how: How): Bit[] {
 function valueBits(part: Part, how: How): Bit[] {
   const { value, total } = part;
   if (value === undefined) return formBits(part.exact, how);
+  if (isNowhere(value)) return [{ k: 'text', text: 'not defined here' }];
   if (typeof value === 'number') return numberBits(value, part.exact, how);
   if (typeof value === 'boolean') return [{ k: 'verdict', is: value ? 'yes' : 'no', say: String(value) }];
   if (isWordy(value)) {
@@ -215,7 +217,8 @@ function valueBits(part: Part, how: How): Bit[] {
 }
 
 function numberBits(value: number, form: string | undefined, how: How): Bit[] {
-  if (Number.isNaN(value)) return [{ k: 'text', text: 'not defined here' }];
+  // 200! is too large for a number, but not for its first digits and a power of 10
+  if (!Number.isFinite(value) && form) return [equals(form)];
   // 1.2 × 10⁻⁷ needs real superscripts
   const text = numberText(value);
   const plain: Bit = text.includes('10') && /[⁰¹²³⁴⁵⁶⁷⁸⁹]/.test(text)
