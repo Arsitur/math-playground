@@ -373,6 +373,12 @@ export class World implements Host {
     });
   }
 
+  /** Whether anything on the board is up to chance. */
+  get isRandom(): boolean {
+    for (const { entries } of this.lines.values()) if (entries.some((e) => e.bound?.chancy)) return true;
+    return false;
+  }
+
   /** New random numbers, everywhere. */
   roll(): void {
     this.rolls++;

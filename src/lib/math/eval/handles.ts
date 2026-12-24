@@ -68,14 +68,19 @@ class Finder {
   private shape({ f, args }: Call, line: Line, depth: number): Handle[] {
     const name = flatName(f);
     if (name === null || this.world.lookup(name, line)) return [];
-    const own = args.flatMap((a) => this.find(a, line, depth + 1));
+    // the tip of an arrow and a point are there to be seen, corners and middles are not
+    const tip = name === 'point' || name === 'arrow' ? args.length - 1 : -1;
+    const own = args.flatMap((a, k) => {
+      const found = this.find(a, line, depth + 1);
+      return k === tip ? found : found.map((handle) => ({ ...handle, part: true as const }));
+    });
     const edge = (at: number[], x: [Node, number] | null, y: [Node, number] | null): Handle[] => {
       const take = (part: [Node, number] | null): Grip | undefined => {
         const grip = part && this.grip(part[0], line);
         return grip ? { ...grip, zero: part[1] } : undefined;
       };
       const [gx, gy] = [take(x), take(y)];
-      return (gx || gy) && at.every(Number.isFinite) ? [{ at, x: gx, y: gy }] : [];
+      return (gx || gy) && at.every(Number.isFinite) ? [{ at, x: gx, y: gy, part: true }] : [];
     };
 
     if (name === 'rect' && args.length === 4) {

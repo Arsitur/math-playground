@@ -1,8 +1,8 @@
 import { COUNTING } from '../../math/ast';
 import type { Family, Part, Reading } from '../../math/world-types';
-import { isMatrix, isShape } from '../../math/value';
+import { isList, isMatrix, isShape } from '../../math/value';
 import { numberLatex, numberText } from './numbers';
-import { countOf, familyText, isCut, isWordy, shortLatex, valueLatex } from './values';
+import { countOf, familyText, isCut, isWordy, shortLatex, termsLatex, valueLatex } from './values';
 import { isNowhere } from '../../math/format';
 import { nameLatex } from '../../math/parse';
 
@@ -201,6 +201,9 @@ function valueBits(part: Part, how: How): Bit[] {
   if (isNowhere(value)) return [{ k: 'text', text: 'not defined here' }];
   if (typeof value === 'number') return numberBits(value, part.exact, how);
   if (typeof value === 'boolean') return [{ k: 'verdict', is: value ? 'yes' : 'no', say: String(value) }];
+  if (part.kind === 'sequence' && isList(value)) {
+    return [equals(termsLatex(value.items), { short: termsLatex(value.items, 4) })];
+  }
   if (isWordy(value)) {
     if (part.exact) return formBits(part.exact, how);
     if (!isShape(value) || how.compact) return [];

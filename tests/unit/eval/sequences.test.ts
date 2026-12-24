@@ -1,5 +1,6 @@
 import * as fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
+import { isList } from '../../../src/lib/math/value';
 import { Sheet } from './sheet';
 
 const terms = (sheet: Sheet, name: string, to: number): number[] =>
@@ -112,6 +113,23 @@ describe('what is missing is said', () => {
   ])('%s', (lines, expected) => {
     expect(message(...lines)).toBe(expected);
   });
+});
+
+test('a sequence that ends says where', () => {
+  const sheet = new Sheet('x_1 = 4', 'x_2 = 6', 'P = (4, 5, 6, 7)');
+  const ends = (rule: string) => {
+    const { value, notes } = sheet.part(rule);
+    return [isList(value!) && value.items.length, notes];
+  };
+  expect(ends('a_n = P_n')).toEqual([4, ['undefined after a₄']]);
+  expect(ends('b_n = x_n^2')).toEqual([2, ['undefined after b₂']]);
+  expect(ends('c_n = sqrt(9 - n)')).toEqual([8, ['undefined after c₉']]);
+  expect(ends('h_n = 1/n')).toEqual([8, undefined]);
+  // half a pair of sequences goes on as soon as the other half is there
+  const pair = new Sheet('v_0 = 0', 'u_0 = 1', 'v_{n+1} = 0.9 v_n + u_n');
+  expect(pair.read('line2').parts[0].notes).toEqual(['undefined after v₁']);
+  pair.write('u_{n+1} = u_n - 0.1 v_{n+1}');
+  expect(pair.read('line2').parts[0].notes).toBeUndefined();
 });
 
 describe('a rule that says itself how it begins', () => {

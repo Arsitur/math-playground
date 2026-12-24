@@ -36,6 +36,8 @@ export interface Held {
   at: readonly [u: number, v: number];
   x?: Grip;
   y?: Grip;
+  /** Nothing is drawn there: it is the corner of something, or its middle. */
+  part?: true;
   color: Color;
 }
 
@@ -112,10 +114,10 @@ export class Scene {
     this.#rows
       .filter((row) => !row.hidden)
       .flatMap((row) =>
-        live.handles(row.id).flatMap(({ at: [u, v, more], x, y }, i) => {
+        live.handles(row.id).flatMap(({ at: [u, v, more], x, y, part }, i) => {
           // what has a third coordinate is not on this plane
           if (more !== undefined || !Number.isFinite(u + v)) return [];
-          return [{ key: `${row.id} ${i}`, row: row.id, i, at: [u, v] as const, x, y, color: colorOf(row) }];
+          return [{ key: `${row.id} ${i}`, row: row.id, i, at: [u, v] as const, x, y, part, color: colorOf(row) }];
         })
       )
   );

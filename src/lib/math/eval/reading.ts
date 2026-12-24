@@ -45,7 +45,10 @@ export function readingOf(world: World, info: Info, quick: boolean): Reading {
   const failed = entries.find((e) => e.error);
   if (failed) return { id, rev, state: 'error', problem: problemOf(failed), parts: [] };
 
-  const parts = entries.map((entry) => partFor(world, entry, quick));
+  const parts = entries.map((entry) => {
+    const part = partFor(world, entry, quick);
+    return entry.bound?.chancy ? { ...part, random: true as const } : part;
+  });
   const open = entries.flatMap((entry, k) => (parts[k].verdict ? [] : missingIn(entry)));
   const missing = [...new Set(open.map(spelled))];
   if (!missing.length) return { id, rev, state: 'ok', parts };
@@ -390,6 +393,13 @@ function sequencePart(world: World, entry: Entry, quick: boolean): Part {
   // a_n = {n = 1: 3, 2a_{n-1}} begins at 1
   while (first < 2 && isNowhere(f(first)) && !isNowhere(f(first + 1))) first++;
   const terms = Array.from({ length: FIRST_TERMS }, (_, k) => f(first + k));
+  // built from something that was only given for the first few n, for example
+  const last = terms.findLastIndex((x) => !isNowhere(x));
+  if (last >= 0 && last < FIRST_TERMS - 1) {
+    part.value = list(terms.slice(0, Math.min(last + 1, SHOWN_TERMS)));
+    part.notes = [`undefined after ${nameOf(`${name}_${first + last}`).text}`];
+    return part;
+  }
   part.value = list(terms.slice(0, SHOWN_TERMS));
   // a formula needs no other formula, but a rule from one to the next may hide one
   const isStepByStep = world.starts(name, entry.line).size > 0;

@@ -7,6 +7,7 @@
 -->
 <script lang="ts">
   import Shrink from '@lucide/svelte/icons/chevrons-down-up';
+  import Dices from '@lucide/svelte/icons/dices';
   import { flushSync, onDestroy, untrack } from 'svelte';
   import { board, live } from '../../board/current.svelte';
   import type { Color } from '../../board/types';
@@ -435,7 +436,8 @@
   /** One can look at what `x^2` is for every `x` before anybody has said what `x` is. */
   const makesSense = $derived(said.state === 'ok' || said.state === 'open');
   const ways = $derived(offers && near && !slides && makesSense ? see.ways(id) : []);
-  const acts = $derived(near && !slides && (ways.length > 0 || !!nudge));
+  const isRandom = $derived(said.parts.some((p) => p.random));
+  const acts = $derived(near && !slides && (ways.length > 0 || !!nudge || isRandom));
   /** Otherwise the field would close, and take the button away before it is let go. */
   const keepFocus = (e: MouseEvent) => e.preventDefault();
 
@@ -541,6 +543,11 @@
       >
         <Shrink size="1.1em" strokeWidth={1.75} />
         <span class="hidden">Shrink {nameOf(nudge).text}</span>
+      </button>
+    {/if}
+    {#if isRandom}
+      <button type="button" onmousedown={keepFocus} onclick={() => live.roll()} {@attach tip('Roll again')}>
+        <Dices size="1.1em" strokeWidth={1.75} /><span class="hidden">Roll again</span>
       </button>
     {/if}
   </span>

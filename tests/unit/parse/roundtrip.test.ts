@@ -42,6 +42,11 @@ function atoms(tree: Node): Node[] {
   return found.filter((n) => n.at);
 }
 
+test('a sum that ends with a bar gets brackets, like the bar itself', () => {
+  const src = 'f+\\left(\\sum_{k=1}^{3}\\left.f\\right|_{x=k}\\right)';
+  expect(toLatex(readLatex(src))).toBe(src);
+});
+
 describe('whatever is printed reads back as the same thing', () => {
   test('in LaTeX', async () => {
     await fc.assert(

@@ -232,7 +232,7 @@ and pulled longer along one of its axes.
   <Canvas box={object} paint={scene.paint} />
   {#if hits.length > 0}<Canvas box={object} paint={paintHits} />{/if}
   {#if !object.bare}<Labels {scene} hidden={hits.length > 0} />{/if}
-  <Points {object} {scene} />
+  <Points {object} {scene} awake={over || inside || selected} />
   {#each hits as { drawn, near }, i (i)}
     <Readout {near} size={object} color={drawn.color} />
   {/each}

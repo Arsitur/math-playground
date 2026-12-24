@@ -30,6 +30,13 @@ export function shortLatex(value: Value): string | undefined {
   return `\\left${open}${inRow(parts, (v) => valueLatex(v, 5), FEWER)}\\right${close}`;
 }
 
+/** `1, 4, 9, 16, 25, …`: how a sequence begins. All of it when it ends soon. */
+export function termsLatex(terms: readonly Value[], most = SHOWN): string {
+  const isAll = terms.length <= most;
+  const first = isAll ? terms : terms.slice(0, most - 1);
+  return [...first.map((v) => valueLatex(v, 5)), ...(isAll ? [] : ['\\ldots'])].join(',\\,');
+}
+
 /** A value in LaTeX, short enough to stand next to a line. */
 export function valueLatex(value: Value, digits?: number): string {
   if (typeof value === 'number') return numberLatex(value, digits);

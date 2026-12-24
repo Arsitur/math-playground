@@ -140,6 +140,11 @@ export class Live {
     else this.store.update(object.id, patch as Partial<BoardObject>, 'Change a number');
   }
 
+  /** Whether anything on the board is up to chance. */
+  get isRandom(): boolean {
+    return this.#world.isRandom;
+  }
+
   /** New random numbers, everywhere. */
   roll(): void {
     this.#world.roll();

@@ -14,7 +14,13 @@ moves it up and down. The points themselves are painted with everything else.
   import { alongRay, heightUnder } from './near';
   import type { Held, Scene } from './scene.svelte';
 
-  let { object, scene, lifts }: { object: SpaceObject; scene: Scene; lifts: boolean } = $props();
+  interface Props {
+    object: SpaceObject;
+    scene: Scene;
+    /** Somebody points at the space or has chosen it, so everything that can be moved shows. */
+    awake: boolean;
+  }
+  let { object, scene, awake }: Props = $props();
 
   /** One step of a dragged number is at least this long on screen, in CSS pixels. */
   const STEP = 3;
@@ -35,12 +41,12 @@ moves it up and down. The points themselves are painted with everything else.
   const seen = $derived.by((): Seen[] => {
     const { lens, points, room } = scene;
     return points
-      .filter(({ at }) => isInside(at))
+      .filter(({ at, part, key }) => isInside(at) && (!part || awake || scene.held === key))
       .flatMap((p) => {
         const [left, top] = lens.project(p.at);
         const all: Seen[] = p.grips.x || p.grips.y || !p.grips.z ? [{ ...p, how: 'level', left, top }] : [];
         const isLast = p.grips.z && !all.length;
-        if (!p.grips.z || (!lifts && scene.held !== p.key && !isLast)) return all;
+        if (!p.grips.z || (!awake && scene.held !== p.key && !isLast)) return all;
         const [footX, footY] = lens.project([p.at[0], p.at[1], room.base[2]]);
         const long = Math.hypot(footX - left, footY - top);
         // halfway down, or right above it when it is close to the floor

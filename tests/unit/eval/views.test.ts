@@ -179,6 +179,23 @@ describe('what a line shows on a plane', () => {
     expect(kinds(sheet.views('m^2 + a_3'))).toEqual(['curve']);
   });
 
+  test('a sequence goes on for as long as somebody looks, unless n stops', () => {
+    const sheet = new Sheet('a_n = 1/n', 'b_0 = 1', 'b_{n+1} = b_n/2');
+    const on = (coords: string[]) => ({ owner: 'plane', coords });
+    const { x, y, more } = sheet.view('dots', 'a_n', on(['n', 'a']), ['n', 'a']);
+    expect([x[0], y[0], more!(1000)]).toEqual([1, 1, 0.001]);
+    expect(sheet.view('dots', 'b_n', on(['n', 'b']), ['n', 'b']).more!(3)).toBe(0.125);
+    // nobody waits for a million steps
+    expect(sheet.view('dots', 'b_n').more!(1e6)).toBeNaN();
+    expect(sheet.view('dots', 'y = a_n', on(['n', 'y']), ['n', 'y']).more!(4)).toBe(0.25);
+    expect(sheet.view('dots', 'binom(k, 4, 1/2)', on(['k', 'p']), ['k', 'p']).more!(2)).toBeCloseTo(0.375, 12);
+    expect(sheet.view('dots', 'x = a_n', on(['x', 'n']), ['x', 'n']).along).toBe('y');
+
+    sheet.write('n = 1 -> 4');
+    const kept = sheet.view('dots', 'a_n', PLANE);
+    expect([kept.x.length, kept.more]).toEqual([4, undefined]);
+  });
+
   test('the terms of vectors are places, and an axis can have the name of a sequence', () => {
     const swing = ['dt = 0.1', 'a_0 = 1', 'a_{n+1} = a_n + w_n dt', 'w_0 = 0', 'w_{n+1} = w_n - a_n dt'];
     const sheet = new Sheet(...swing, 'p_n = (a_n, w_n)', 'F(a, w) = (w, -a)', 'n = 0 -> 50');
@@ -302,5 +319,17 @@ describe('what can be taken by hand', () => {
     const circle = sheet.world.handles(sheet.write('circle((1, 1), r)'));
     expect(circle).toHaveLength(2);
     expect(circle[1]).toMatchObject({ at: [3, 1], x: { line: 'line0', value: 2, zero: 1 } });
+  });
+
+  test('where nothing is drawn, like at a corner, it is only a part of something', () => {
+    const sheet = new Sheet();
+    const parts = (text: string) => sheet.world.handles(sheet.write(text)).map(({ part }) => part ?? false);
+    expect(parts('(1, 2)')).toEqual([false]);
+    expect(parts('[(1, 2), (3, 4)]')).toEqual([false, false]);
+    expect(parts('arrow((0, 0), (1, 2))')).toEqual([true, false]);
+    expect(parts('segment((0, 0), (1, 2))')).toEqual([true, true]);
+    expect(parts('rect(0, 0, 1, 2)')).toEqual([true, true]);
+    expect(parts('circle((1, 1), 2)')).toEqual([true, true]);
+    expect(parts('label("a", (1, 1))')).toEqual([true]);
   });
 });

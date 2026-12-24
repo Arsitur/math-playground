@@ -114,8 +114,8 @@ export function overAxes(
 const axisOnly = (name: string): string => `${name}|`;
 
 /**
- * On axes `t` and `s`, `s(t)` and `s′(t)` are still about the function `s` when there is one. The
- * axis is what `s` means where it stands alone. Gives the names to bind the axes to, and how to
+ * On axes `t` and `s`, `s(t)` and `s′(t)` are still about the function `s` when there is one, and
+ * `s_n` about the sequence. The axis is what `s` means where it stands alone. Gives the names to bind the axes to, and how to
  * read what is written in there.
  */
 export function beside(
@@ -125,7 +125,8 @@ export function beside(
 ): { names: readonly string[]; read: (node: Node) => Node } {
   const shared = coords.filter((name) => {
     const entry = names.lookup(name, line);
-    return entry?.role === 'function' || entry?.body?.k === 'fun';
+    if (entry?.role === 'function' || entry?.body?.k === 'fun') return true;
+    return names.lookup(`${name}_`, line)?.role === 'sequence';
   });
   if (!shared.length) return { names: coords, read: (node) => node };
   return {

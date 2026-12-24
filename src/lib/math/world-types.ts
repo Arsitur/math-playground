@@ -124,6 +124,8 @@ export interface Part {
   drive?: { line: string; name: string; to: number };
   /** Remarks worth showing quietly: "0.2 left over", "uses dx = 0.01". */
   notes?: string[];
+  /** Chance has a say in it: rolling again gives something else. */
+  random?: true;
 }
 
 /** A number written in some line that can be changed by dragging. */
@@ -259,8 +261,18 @@ export type View = Drawn &
         steps?: Matrix[];
       }
     | { k: 'shapes'; n: number; at: (i: number) => Shape; axes: Axis[] }
-    /** Numbers over one running quantity: (x_i, y_i). */
-    | { k: 'dots'; along: 'x' | 'y'; x: Float64Array; y: Float64Array; axis: Axis }
+    /**
+     * Numbers over one running quantity: (x_i, y_i). When nobody has said where a sequence stops,
+     * `more` gives the terms that are not among them.
+     */
+    | {
+        k: 'dots';
+        along: 'x' | 'y';
+        x: Float64Array;
+        y: Float64Array;
+        axis: Axis;
+        more?: (n: number) => number;
+      }
     /** `f(x) dx`: strips of width `step` standing at `x`, with the given heights. */
     | { k: 'strips'; along: 'x' | 'y'; x: Float64Array; h: Float64Array; axis: Axis }
     /**
@@ -288,6 +300,8 @@ export interface Handle {
   x?: Grip;
   y?: Grip;
   z?: Grip;
+  /** A corner, a middle or an end of something larger: nothing is drawn right there. */
+  part?: true;
 }
 
 /** A name or a number in the source of a line, for colouring and for dragging numbers. */

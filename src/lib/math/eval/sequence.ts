@@ -46,7 +46,7 @@ function mentionsIn(entry: Entry, names: Names): Mention[] {
   if (!rule) return found;
   const visit = (node: Node, always: boolean): void => {
     if (node.k === 'index') {
-      const of = sequenceAt(node, entry, names);
+      const of = sequenceAt(node, entry.line, names);
       if (of) found.push({ base: flatName(node.of)!, of, offset: offsetOf(node.sub[0], rule.index), always });
     }
     const inside = always && !NOT_ALWAYS.has(node.k);
@@ -57,32 +57,55 @@ function mentionsIn(entry: Entry, names: Names): Mention[] {
 }
 
 /** The sequence that `a_n` is a term of. */
-function sequenceAt(node: Index, entry: Entry, names: Names): Entry | undefined {
+function sequenceAt(node: Index, line: Line, names: Names): Entry | undefined {
   const label = flatName(node);
   const base = flatName(node.of);
-  if (base === null || (label !== null && names.lookup(label, entry.line))) return undefined;
-  const of = names.lookup(`${base}_`, entry.line);
+  if (base === null || (label !== null && names.lookup(label, line))) return undefined;
+  const of = names.lookup(`${base}_`, line);
   return ruleOf(of) && of;
 }
+
+/** Built-in functions of whole numbers: which of their inputs, and the first one that makes sense. */
+const OF_WHOLE = new Map<string, readonly (number | undefined)[]>([
+  ['binom', [0, 0]],
+  ['poisson', [0]],
+  ['choose', [undefined, 0]],
+  ['isprime', [1]],
+  ['gcd', [1, 1]],
+  ['lcm', [1, 1]]
+]);
 
 /**
  * Where counting with `n` begins in `a_n + b_{n+1}` or `Σ_{k=1}^n a_k` when no line says it.
  * Undefined when nothing in there is counted with `n`.
  */
-export function countedFrom(entry: Entry, n: string, names: Names): number | undefined {
+export function countedFrom(written: Node, n: string, line: Line, names: Names): number | undefined {
   let start: number | undefined;
-  walk(entry.body!, (node) => {
-    let first: number | undefined;
+  const from = (first: number, offset: number | undefined): void => {
+    if (offset !== undefined) start = Math.max(start ?? -Infinity, first - offset);
+  };
+  walk(written, (node) => {
     if (node.k === 'index') {
-      const of = sequenceAt(node, entry, names);
-      const offset = of && offsetOf(node.sub[0], n);
-      if (offset !== undefined) first = firstTerm(of!) - offset;
+      const of = sequenceAt(node, line, names);
+      if (of) from(firstTerm(of), offsetOf(node.sub[0], n));
     } else if (node.k === 'big' && node.to && flatName(node.to) === n) {
-      first = node.from?.k === 'num' ? node.from.v : 1;
+      from(node.from?.k === 'num' ? node.from.v : 1, 0);
+    } else if (node.k === 'call') {
+      const name = flatName(node.f);
+      const inputs = name === null || names.lookup(name, line) ? undefined : OF_WHOLE.get(name);
+      inputs?.forEach((first, k) => {
+        if (first !== undefined && node.args[k]) from(first, offsetOf(node.args[k], n));
+      });
     }
-    if (first !== undefined) start = Math.max(start ?? first, first);
   });
   return start;
+}
+
+/** Whether terms far away take that many steps to reach: those that are built from each other. */
+export function isStepwise(entry: Entry, seen = new Set<Entry>()): boolean {
+  if (seen.has(entry)) return false;
+  seen.add(entry);
+  return !!entry.bound?.begins || [...entry.deps].some((dep) => isStepwise(dep, seen));
 }
 
 /** The 1 of `n + 1`. */

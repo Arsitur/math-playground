@@ -12,7 +12,7 @@ import { isOn } from './pieces';
 import type { Path } from './sample';
 
 /** Drawing more of them than this takes too long, and nobody could count them. */
-const MOST = 700;
+const MOST = { point: 6000, other: 700 };
 /** Pieces thinner than this many pixels run together. */
 const APART = 3.5;
 /** Points closer than this to the next one are drawn as a line. */
@@ -39,7 +39,7 @@ export function shapes(view: ViewOf<'shapes'>, setting: Setting): Picture {
     const places = course.map(([x, y]) => [frame.x(x), frame.y(y)]);
     if (as === 'line' || isClose(places, CLOSE)) return joined(view, course, places, setting);
   }
-  const step = Math.max(1, Math.ceil(n / MOST));
+  const step = Math.max(1, Math.ceil(n / (n && at(0).k === 'point' ? MOST.point : MOST.other)));
   const all: { shape: Shape; i: number }[] = [];
   for (let i = 0; i < n; i += step) {
     for (const shape of partsOf(at(i))) all.push({ shape: turned(shape, as), i });

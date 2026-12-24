@@ -118,6 +118,9 @@ export const isGradient = ({ f }: Call): boolean => f.k === 'sym' && f.name === 
 export function isUnclear(before: Node, last: Node): boolean {
   if (last.k === 'neg') return isUnclear(before, last.a);
   if (isProduct(last)) return isUnclear(before, last.a) || isUnclear(before, last.b);
+  // Σ f|_{x=2} ends with a bar as well
+  const isSign = last.k === 'big' || last.k === 'int' || last.k === 'lim' || last.k === 'deriv';
+  if (isSign) return isUnclear(before, last.body);
   return isAtPlace(last) && sharesNames(before, last.f.body);
 }
 

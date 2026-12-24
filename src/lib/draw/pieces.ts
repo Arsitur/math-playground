@@ -129,14 +129,30 @@ function* columns(
   }
 }
 
+/** Not more terms of a sequence than anybody could tell apart. */
+const MOST_TERMS = 2000;
+
+/** All the terms of a sequence that can be seen, when nobody has said where it stops. */
+function seen(view: ViewOf<'dots'>, { window: w }: Frame): Pick<ViewOf<'dots'>, 'x' | 'y'> {
+  const { along, axis, more } = view;
+  if (!more) return view;
+  const [start, end] = along === 'x' ? [w.x0, w.x1] : [w.y0, w.y1];
+  const from = Math.max(axis.from, Math.floor(start));
+  const step = Math.max(1, Math.ceil((end - from) / MOST_TERMS));
+  const x = Float64Array.from({ length: Math.max(0, Math.floor((end - from) / step) + 2) }, (_, k) => from + k * step);
+  return { x, y: x.map(more) };
+}
+
 /** One number for each value of a running quantity. */
-export function dots({ along, x, y, axis }: ViewOf<'dots'>, setting: Setting): Picture {
+export function dots(view: ViewOf<'dots'>, setting: Setting): Picture {
   const { frame, as, names } = setting;
+  const { along, axis } = view;
+  const { x, y } = seen(view, frame);
   const isFlat = along === 'x';
   const at = (i: number): [number, number] =>
     isFlat ? [frame.x(x[i]), frame.y(y[i])] : [frame.x(y[i]), frame.y(x[i])];
   const n = x.length;
-  const spacing = axis.step * (isFlat ? frame.kx : frame.ky);
+  const spacing = (n > 1 ? x[1] - x[0] : axis.step) * (isFlat ? frame.kx : frame.ky);
   const isLine = as === 'line' || (as !== 'dots' && as !== 'bars' && spacing < 5);
   const line = once(() => {
     const paths: Path[] = [];

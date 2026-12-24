@@ -38,7 +38,9 @@ function bell(random: () => number): [number, number] {
 /** So many of them in a list, or in the rows and columns of a matrix. */
 function many(a: Args, one: () => number): Value {
   if (!a.has(1)) return list(Array.from({ length: a.whole(0, 0, MOST) }, one));
-  const [m, n] = [a.whole(0, 1, WIDEST), a.whole(1, 1, WIDEST)];
+  // a few numbers for each of many tries is what this is for
+  const n = a.whole(1, 1, WIDEST);
+  const m = a.whole(0, 1, Math.floor(MOST / n));
   return matrix(m, n, Array.from({ length: m * n }, one));
 }
 

@@ -51,6 +51,8 @@ export interface Held {
   p: readonly number[];
   at: V3;
   grips: { readonly [K in 'x' | 'y' | 'z']?: Grip };
+  /** Nothing is drawn there: it is the corner of something, or its middle. */
+  part?: true;
   color: Color;
 }
 
@@ -165,10 +167,10 @@ export class Scene {
     this.#rows
       .filter((row) => !row.hidden)
       .flatMap((row) =>
-        live.handles(row.id).flatMap(({ at: p, ...grips }, i) => {
+        live.handles(row.id).flatMap(({ at: p, part, ...grips }, i) => {
           if (!p.every(Number.isFinite)) return [];
           const at = this.place(p, row.as);
-          return [{ key: `${row.id} ${i}`, row: row.id, i, p, at, grips, color: colorOf(row) }];
+          return [{ key: `${row.id} ${i}`, row: row.id, i, p, at, grips, part, color: colorOf(row) }];
         })
       )
   );

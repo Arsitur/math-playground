@@ -1,5 +1,6 @@
 import { algebra } from './algebra';
 import { calculus } from './calculus';
+import { chance } from './chance';
 import { Page, type Example } from './page';
 import type { BoardObject } from '../board/types';
 import { waves } from './waves';
@@ -10,7 +11,8 @@ export type { Example } from './page';
 export const SHELVES: readonly { title: string; examples: readonly Example[] }[] = [
   { title: 'Calculus', examples: calculus },
   { title: 'Linear algebra', examples: algebra },
-  { title: 'Waves', examples: waves }
+  { title: 'Waves', examples: waves },
+  { title: 'Chance', examples: chance }
 ];
 
 export const findExample = (id: string): Example | undefined =>

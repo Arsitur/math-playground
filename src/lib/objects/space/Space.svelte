@@ -117,7 +117,7 @@ in the hand, and the wheel or two fingers come closer.
 >
   <Canvas box={object} paint={scene.paint} />
   {#if stage.problem}<p>{stage.problem}</p>{/if}
-  <Points {object} {scene} lifts={over || inside || selected} />
+  <Points {object} {scene} awake={over || inside || selected} />
   {#if near}<Readout {near} size={object} color={scene.hit?.drawn.color} />{/if}
   {#if scene.moves && (over || inside || selected || scene.progress < 1)}
     <Mover progress={scene.progress} steps={scene.steps} onprogress={(p) => (scene.progress = p)} />

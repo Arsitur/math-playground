@@ -112,6 +112,15 @@ describe('what is said about a line', () => {
     expect(said(ok({ value: false }))).toBe('no: false');
   });
 
+  it('shows how a sequence begins, and that it goes on', () => {
+    const terms = (n: number) => list(Array.from({ length: n }, (_, k) => k * k));
+    const sequence = (n: number, more = {}) => ok({ kind: 'sequence', name: 'a', value: terms(n), ...more });
+    expect(said(sequence(8))).toBe('= $0,\\,1,\\,4,\\,9,\\,16,\\,\\ldots$');
+    expect(answersOf(sequence(8))).toMatchObject([{ short: '0,\\,1,\\,4,\\,\\ldots' }]);
+    const notes = ['undefined after a₂'];
+    expect(said(sequence(3, { notes }))).toBe('= $0,\\,1,\\,4$ | undefined after a₂');
+  });
+
   it('knows what to leave out or to shorten where there is little room', () => {
     const math = (reading: Reading) => answersOf(reading).filter((bit) => bit.k === 'math');
     // the exact form of a number stays, a formula beside a number is only an extra

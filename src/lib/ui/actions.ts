@@ -2,6 +2,7 @@ import ArrowIcon from '@lucide/svelte/icons/move-up-right';
 import Boards from '@lucide/svelte/icons/layout-grid';
 import CopyIcon from '@lucide/svelte/icons/copy';
 import Cut from '@lucide/svelte/icons/scissors';
+import Dices from '@lucide/svelte/icons/dices';
 import Download from '@lucide/svelte/icons/download';
 import Duplicate from '@lucide/svelte/icons/copy-plus';
 import Ellipse from '@lucide/svelte/icons/circle';
@@ -34,7 +35,7 @@ import Unwrap from '@lucide/svelte/icons/ungroup';
 import Upload from '@lucide/svelte/icons/upload';
 import ZoomIn from '@lucide/svelte/icons/zoom-in';
 import ZoomOut from '@lucide/svelte/icons/zoom-out';
-import { board, newBoard, openBoard } from '../board/current.svelte';
+import { board, live, newBoard, openBoard } from '../board/current.svelte';
 import { boundsOf } from '../board/geometry';
 import { duplicateBoard, exportBoard, importBoard } from '../board/library';
 import type { ToolName } from '../board/store.svelte';
@@ -383,6 +384,19 @@ const view: Command[] = [
   }
 ].map((c) => ({ group: 'View', ...c }));
 
+const math: Command[] = [
+  {
+    id: 'roll',
+    label: 'Roll again',
+    hint: 'new random numbers everywhere',
+    group: 'Math',
+    keys: 'n',
+    icon: Dices,
+    run: () => live.roll(),
+    when: () => live.isRandom
+  }
+];
+
 const STOPS = [0.05, 0.1, 0.25, 0.5, 0.75, 1, 1.5, 2, 3, 4, 6, 8, 12, 16];
 
 /** The next round zoom in a direction. */
@@ -464,7 +478,7 @@ const boards: Command[] = [
   }
 ].map((c) => ({ group: 'Board', ...c }));
 
-registerCommand(...tools, ...edit, ...view, ...boards);
+registerCommand(...tools, ...edit, ...math, ...view, ...boards);
 
 /** Kinds with a place of their own in the toolbar; everything else is under the plus. */
 const KNOWN = new Set<ObjectType>(['note', 'idea', 'shape']);

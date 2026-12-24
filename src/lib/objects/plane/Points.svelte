@@ -1,7 +1,8 @@
 <!--
 @component The points of a plane that can be dragged: those whose coordinates are numbers somebody
 wrote. Dragging one writes other numbers, here or in the line where they are defined. The points
-themselves are painted with everything else; a soft ring around them says "take me".
+themselves are painted with everything else; a soft ring around them says "take me". Where nothing
+is painted, like at the corner of a rectangle, the ring is only there when somebody comes close.
 -->
 <script lang="ts">
   import { onDestroy } from 'svelte';
@@ -12,7 +13,13 @@ themselves are painted with everything else; a soft ring around them says "take 
   import { numberText } from '../../ui/math/numbers';
   import type { Held, Scene } from './scene.svelte';
 
-  let { object, scene }: { object: PlaneObject; scene: Scene } = $props();
+  interface Props {
+    object: PlaneObject;
+    scene: Scene;
+    /** Somebody points at the plane or has chosen it, so everything that can be moved shows. */
+    awake: boolean;
+  }
+  let { object, scene, awake }: Props = $props();
 
   /** One step of a dragged number is at least this long on screen, in CSS pixels. */
   const STEP = 3;
@@ -22,6 +29,7 @@ themselves are painted with everything else; a soft ring around them says "take 
   const seen = $derived.by(() => {
     const { frame, points } = scene;
     return points
+      .filter(({ part, key }) => !part || awake || scene.held === key)
       .map((p) => ({ ...p, left: frame.x(p.at[0]), top: frame.y(p.at[1]) }))
       .filter(({ left, top }) => left >= -4 && top >= -4 && left <= frame.w + 4 && top <= frame.h + 4);
   });

@@ -29,7 +29,7 @@ import {
   type One,
   type Plotted
 } from './plot';
-import { countedFrom, firstTerm } from './sequence';
+import { countedFrom, firstTerm, isStepwise } from './sequence';
 import type { Info, World } from './world';
 
 /**
@@ -55,9 +55,11 @@ export function viewsOf(world: World, info: Info, names: readonly string[]): Vie
 
 const FULL_TURN: [number, number] = [0, 2 * Math.PI];
 const ANGLES = new Set(['theta', 'phi']);
-/** Points shown of a sequence nobody counts through. */
+/** Terms to begin with, of a sequence that nobody counts through. */
 const TERMS = 21;
 const MOST_TERMS = 2000;
+/** Terms that are built from each other are not worked out further than this just to be seen. */
+const FAR = 20_000;
 
 class Painter {
   private readonly inSpace: boolean;
@@ -115,8 +117,8 @@ class Painter {
       inputs.sort((a, b) => names.indexOf(a.name) - names.indexOf(b.name));
     }
     const [{ name, slot }] = inputs;
-    const start = inputs.length === 1 ? countedFrom(entry, name, this.world) : undefined;
-    if (start !== undefined) return this.terms(entry, bound, name, start, start + TERMS - 1, slot);
+    const start = inputs.length === 1 ? countedFrom(entry.body!, name, entry.line, this.world) : undefined;
+    if (start !== undefined) return this.terms(entry, bound, name, start, undefined, slot);
     const f = plotted(this.world, entry, bound, inputs.map(({ slot }) => slot));
     return this.eachPlot(entry, bound.axes, inputs.map(({ name }) => name), f);
   }
@@ -227,6 +229,8 @@ class Painter {
       if (coords.length === 2) {
         const along = k === 1 ? 'x' : 'y';
         const [name] = inputs;
+        const start = countedFrom(entry.body ?? sides!.nodes[1], name, entry.line, this.world);
+        if (start !== undefined) return this.terms(entry, graph.proc, name, start, undefined, slots[0]);
         return this.each(graph.proc, (one) => ({ k: 'curve', along, f: numbers(one.as(f)), name }));
       }
       if (k === 2) return this.each(graph.proc, (one) => ({ k: 'height', f: numbers(one.as(f)) }));
@@ -432,23 +436,29 @@ class Painter {
     const { index } = entry.st;
     const first = firstTerm(entry);
     const counter = world.lookup(index, entry.line);
-    let last = first + TERMS - 1;
+    let last: number | undefined;
     if (counter?.axis) {
       world.settle(counter);
       world.follow(entry, counter);
       if (!counter.error) last = Math.max(counter.axis.from, counter.axis.to);
     }
-    return this.terms(entry, bound, index, first, Math.min(last, first + MOST_TERMS - 1));
+    return this.terms(entry, bound, index, first, last);
   }
 
-  /** The values of something for `n = first … last`. */
-  private terms(entry: Entry, bound: Bound, index: string, first: number, last: number, slot = 0): View[] {
-    if (bound.axes.length || !(last >= first)) return [];
-    const axis = counted(entry, index, first, last);
-    const f = plotted(this.world, entry, bound, [slot]);
+  /** The values of something for `n = first … last`, or as far as one can see. */
+  private terms(entry: Entry, proc: Proc, index: string, first: number, last?: number, slot = 0): View[] {
+    const { names } = this;
+    const end = Math.min(last ?? first + TERMS - 1, first + MOST_TERMS - 1);
+    if (proc.axes.length || !(end >= first)) return [];
+    const axis = counted(entry, index, first, end);
+    const f = plotted(this.world, entry, proc, [slot]);
     const values = Array.from(axis.values, (n) => f(n));
     if (values.every((x) => typeof x === 'number')) {
-      return [{ k: 'dots', along: 'x', x: axis.values, y: Float64Array.from(values), axis }];
+      const along = index === names[1] && index !== names[0] ? 'y' : 'x';
+      const far = isStepwise(entry) ? first + FAR : Infinity;
+      const more = (n: number) => (n <= far ? asNumber(f(n)) : NaN);
+      const y = Float64Array.from(values);
+      return [{ k: 'dots', along, x: axis.values, y, axis, ...(last === undefined && { more }) }];
     }
     const places = inPlane(values).map(asPlace);
     if (places.every((p) => p !== undefined)) {
