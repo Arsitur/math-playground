@@ -9,24 +9,30 @@ import type { Entry } from './entry';
  */
 export class Scopes {
   private parents = new Map<string, string | null>();
+  /** For every idea: itself, the ones around it, and the open board. */
+  private readonly ways = new Map<string | null, readonly (string | null)[]>();
+  /** What gives a name a meaning, by the idea it is in. */
+  private readonly names = new Map<string, Map<string | null, Set<Entry>>>();
   /** How many lines of an idea define each word. */
   private readonly words = new Map<string | null, Map<string, number>>();
   private readonly visible = new Map<string | null, ReadonlySet<string>>();
 
-  /** Returns whether anything is different now. */
-  setIdeas(ideas: Iterable<Idea>): boolean {
+  /** Returns the ideas from which something else can be seen now. */
+  setIdeas(ideas: Iterable<Idea>): ReadonlySet<string | null> {
     const now = new Map<string, string | null>();
     for (const { id, parent } of ideas) now.set(id, parent);
-    const same =
-      now.size === this.parents.size && [...now].every(([id, p]) => this.parents.get(id) === p);
-    if (same) return false;
+    const all = [...new Set([...this.parents.keys(), ...now.keys()])];
+    const before = all.map((id) => String(this.outwards(id)));
     this.parents = now;
-    this.visible.clear();
-    return true;
+    this.ways.clear();
+    const other = new Set(all.filter((id, i) => String(this.outwards(id)) !== before[i]));
+    if (other.size) this.visible.clear();
+    return other;
   }
 
-  /** The idea itself, the ones around it, and the open board. */
-  private outwards(idea: string | null): (string | null)[] {
+  private outwards(idea: string | null): readonly (string | null)[] {
+    const known = this.ways.get(idea);
+    if (known) return known;
     const all: (string | null)[] = [];
     let at = idea;
     while (at !== null && !all.includes(at)) {
@@ -34,6 +40,7 @@ export class Scopes {
       at = this.parents.get(at) ?? null;
     }
     all.push(null);
+    this.ways.set(idea, all);
     return all;
   }
 
@@ -42,25 +49,48 @@ export class Scopes {
     return this.outwards(here).includes(there);
   }
 
-  nearest(all: Iterable<Entry>, from: Line): Entry | undefined {
-    const levels = this.outwards(from.idea);
-    let best: Entry | undefined;
-    let bestLevel = Infinity;
-    let bestWay = Infinity;
-    for (const entry of all) {
-      if (entry.rival) continue;
-      const { line } = entry;
-      const level = line.owner === from.owner ? -1 : levels.indexOf(line.idea);
-      if (level < 0 && line.owner !== from.owner) continue;
-      const way = Math.hypot(line.at.x - from.at.x, line.at.y - from.at.y);
-      const closer = level < bestLevel || (level === bestLevel && way < bestWay);
-      const tie = best && level === bestLevel && way === bestWay && entry.id < best.id;
-      if (!closer && !tie) continue;
-      best = entry;
-      bestLevel = level;
-      bestWay = way;
+  define(name: string, entry: Entry): void {
+    const { idea } = entry.line;
+    let ideas = this.names.get(name);
+    if (!ideas) this.names.set(name, (ideas = new Map()));
+    let all = ideas.get(idea);
+    if (!all) ideas.set(idea, (all = new Set()));
+    all.add(entry);
+  }
+
+  undefine(name: string, entry: Entry): void {
+    this.names.get(name)?.get(entry.line.idea)?.delete(entry);
+  }
+
+  /** Everything in the same note that defines a name. */
+  together(name: string, { idea, owner }: Line): Entry[] {
+    return [...(this.names.get(name)?.get(idea) ?? [])].filter((e) => e.line.owner === owner);
+  }
+
+  /** Whether there are several to choose from in an idea. Only then does it matter who is closer. */
+  isChoice(name: string, idea: string | null): boolean {
+    return (this.names.get(name)?.get(idea)?.size ?? 0) > 1;
+  }
+
+  nearest(name: string, from: Line): Entry | undefined {
+    const ideas = this.names.get(name);
+    if (!ideas) return undefined;
+    for (const idea of this.outwards(from.idea)) {
+      let best: Entry | undefined;
+      let bestWay = Infinity;
+      for (const entry of ideas.get(idea) ?? []) {
+        if (entry.rival) continue;
+        const { owner, at } = entry.line;
+        if (owner === from.owner) return entry;
+        // only to compare, so the square will do
+        const way = (at.x - from.at.x) ** 2 + (at.y - from.at.y) ** 2;
+        if (best && (way > bestWay || (way === bestWay && best.id < entry.id))) continue;
+        best = entry;
+        bestWay = way;
+      }
+      if (best) return best;
     }
-    return best;
+    return undefined;
   }
 
   wordsFor(idea: string | null): ReadonlySet<string> {

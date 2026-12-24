@@ -30,6 +30,12 @@ import { tokensOf } from './tokens';
 import { plainNumber } from './values';
 import { viewsOf } from './views';
 
+/** What a name meant to somebody who looked it up from this line. */
+interface Lookup {
+  from: Line;
+  readonly found: Entry | undefined;
+}
+
 /** One line, and everything known about it. */
 export interface Info {
   readonly id: string;
@@ -42,8 +48,11 @@ export interface Info {
   letters: string;
   /** Multi-letter names it defines. */
   words: readonly string[];
-  /** Names looked up on its behalf. When one of them gets a new meaning, everything here has to go. */
-  readonly watched: Set<string>;
+  /**
+   * Names looked up on its behalf, and what they meant, seen from each owner. When one of them
+   * gets a new meaning, everything here has to go. `x_#` stands for how many `x_k` there are.
+   */
+  readonly watched: Map<string, Map<string, Lookup>>;
   /** Answers worked out since the last change, by question. */
   readonly answers: Map<string, unknown>;
 }
@@ -54,7 +63,8 @@ const MOST_WORK = 6e7;
 /** Two or more names that cannot be worked out because each waits for the other. */
 class Circle extends Trouble {
   constructor(readonly members: ReadonlySet<Entry>) {
-    const names = [...new Set([...members].map((e) => e.name ?? 'this'))];
+    // the same words, whoever was asked first
+    const names = [...new Set([...members].map((e) => e.name ?? 'this'))].sort();
     super(
       names.length === 1
         ? `${names[0]} is defined by itself. Use another name for the new value.`
@@ -72,10 +82,11 @@ class Circle extends Trouble {
 export class World implements Host {
   readonly lines = new Map<string, Info>();
   readonly scopes = new Scopes();
-  private readonly names = new Map<string, Set<Entry>>();
   /** Numbers k for which somebody wrote `x_k`, by `x`. */
   private readonly numbered = new Map<string, Set<number>>();
   private readonly watchers = new Map<string, Set<Info>>();
+  /** Lines on whose behalf something was looked up from an owner, by that owner. */
+  private readonly lookers = new Map<string, Set<Info>>();
   private readonly listeners = new Set<(changed: ReadonlySet<string>) => void>();
   /** Lines that show another line, by the id of that one. */
   private readonly echoes = new Map<string, Set<string>>();
@@ -317,9 +328,12 @@ export class World implements Host {
 
   /** Which idea is inside which. Decides what can be seen from where. */
   setIdeas(ideas: Iterable<Idea>): void {
-    if (!this.scopes.setIdeas(ideas)) return;
+    const other = this.scopes.setIdeas(ideas);
+    if (!other.size) return;
     this.batch(() => {
-      for (const info of [...this.lines.values()]) this.rewrite(info, info.line, true);
+      for (const info of [...this.lines.values()]) {
+        if (other.has(info.line.idea)) this.rewrite(info, info.line, true);
+      }
     });
   }
 
@@ -342,7 +356,7 @@ export class World implements Host {
       entries: [],
       letters: '',
       words: [],
-      watched: new Set(),
+      watched: new Map(),
       answers: new Map()
     };
     this.lines.set(line.id, info);
@@ -383,6 +397,7 @@ export class World implements Host {
     if (line.fn) info.parsed = headOf(info.parsed);
     const said = info.parsed.ok ? unchain(info.parsed.parts) : [];
     const before = info.entries;
+    if (anyway) this.unwatch(info);
     this.mark(info);
 
     info.entries = said.map((now, k) => {
@@ -421,16 +436,17 @@ export class World implements Host {
     if (entry.role === 'running') entry.axis = newAxis(entry, entry.name!);
     if (entry.says) {
       const { says } = entry;
-      let all = this.names.get(says);
-      if (!all) this.names.set(says, (all = new Set()));
-      all.add(entry);
+      this.scopes.define(says, entry);
       const [, base, k] = /^(.+)_(\d+)$/.exec(says) ?? [];
       if (base) {
         let numbers = this.numbered.get(base);
         if (!numbers) this.numbered.set(base, (numbers = new Set()));
-        numbers.add(Number(k));
+        if (!numbers.has(Number(k))) {
+          numbers.add(Number(k));
+          this.touch(`${base}_#`);
+        }
       }
-      this.regroup(says, entry.line.owner);
+      this.regroup(says, entry.line);
       this.touch(says);
     }
     return entry;
@@ -440,15 +456,15 @@ export class World implements Host {
     this.unbind(entry);
     const { says } = entry;
     if (!says) return;
-    this.names.get(says)?.delete(entry);
-    this.regroup(says, entry.line.owner);
+    this.scopes.undefine(says, entry);
+    this.regroup(says, entry.line);
     this.touch(says);
   }
 
   /** The first line of a note to define a name wins. The others claim to agree with it. */
-  private regroup(name: string, owner: string): void {
-    const mine = [...(this.names.get(name) ?? [])]
-      .filter((e) => e.line.owner === owner)
+  private regroup(name: string, note: Line): void {
+    const mine = this.scopes
+      .together(name, note)
       .sort((a, b) => a.line.order - b.line.order || partOf(a) - partOf(b));
     const [first] = mine;
     for (const entry of mine) {
@@ -463,24 +479,40 @@ export class World implements Host {
     }
   }
 
-  /** A name means something else now, or something at all, or nothing any more. */
+  /** A name may mean something else now, or something at all, or nothing any more. */
   private touch(name: string): void {
-    const numbered = /^(.+)_\d+$/.exec(name);
-    if (numbered) this.touch(`${numbered[1]}_#`);
     for (const info of [...(this.watchers.get(name) ?? [])]) {
-      for (const entry of info.entries) this.unbind(entry);
-      this.unwatch(info);
-      this.mark(info);
+      const lookups = [...info.watched.get(name)!.values()];
+      const same = lookups.every(({ from, found }) => this.scopes.nearest(name, from) === found);
+      if (!same || !lookups.length) this.forget(info);
     }
   }
 
-  private moved(info: Info): void {
-    const names = [...info.watched, ...info.entries.flatMap((e) => (e.says ? [e.says] : []))];
-    // where something is only matters when there are several to choose from
-    if (!names.some((name) => (this.names.get(name)?.size ?? 0) > 1)) return;
-    for (const entry of info.entries) if (entry.says) this.touch(entry.says);
+  /** What it says has to be understood anew: a name in it means something else. */
+  private forget(info: Info): void {
     for (const entry of info.entries) this.unbind(entry);
+    this.unwatch(info);
     this.mark(info);
+  }
+
+  /** Its owner is somewhere else, so others may be closer now, to it and to its names. */
+  private moved({ line, entries }: Info): void {
+    const { scopes } = this;
+    for (const { says } of entries) if (says && scopes.isChoice(says, line.idea)) this.touch(says);
+    for (const info of [...(this.lookers.get(line.owner) ?? [])]) {
+      for (const [name, lookups] of info.watched) {
+        const lookup = lookups.get(line.owner);
+        if (!lookup) continue;
+        const { from, found } = lookup;
+        // another line of the same owner has already seen to it
+        if (from.at.x === line.at.x && from.at.y === line.at.y) continue;
+        lookup.from = line;
+        if (!found || !scopes.isChoice(name, found.line.idea)) continue;
+        if (scopes.nearest(name, line) === found) continue;
+        this.forget(info);
+        break;
+      }
+    }
   }
 
   /** Whoever mentions its names shows them in its colour. */
@@ -551,10 +583,14 @@ export class World implements Host {
   // ---------------------------------------------------------------- names
 
   lookup(name: string, from: Line): Entry | undefined {
-    this.watch(name);
-    const all = this.names.get(name);
-    const entry = all && this.scopes.nearest(all, from);
-    return entry && this.isAboutChange(entry) ? undefined : entry;
+    const known = this.watch(name);
+    let lookup = known?.get(from.owner);
+    if (!lookup) {
+      lookup = { from, found: this.scopes.nearest(name, from) };
+      if (known) this.remember(from.owner, known, lookup);
+    }
+    const { found } = lookup;
+    return found && this.isAboutChange(found) ? undefined : found;
   }
 
   /**
@@ -582,17 +618,31 @@ export class World implements Host {
     return found;
   }
 
-  private watch(name: string): void {
+  /** From now on the line that is being worked on hears about this name. */
+  private watch(name: string): Map<string, Lookup> | undefined {
     const { current } = this;
-    if (!current || current.watched.has(name)) return;
-    current.watched.add(name);
+    if (!current) return undefined;
+    let known = current.watched.get(name);
+    if (known) return known;
+    current.watched.set(name, (known = new Map()));
     let all = this.watchers.get(name);
     if (!all) this.watchers.set(name, (all = new Set()));
     all.add(current);
+    return known;
+  }
+
+  private remember(owner: string, known: Map<string, Lookup>, lookup: Lookup): void {
+    known.set(owner, lookup);
+    let all = this.lookers.get(owner);
+    if (!all) this.lookers.set(owner, (all = new Set()));
+    all.add(this.current!);
   }
 
   private unwatch(info: Info): void {
-    for (const name of info.watched) this.watchers.get(name)?.delete(info);
+    for (const [name, lookups] of info.watched) {
+      this.watchers.get(name)?.delete(info);
+      for (const owner of lookups.keys()) this.lookers.get(owner)?.delete(info);
+    }
     info.watched.clear();
   }
 

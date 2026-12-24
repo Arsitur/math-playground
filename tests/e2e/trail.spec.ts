@@ -156,7 +156,7 @@ const strip = (desk: Desk) => desk.page.getByRole('region', { name: 'The board t
 const time = (desk: Desk) => strip(desk).getByRole('slider', { name: 'Time' });
 
 test('the board is seen as it was, and something from there is brought back', async ({ page, desk }) => {
-  const a = await desk.note(['x=1'], -300, -100);
+  const a = await desk.note(['x=1', '\\int_0^x t^2\\,dt'], -300, -100);
   const b = await desk.note(['y=x+1'], 100, -100);
   await pause(desk);
   await desk.select(b.id);
@@ -169,6 +169,10 @@ test('the board is seen as it was, and something from there is brought back', as
   await expect(time(desk)).toHaveAttribute('aria-valuenow', '2');
   expect(await desk.objects()).toHaveLength(2);
   await expect(desk.thing(b.id)).toContainText('2');
+  // while time runs only quick answers are given, and the exact ones when it stands still
+  const exact = (line: string) =>
+    page.evaluate((id) => window.playground.live.read(id).parts[0].exact, line);
+  await expect.poll(() => exact(a.lines[1])).toBe('\\frac{1}{3}');
 
   // only to look at
   await page.waitForTimeout(500);
