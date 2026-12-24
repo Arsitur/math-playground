@@ -9,7 +9,7 @@ import { fitting, freePlace, makeRoom, neighbours } from '../beside';
 import { freshColor } from '../rows/rows';
 import { madeFrom, reveal, viewThread, written } from '../show';
 import { usual, withRows } from './changes';
-import { byUse, inputsOf, isVaried, mainPart, type Input } from './inputs';
+import { byUse, inputsOf, isVaried, mainPart, type Input } from '../inputs';
 import type { Range } from './ranges';
 
 /** Showing a line of math on number lines, together with what it is built on. */

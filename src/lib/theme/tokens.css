@@ -6,7 +6,8 @@
  * used for text as much as for curves.
  */
 :root {
-  --font-board: 'CMU Serif', 'Latin Modern Roman', 'STIX Two Text', Georgia, serif;
+  /* the second one is Computer Modern as well, and has the signs that the first one lacks */
+  --font-board: 'CMU Serif', KaTeX_Main, 'Latin Modern Roman', Georgia, serif;
   --font-hand: 'Patrick Hand', 'Segoe Print', cursive;
   --font-ui: 'Instrument Sans Variable', 'Segoe UI', system-ui, sans-serif;
 

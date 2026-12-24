@@ -1,3 +1,5 @@
+import { decimal } from '../../math/cas';
+import { parse } from '../../math/parse';
 import { isNudge, numberText, readNumber } from '../../ui/math/numbers';
 
 /** The first column of a table: the numbers somebody asks about, and how they go on. Pure. */
@@ -11,20 +13,62 @@ export type Typed = Readonly<Record<string, string>>;
 /** A value as it stands in its cell while somebody writes in it. */
 export const sourceOf = (value: number, typed: Typed = {}): string => typed[String(value)] ?? String(value);
 
-/** A value as it is read: `π/2`, `0.001`, `10⁻⁷`. */
+/** A value as it is read: `π/2`, `√2`, `0.001`, `10⁻⁷`. */
 export const textOf = (value: number, typed: Typed = {}): string =>
-  typed[String(value)]?.replace(/\*?pi/gi, 'π').replace(/^-/, '−') ?? numberText(value, 10);
+  typed[String(value)]
+    ?.replace(/\*?pi/gi, 'π')
+    .replace(/sqrt\((\w+)\)/g, '√$1')
+    .replace(/-/g, '−') ?? numberText(value, 10);
+
+/** The same for a value that is not in the column yet. */
+export const readText = ({ value, typed }: Read): string =>
+  textOf(value, typed === undefined ? {} : { [String(value)]: typed });
 
 /** What somebody typed: the number it is, and the text itself when it says more than the number. */
-export function readValue(text: string): { value: number; typed?: string } | null {
+export interface Read {
+  value: number;
+  typed?: string;
+}
+
+export function readValue(text: string): Read | null {
   const tidy = text.trim().replace(/\s+/g, '').replace(/π/g, 'pi').replace(/−/g, '-');
-  const value = readNumber(tidy);
+  const plain = readNumber(tidy);
+  const value = Number.isNaN(plain) ? worthOf(tidy) : plain;
   if (!Number.isFinite(value)) return null;
-  return /[/p]/i.test(tidy) ? { value, typed: tidy } : { value };
+  // 2^10 is 1024 for anybody who reads it, and nobody would recognise 1.4142135623730951
+  const says = Number.isNaN(plain) ? String(value).length > 10 : /[/p]/i.test(tidy);
+  return says ? { value, typed: tidy } : { value };
+}
+
+/** What an expression comes to: `sqrt(2)`, `2^10`, `e`. NaN when it is not a number. */
+function worthOf(text: string): number {
+  const parsed = parse(text, { format: 'text' });
+  const [only, more] = parsed.ok ? parsed.parts : [];
+  return only?.k === 'show' && !more ? decimal(only.body) : NaN;
+}
+
+/** What somebody wrote in a cell: a number, or several at once, like `1, 10, 100`. */
+export function readCell(text: string): Read[] {
+  const separator = separatorIn(text.trim());
+  const parts = separator ? text.trim().split(separator).filter((part) => part.trim()) : [text];
+  const read = parts.map(readValue).filter((one) => one !== null);
+  return read.length === parts.length ? read : [];
+}
+
+function separatorIn(text: string): RegExp | null {
+  if (text.includes('(')) return null;
+  if (text.includes(';')) return /;/;
+  // 0,5 is a number for many people, and 1,2,3 is not one for anybody
+  if (/,\s|,.*,/.test(text)) return /,/;
+  const parts = text.split(/\s+/);
+  const isRow = parts.length > 1 && parts.every((part) => !Number.isNaN(readNumber(part)));
+  // 10 000, and 2 pi
+  const isOne = /^[-−]?\d{1,3}(\s\d{3})+$/.test(text) || (parts.length === 2 && /^[pπ]/i.test(parts[1]));
+  return isRow && !isOne ? /\s+/ : null;
 }
 
 /** The numbers in something that was copied, one after the other. Words in between are left out. */
-export function readMany(text: string): { value: number; typed?: string }[] {
+export function readMany(text: string): Read[] {
   const lines = text.split(/[\r\n]+/).filter((line) => line.trim());
   // from a spreadsheet: one column of it, and the others are not for here
   const cells = lines.length > 1 ? lines.map((line) => line.split('\t')[0]) : text.split(/[\t;]|,\s|\s+/);

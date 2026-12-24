@@ -20,6 +20,7 @@
   import { shell } from './lib/ui/shell.svelte';
   import Shortcuts from './lib/ui/Shortcuts.svelte';
   import { listenToKeyboard } from './lib/ui/keyboard';
+  import { besideTools } from './lib/ui/room';
   import { listenToKeys } from './lib/ui/shortcuts';
   import SidePanel from './lib/ui/SidePanel.svelte';
   import { anythingOpen } from './lib/ui/stack';
@@ -159,7 +160,7 @@
   <Trail />
   <TopLeft />
   <History />
-  <div class="wide"><Zoom /></div>
+  {#if besideTools.current}<Zoom />{/if}
   {#if board.past === null}<Toolbar />{/if}
   {#if dropping}<div class="drop"></div>{/if}
 </div>
@@ -192,12 +193,5 @@
     border: 2px dashed var(--accent);
     border-radius: var(--r-l);
     pointer-events: none;
-  }
-
-  /* fingers pinch; the buttons would only take up room */
-  @media (max-width: 860px) {
-    .wide {
-      display: none;
-    }
   }
 </style>

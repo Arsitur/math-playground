@@ -2,7 +2,7 @@ import type { PlaneObject } from '../board/types';
 import type { Colors } from '../theme/theme.svelte';
 import type { Frame } from './frame';
 import type { Ctx } from './picture';
-import { paintText } from './shapes';
+import { fontOf, paintText } from './shapes';
 import { ticksFor, type Ticks } from './ticks';
 
 export type AxesLook = Pick<PlaneObject, 'names' | 'grid' | 'axes' | 'ticks'>;
@@ -140,7 +140,7 @@ export function paintNumbers(ctx: Ctx, frame: Frame, look: AxesLook, colors: Col
     }
   }
   if (look.ticks[1] !== 'none') {
-    ctx.font = `${NUMBER}px "CMU Serif"`;
+    ctx.font = fontOf(NUMBER);
     const widest = Math.max(0, ...up.major.map((v) => ctx.measureText(up.write(v)).width));
     const isLeft = hasY ? ox < widest + 12 : ox < 0;
     const x = hasY ? (isLeft ? ox + 9 : ox - 9) : isLeft ? 6 : w - 6;

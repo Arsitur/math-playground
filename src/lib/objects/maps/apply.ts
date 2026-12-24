@@ -8,7 +8,7 @@ import { freshColor, withRow } from '../rows/rows';
 import { written } from '../show';
 import { again } from './again';
 import { withRows } from './changes';
-import { mainPart } from './inputs';
+import { mainPart } from '../inputs';
 import { builtOn, lineOf } from './scene.svelte';
 
 /** Every name that means something somewhere on the board. */

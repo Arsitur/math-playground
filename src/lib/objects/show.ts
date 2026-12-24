@@ -26,6 +26,8 @@ interface How<O extends RowObject> {
   make(): Omit<O, 'id' | 'idea' | 'born' | 'x' | 'y' | 'rows'>;
   /** What else has to change in an object that gets the line as a new row. */
   adjust?(object: O): Partial<O>;
+  /** Nothing of the line is drawn, so it needs no colour to be recognised by. */
+  plain?: true;
 }
 
 /**
@@ -53,7 +55,7 @@ export function showIn<O extends RowObject>(line: string, how: How<O>): string |
     id: newId(),
     src: from.line.src,
     ref: line,
-    color: freshColor(rows)
+    ...(!how.plain && { color: freshColor(rows) })
   });
 
   const home = made.find(how.joins);

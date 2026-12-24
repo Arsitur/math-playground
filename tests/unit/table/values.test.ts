@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   nextOf,
   nextTyped,
+  readCell,
   readMany,
   readValue,
   smallSteps,
@@ -67,7 +68,12 @@ describe('what is typed into a cell', () => {
     ['1/3', 1 / 3, '1/3'],
     ['pi/2', Math.PI / 2, 'pi/2'],
     ['−2π', -2 * Math.PI, '-2pi'],
-    ['1e-7', 1e-7, undefined]
+    ['1e-7', 1e-7, undefined],
+    ['10 000', 1e4, undefined],
+    ['2^10', 1024, undefined],
+    ['10^-3', 0.001, undefined],
+    ['sqrt(2)', Math.SQRT2, 'sqrt(2)'],
+    ['e', Math.E, 'e']
   ])('%s', (text, value, typed) => {
     const read = readValue(text);
     expect(read?.value).toBeCloseTo(value, 14);
@@ -78,6 +84,27 @@ describe('what is typed into a cell', () => {
     expect(readValue('abc')).toBeNull();
     expect(readValue('')).toBeNull();
     expect(readValue('1/0')).toBeNull();
+    expect(readValue('2x')).toBeNull();
+    expect(readValue('x = 2')).toBeNull();
+    expect(readValue('2 +')).toBeNull();
+  });
+
+  it('can be several at once', () => {
+    const values = (text: string) => readCell(text).map(({ value }) => value);
+    expect(values('1, 10, 100')).toEqual([1, 10, 100]);
+    expect(values('1,2,3')).toEqual([1, 2, 3]);
+    expect(values('0,5; 1,5')).toEqual([0.5, 1.5]);
+    expect(values('1 0.1 0.01')).toEqual([1, 0.1, 0.01]);
+    expect(values('0 pi/2 pi')).toEqual([0, Math.PI / 2, Math.PI]);
+    // each of these is one
+    expect(values('0,5')).toEqual([0.5]);
+    expect(values('1 000 000')).toEqual([1e6]);
+    expect(values('2 pi')).toEqual([2 * Math.PI]);
+    expect(values('pi / 4')).toEqual([Math.PI / 4]);
+    expect(values('max(2, 5)')).toEqual([5]);
+    // and in these there is something that is no number
+    expect(values('1, 2, x')).toEqual([]);
+    expect(values('')).toEqual([]);
   });
 
   it('is shown as it was typed', () => {
@@ -86,6 +113,7 @@ describe('what is typed into a cell', () => {
     expect(sourceOf(Math.PI / 2, typed)).toBe('pi/2');
     expect(textOf(-1 / 3, typed)).toBe('−1/3');
     expect(textOf(0.0001)).toBe('0.0001');
+    expect(textOf(3, { 3: 'sqrt(2)/2' })).toBe('√2/2');
     expect(sourceOf(-2)).toBe('-2');
   });
 

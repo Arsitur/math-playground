@@ -8,6 +8,7 @@
   import { findCommand, keysOf, possible, run } from './commands';
   import IconButton from './IconButton.svelte';
   import Menu, { type MenuItem } from './Menu.svelte';
+  import { besideTools } from './room';
   import { shell } from './shell.svelte';
   import { tip } from './tip.svelte';
 
@@ -62,7 +63,9 @@
     'line',
     // on a narrow screen there is no room for these elsewhere
     ...(slim.current ? [item('time')] : []),
-    ...(narrow.current ? [item('fit'), item('theme', 'Night or paper'), 'line' as const] : []),
+    ...(besideTools.current ? [] : [item('fit')]),
+    ...(narrow.current ? [item('theme', 'Night or paper')] : []),
+    ...(narrow.current || !besideTools.current ? ['line' as const] : []),
     item('palette', 'Find anything'),
     item('shortcuts'),
     'line',

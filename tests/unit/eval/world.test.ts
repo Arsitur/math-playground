@@ -177,6 +177,23 @@ describe('what if', () => {
     expect(sheet.world.ask(area2, ['w'])).toBeNull();
   });
 
+  test('an equation says whether it holds', () => {
+    const sheet = new Sheet('f(x) = x^2');
+    const over = (src: string, name: string, ...at: number[]) => {
+      const f = sheet.world.ask(sheet.write(src), [name])!;
+      return at.map((x) => f(x));
+    };
+    expect(over('x > 2', 'x', 1, 2, 3)).toEqual([false, false, true]);
+    expect(over('x^2 = 4', 'x', -2, 0, 2)).toEqual([true, false, true]);
+    expect(over('1 < x < 3', 'x', 0, 2, 3)).toEqual([false, true, false]);
+    expect(over('sqrt(x) <= 2', 'x', -1, 4, 5)).toEqual([NaN, true, false]);
+    // 0.33 stands for everything that rounds to it
+    expect(over('1/n = 0.33', 'n', 2, 3)).toEqual([false, true]);
+    // over everything that runs, all of them have to agree
+    sheet.write('k = 1 → 9');
+    expect(over('k < m', 'm', 5, 10)).toEqual([false, true]);
+  });
+
   test('a question that has no answer gives NaN', () => {
     const sheet = new Sheet('x = 4', 'v = [1, 2, 3]', 'sqrt(x)', 'v_x');
     expect(sheet.world.ask('line2', ['x'])!(-4)).toBeNaN();

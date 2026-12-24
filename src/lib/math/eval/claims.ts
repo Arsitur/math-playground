@@ -110,6 +110,20 @@ function treesOf(world: World, entry: Entry, left: Node, right: Node): { left: N
 
 // ------------------------------------------------------------------ over everything that runs
 
+/** Whether it holds for one choice of the names in it, whatever runs. NaN where it says nothing. */
+export function holdsWith(entry: Entry, { axes, sides }: Bound, frame: Locals): Value {
+  const { ops, items } = sides!;
+  const digits = sidesOf(entry).map(decimals);
+  let answer: boolean | undefined;
+  everyMember(axes, () => {
+    if (answer === false) return;
+    const values = items.map((side) => side.run(frame));
+    if (values.some((x) => typeof x === 'number' && Number.isNaN(x))) return;
+    answer = ops.every((op, k) => holds(op, values[k], values[k + 1], digits[k] || digits[k + 1]));
+  });
+  return answer ?? NaN;
+}
+
 /** `Σ_{k=1}^{n} k = n(n+1)/2` with `n = 1 → 50`: every member has to agree. */
 function overFamily({ axes, size, needs, sides }: Bound, entry: Entry): Verdict {
   const names = axes.map((ax) => ax.name);

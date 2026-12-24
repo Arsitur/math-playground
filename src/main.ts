@@ -6,6 +6,7 @@ import '@fontsource-variable/instrument-sans';
 import '@fontsource/patrick-hand';
 import 'mathlive/fonts.css';
 import 'mathlive/static.css';
+import './lib/theme/fonts.css';
 import './lib/theme/tokens.css';
 import './app.css';
 import { mount } from 'svelte';

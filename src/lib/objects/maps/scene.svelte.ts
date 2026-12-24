@@ -7,12 +7,12 @@ import type { Color, MapsObject, MathRow, Point } from '../../board/types';
 import { ticksFor, type Ticks } from '../../draw/ticks';
 import { derivative } from '../../math/num/calculus';
 import { nameLatex } from '../../math/parse';
-import type { Reading, Tune } from '../../math/world-types';
 import type { OwnLine } from '../registry';
+import { givenBy, lookedUp, whyNot } from '../given';
+import { mainPart } from '../inputs';
 import { colorOf } from '../plane/scene.svelte';
 import { linesOf } from '../rows/rows';
 import { written } from '../show';
-import { mainPart } from './inputs';
 import { Axis, layoutOf, roomForText, scaleFor, zoomOf, type Look, type Zoom } from './layout';
 import { around, canStay, rounded, spanOf, type Range } from './ranges';
 import { lengthOf } from './say';
@@ -36,15 +36,6 @@ export interface Line {
   /** Why there is nothing on it, for the person who wrote it. */
   problem: string | null;
 }
-
-/** A number that somebody else on the board looks after. */
-interface Elsewhere {
-  value: number | undefined;
-  tune: Tune | undefined;
-  color: Color | undefined;
-}
-
-const NOBODY: Elsewhere = { value: undefined, tune: undefined, color: undefined };
 
 /** Values looked at to find out where a line goes. */
 const SAMPLES = 240;
@@ -110,21 +101,7 @@ export class Scene {
 
   // ——— the point and its step ———
 
-  /** The input where it is written, as the rows see it, or else as it is seen from here. */
-  readonly #home = $derived.by((): Elsewhere => {
-    const { name } = this;
-    const seen = new Set<string>();
-    const next = this.#rows.map(({ id, ref }) => ref ?? id);
-    for (let line = next.shift(); line !== undefined; line = next.shift()) {
-      if (seen.has(line)) continue;
-      seen.add(line);
-      if (live.read(line).parts.some((part) => part.name === name && part.kind !== 'function')) {
-        return elsewhere(line, name);
-      }
-      next.push(...live.sources(line));
-    }
-    return lookedUp(inputLine(this.#id), name);
-  });
+  readonly #home = $derived.by(() => givenBy(this.name, this.#rows, inputLine(this.#id)));
   readonly #nudge = $derived(lookedUp(stepLine(this.#id), `d${this.name}`));
 
   readonly at = $derived(this.#home.value ?? this.#at);
@@ -189,7 +166,7 @@ export class Scene {
       color: colorOf(row),
       f,
       from,
-      problem: isNumber ? null : whyNot(reading, input)
+      problem: isNumber ? null : whyNot(reading, input, 'This is not a number, so it is on no line.')
     };
   }
 
@@ -426,31 +403,6 @@ export function builtOn(ids: readonly string[], i: number): number {
     level = [...new Set(level.flatMap((line) => live.sources(line)))].filter((l) => !seen.has(l));
   }
   return -1;
-}
-
-/** What a name means for a line that consists of nothing else. */
-function lookedUp(line: string, name: string): Elsewhere {
-  const [token] = live.tokens(line);
-  if (!token?.ref) return { ...NOBODY, color: token?.color as Color | undefined };
-  const { color, ...found } = elsewhere(token.ref, name);
-  return { ...found, color: (token.color as Color | undefined) ?? color };
-}
-
-/** A name where it is written. */
-function elsewhere(line: string, name: string): Elsewhere {
-  const part = live.read(line).parts.find((p) => p.name === name);
-  const { value, tune } = part ?? {};
-  const color = written(line)?.line.color as Color | undefined;
-  return { value: typeof value === 'number' && Number.isFinite(value) ? value : undefined, tune, color };
-}
-
-/** Why a line has no numbers to show, when it is about `input`. */
-function whyNot({ state, problem }: Reading, input: string): string | null {
-  if (state === 'empty' || state === 'incomplete') return null;
-  // that the input has no value is nothing to complain about: here it has one
-  const missing = problem?.missing?.filter((name) => name !== input) ?? [];
-  if (missing.length) return `${missing.join(', ')} ${missing.length > 1 ? 'have' : 'has'} no value yet.`;
-  return (state === 'error' && problem?.message) || 'This is not a number, so it is on no line.';
 }
 
 /** A step that can be seen, and that divides well. */

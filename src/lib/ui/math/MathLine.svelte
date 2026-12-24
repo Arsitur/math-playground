@@ -77,6 +77,8 @@
     onadd?: (latex: string) => void;
     /** Offers the ways in which it can be looked at. Off where it is being looked at already. */
     offers?: boolean;
+    /** Only the formula, with nothing beside it: where something else stands right next to it. */
+    bare?: boolean;
     /** A number was clicked, not dragged. */
     ontap?: (e: PointerEvent) => void;
   }
@@ -103,6 +105,7 @@
     onblur,
     onadd,
     offers = true,
+    bare = false,
     ontap
   }: Props = $props();
 
@@ -445,8 +448,10 @@
 
   const says = $derived(answersOf(said, { src }).length > 0);
   const nudge = $derived(near && said.state === 'ok' ? nudgeOf(said) : undefined);
-  const ways = $derived(offers && near && !slides && said.state === 'ok' ? see.ways(id) : []);
-  const acts = $derived(near && !slides && said.state === 'ok' && (ways.length > 0 || !!nudge));
+  /** One can look at what `x^2` is for every `x` before anybody has said what `x` is. */
+  const makesSense = $derived(said.state === 'ok' || said.state === 'open');
+  const ways = $derived(offers && near && !slides && makesSense ? see.ways(id) : []);
+  const acts = $derived(near && !slides && (ways.length > 0 || !!nudge));
   /** Otherwise the field would close, and take the button away before it is let go. */
   const keepFocus = (e: MouseEvent) => e.preventDefault();
 
@@ -593,8 +598,8 @@
   {#if below}
     <span class="under">{@render answer()}{@render tools()}</span>
   {:else if display}
-    {#if reading}{@render answer()}{/if}
-    {@render tools()}
+    {#if reading && !bare}{@render answer()}{/if}
+    {#if !bare}{@render tools()}{/if}
   {:else if reading && asked}
     {@render answer()}
   {/if}
@@ -768,6 +773,15 @@
   .acts button:hover {
     background: var(--raised);
     color: var(--ink);
+  }
+
+  /* large enough for a finger, in a line that does not get higher */
+  @media (pointer: coarse) {
+    .acts button {
+      width: 2.3em;
+      height: 2.4em;
+      margin-block: -0.4em;
+    }
   }
 
   .hidden {

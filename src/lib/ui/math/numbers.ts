@@ -152,7 +152,17 @@ export function sliderStep([from, to]: Range, name?: string): number {
 
 /** How wide a number is when it is typeset, in ems. All digits are equally wide. */
 export const widthOf = (digits: string): number =>
-  [...digits].reduce((sum, c) => sum + (c === '.' ? 0.278 : /[-−]/.test(c) ? 0.778 : 0.5), 0);
+  [...digits].reduce((sum, c) => sum + (WIDTHS[c] ?? (/[⁰¹²³⁴-⁹]/.test(c) ? 0.35 : 0.5)), 0);
+
+const WIDTHS: Readonly<Record<string, number>> = {
+  '.': 0.278,
+  ' ': 0.333,
+  '-': 0.778,
+  '−': 0.778,
+  '×': 0.778,
+  '∞': 1,
+  '⁻': 0.545
+};
 
 /** Room for every number on a slider, so that it can stay where it is while the number changes. */
 export function roomFor(range: Range, name?: string): number {

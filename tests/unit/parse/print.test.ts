@@ -18,7 +18,8 @@ import {
   statementLatex,
   textToLatex,
   toLatex,
-  toText
+  toText,
+  latexToText
 } from '../../../src/lib/math/parse';
 import { brief, expression } from './say';
 
@@ -265,5 +266,20 @@ describe('whole lines', () => {
     expect(textToLatex('x +')).toBeNull();
     expect(textToLatex('x )')).toBeNull();
     expect(textToLatex('')).toBeNull();
+  });
+});
+
+describe('a whole line as text', () => {
+  test.each([
+    ['f\\left(x\\right)=x^2', 'f(x) = x^2'],
+    ['a=b=\\frac{1}{2}', 'a = b = 1/2'],
+    ['a_{n}=\\frac{1}{n^2}', 'a_n = 1/n^2'],
+    ['x^2+y^2=4', 'x^2 + y^2 = 4'],
+    ['dx\\to0', 'dx -> 0'],
+    ['\\left(1+\\frac{1}{n}\\right)^n', '(1 + 1/n)^n'],
+    // nothing to be read: better this than nothing
+    ['\\frac{1}{', '\\frac{1}{']
+  ])('%s', (latex, text) => {
+    expect(latexToText(latex)).toBe(text);
   });
 });

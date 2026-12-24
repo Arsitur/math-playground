@@ -1,5 +1,5 @@
-import type { Axis, Part, Reading } from '../../math/world-types';
-import { isNudge } from '../../math/names';
+import type { Axis, Part, Reading } from '../math/world-types';
+import { isNudge } from '../math/names';
 
 /**
  * What a line of math hangs on in the end, so that one can ask what it is for other numbers.

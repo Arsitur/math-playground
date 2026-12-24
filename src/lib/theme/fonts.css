@@ -1,0 +1,30 @@
+/*
+ * What the board's typeface does not have: raised digits, as in 10⁻⁷. They are its own digits, made
+ * smaller by scripts/raised-digits.mjs, and part of the family, so that nobody has to ask for them.
+ */
+@font-face {
+  font-family: 'CMU Serif';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('./fonts/raised-digits.otf') format('opentype');
+  unicode-range: U+B2-B3, U+B9, U+2070, U+2074-2079, U+207B;
+}
+
+@font-face {
+  font-family: 'CMU Serif';
+  font-style: italic;
+  font-weight: 500;
+  font-display: swap;
+  src: url('./fonts/raised-digits.otf') format('opentype');
+  unicode-range: U+B2-B3, U+B9, U+2070, U+2074-2079, U+207B;
+}
+
+@font-face {
+  font-family: 'CMU Serif';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('./fonts/raised-digits.otf') format('opentype');
+  unicode-range: U+B2-B3, U+B9, U+2070, U+2074-2079, U+207B;
+}

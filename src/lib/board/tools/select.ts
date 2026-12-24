@@ -163,7 +163,10 @@ export class SelectTool implements Tool {
       if (start.clicks === 2 && !start.shift) this.desk.now(() => put(board, 'note', 'math', p.at));
       return;
     }
-    if (start.clicks >= 2 && findKind(hit.type)?.inside) {
+    // fingers and pencils choose a thing first, and go into it with the next tap, however late
+    const isAlone = late && board.selection.length === 1 && !start.shift && !start.mod;
+    const goesIn = start.clicks >= 2 || (start.kind !== 'mouse' && isAlone);
+    if (goesIn && findKind(hit.type)?.inside) {
       this.desk.now(() => board.enter(hit.id, p.at));
     } else if (late) {
       if (start.shift || start.mod) board.toggle(hit.id);

@@ -65,6 +65,27 @@ export const nameLatex = (name: string): string => writeName(name);
  */
 export const toText = (node: Node): string => printText(node, NOTHING_KNOWN);
 
+/** A whole line as it would be typed: `f(x) = x^2`. As it is when it cannot be read. */
+export function latexToText(latex: string): string {
+  const parsed = parse(latex);
+  return parsed.ok ? parsed.parts.map(statementText).join(', ') : latex;
+}
+
+function statementText(s: Statement): string {
+  switch (s.k) {
+    case 'define':
+      return [s.lhs, s.body, ...(s.also ?? [])].map(toText).join(' = ');
+    case 'recur':
+      return `${toText(s.lhs)} = ${toText(s.body)}`;
+    case 'drive':
+      return `${s.name} -> ${toText(s.to)}`;
+    case 'relate':
+      return toText(s.cmp);
+    case 'show':
+      return toText(s.body);
+  }
+}
+
 /** What somebody typed, as LaTeX. Null when it cannot be read, or is not finished yet. */
 export function textToLatex(text: string, words: ReadonlySet<string> = NONE): string | null {
   const parsed = parse(text, { words, format: 'text' });

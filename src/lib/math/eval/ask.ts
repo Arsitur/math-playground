@@ -4,6 +4,7 @@ import type { Sweep } from '../world-types';
 import type { Entry, Locals } from './entry';
 import { spread } from './code';
 import { everyMember, sizeOf } from './axis';
+import { holdsWith } from './claims';
 import { fitting, nudgesOf, piecesAt } from './nudges';
 import { hasFactor } from './place';
 import { asNumber, plotted } from './plot';
@@ -24,7 +25,10 @@ export const probe = (
   given: Readonly<Record<string, number>>
 ): Value | null => ask(world, info, Object.keys(given))?.(...Object.values(given)) ?? null;
 
-/** A line as a function of these names. Null when others are missing. */
+/**
+ * A line as a function of these names. Null when others are missing. What an equation says is
+ * whether it holds.
+ */
 export function ask(world: World, { entries }: Info, asked: readonly string[]): Asked | null {
   const entry = entries.find((e) => e.role !== 'drive');
   if (!entry) return null;
@@ -50,17 +54,18 @@ export function ask(world: World, { entries }: Info, asked: readonly string[]): 
     return () => value;
   });
   if (from.some((read, k) => !asked.includes(inputs[k][0]) && read([]) === undefined)) return null;
-  if (!bound.axes.length) {
+  if (entry.role !== 'claim' && !bound.axes.length) {
     const f = plotted(world, entry, bound, slots);
     return (...at) => f(...from.map((read) => read(at)!));
   }
 
   // still a whole family: show its members, when there are not too many
-  if (sizeOf(bound.axes) > MOST_SHOWN) return null;
+  if (entry.role !== 'claim' && sizeOf(bound.axes) > MOST_SHOWN) return null;
   return (...at) => {
     const frame: Locals = new Array(bound.size);
     slots.forEach((slot, k) => (frame[slot] = from[k](at)!));
     try {
+      if (entry.role === 'claim') return holdsWith(entry, bound, frame);
       return list(Array.from(spread(bound.axes, bound.run, frame, undefined, everyMember)));
     } catch (e) {
       if (e instanceof MathError) return NaN;

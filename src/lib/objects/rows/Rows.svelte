@@ -12,9 +12,8 @@ end to write in. A line that lives in a note is the same line here: changing it 
   import Visible from '@lucide/svelte/icons/eye';
   import Remove from '@lucide/svelte/icons/x';
   import { tick } from 'svelte';
-  import { board, live } from '../../board/current.svelte';
   import { newId } from '../../board/ids';
-  import type { BoardObject, Color, MathRow } from '../../board/types';
+  import type { MathRow } from '../../board/types';
   import type { Look } from '../../draw/plane';
   import { cssColor } from '../../theme/theme.svelte';
   import ColorDots from '../../ui/ColorDots.svelte';
@@ -24,9 +23,8 @@ end to write in. A line that lives in a note is the same line here: changing it 
   import { markup } from '../../ui/math/render';
   import Popover from '../../ui/Popover.svelte';
   import Segmented from '../../ui/Segmented.svelte';
-  import { kindOf } from '../registry';
-  import { written } from '../show';
   import { newRow, withRow } from './rows';
+  import { shownBy, writeIn } from './shown';
 
   interface Props {
     rows: readonly MathRow[];
@@ -44,17 +42,6 @@ end to write in. A line that lives in a note is the same line here: changing it 
   const fields: Record<string, ReturnType<typeof MathLine> | undefined> = $state({});
   let writing = $state<string | null>(null);
 
-  /** What a row shows: a line from somewhere else, or its own. */
-  function shown(row: MathRow): { id: string; src: string; owner?: BoardObject; color?: Color } {
-    // answers about the row change when the other line does, or comes back
-    live.read(row.id);
-    const from = row.ref === undefined ? null : written(row.ref);
-    if (!from) return { id: row.id, src: row.src, color: row.color };
-    const { owner, line } = from;
-    const color = row.chosen ? row.color : ((line.color as Color | undefined) ?? row.color);
-    return { id: line.id, src: line.src, owner, color };
-  }
-
   /** Starts writing in the empty line at the end, as soon as it is there. */
   export async function focus(): Promise<void> {
     await tick();
@@ -62,12 +49,9 @@ end to write in. A line that lives in a note is the same line here: changing it 
   }
 
   function write(row: MathRow, src: string) {
-    const { owner, id } = shown(row);
-    if (owner) {
-      const patch = kindOf(owner).setLine?.(owner, id, src);
-      if (patch) board.update(owner.id, patch as Partial<BoardObject>, 'Write');
-      return;
-    }
+    const what = shownBy(row);
+    const { owner } = what;
+    if (owner) return writeIn({ ...what, owner }, src);
     if (row.id === next) {
       if (!src.trim()) return;
       onchange([...rows, newRow(rows, { id: next, src })], 'Write');
@@ -125,7 +109,7 @@ end to write in. A line that lives in a note is the same line here: changing it 
 <ul>
   {#each all as row, i (row.id)}
     {const isNew = $derived(row.id === next)}
-    {const what = $derived(shown(row))}
+    {const what = $derived(shownBy(row))}
     <li class={{ off: row.hidden, fresh: isNew }}>
       {#if !plain}
         {#if isNew}
@@ -188,7 +172,7 @@ end to write in. A line that lives in a note is the same line here: changing it 
     <div class="style">
       <ColorDots
         wrap
-        value={shown(styled).color ?? null}
+        value={shownBy(styled).color ?? null}
         onpick={(color) => change(styled, { color, chosen: true }, 'Recolour')}
       />
       {#if ways.length > 1}

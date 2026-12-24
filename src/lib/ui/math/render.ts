@@ -16,6 +16,8 @@ export interface Mark {
 for (const font of ['1em KaTeX_Main', 'italic 1em KaTeX_Math', '1em KaTeX_Size1', '1em KaTeX_Size2']) {
   globalThis.document?.fonts.load(font).catch(() => {});
 }
+// and the raised digits of 10⁻⁷, which a canvas would otherwise draw with another font first
+globalThis.document?.fonts.load('1em "CMU Serif"', '⁻⁷').catch(() => {});
 
 const REMEMBER = 3000;
 const cache = new Map<string, string>();

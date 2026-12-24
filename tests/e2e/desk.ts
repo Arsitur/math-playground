@@ -159,6 +159,11 @@ export class Desk {
     );
   }
 
+  /** Waits until the board stands still. Playwright scrolls what moves, and that pans the board. */
+  async still(): Promise<void> {
+    await this.page.waitForFunction(() => !window.playground.board.camera.moving);
+  }
+
   /** Something on the board, as it is on the page. */
   thing(id: string) {
     return this.page.locator(`[data-object="${id}"]`);

@@ -17,6 +17,8 @@ import { isTyping } from './typing';
 
 /** Inside objects, these take the pointer for themselves. */
 const HANDS_OFF = '[data-grab], button, input, select, textarea, a[href]';
+/** While one is inside an object, these are still a hold on the whole of it. */
+const BODY = '[data-body]';
 /** And these all fingers: a second one on them is not the beginning of a pinch on the board. */
 const ALL_FINGERS = '[data-fingers="all"]';
 
@@ -206,6 +208,7 @@ export class Input {
     // the right button opens the menu, and the ones at the side belong to the browser
     if (kind === 'mouse' && e.button > 1) return;
     const pans = e.button === 1 || (kind === 'mouse' && this.#space) || this.desk.board.still;
+    if (matches(path, BODY) && this.#isInside(on)) this.desk.board.leave();
     if (!pans && this.#handsOff(path, on)) {
       this.#lastClick.time = -Infinity;
       if (kind !== 'touch' || matches(path, ALL_FINGERS) || this.#isPalm(e, now)) return;

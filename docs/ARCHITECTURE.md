@@ -132,7 +132,8 @@ their backing resolution from `camera.z * devicePixelRatio` (capped), updated wh
 
 - Pencil writes with the pen tool; a finger never draws once a pencil has been seen (palm!).
 - Select tool: click selects, shift-click adds, drag moves, drag on empty board selects a region.
-  Double-click on empty board starts a note right there; double-click on an object goes inside.
+  Double-click on empty board starts a note right there; double-click on an object goes inside,
+  and so does a tap with a finger or a pencil on one that is selected.
   Escape goes out, then deselects.
 - Inside a plane or a space, dragging and the wheel move *its* view, not the board.
 - Anything with `data-grab` handles its own dragging (sliders, points on a curve, numbers).
