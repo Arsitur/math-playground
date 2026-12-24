@@ -18,6 +18,9 @@
   const inside = $derived(board.inside === object.id);
   const active = $derived(board.selection.length === 1 && board.selection[0] === object.id);
 
+  /** In letters, when somebody has set it. */
+  const width = $derived(object.fixed ? object.w / object.size : undefined);
+
   let root: HTMLElement;
   let editor = $state<ReturnType<typeof NoteEditor>>();
   /** Follows `inside`, after the editor had its last word. */
@@ -69,11 +72,12 @@
   style:color={cssColor(object.color)}
 >
   {#if open}
-    <NoteEditor bind:this={editor} {object} />
+    <NoteEditor bind:this={editor} {object} {width} />
   {:else}
     <NoteView
       doc={object.doc}
       {active}
+      {width}
       onadd={(line, latex) => change({ doc: withLineAbove(object.doc, line, latex) }, 'Add a line')}
       onrange={(line, range: Range) =>
         change({ doc: withMath(object.doc, line, { range: [...range] }) }, 'Change range')}

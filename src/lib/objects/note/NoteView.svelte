@@ -14,12 +14,14 @@
     doc: NoteDoc;
     /** The note is selected: its numbers show their sliders. */
     active: boolean;
+    /** How wide it is, in letters, when somebody has decided that. */
+    width: number | undefined;
     onadd: (line: string, latex: string) => void;
     onrange: (line: string, range: Range) => void;
     /** A number was clicked, not dragged. */
     ontap: (e: PointerEvent) => void;
   }
-  let { doc, active, onadd, onrange, ontap }: Props = $props();
+  let { doc, active, width, onadd, onrange, ontap }: Props = $props();
 
   const blocks = $derived(shownOf(doc));
   const hint = $derived(hintFor(doc));
@@ -37,6 +39,7 @@
     range={a.range}
     {display}
     {active}
+    {width}
     editable={false}
     onadd={(latex) => onadd(a.id, latex)}
     onrange={(range) => onrange(a.id, range)}

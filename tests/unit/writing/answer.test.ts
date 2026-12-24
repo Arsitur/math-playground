@@ -112,6 +112,23 @@ describe('what is said about a line', () => {
     expect(said(ok({ value: false }))).toBe('no: false');
   });
 
+  it('knows what to leave out or to shorten where there is little room', () => {
+    const math = (reading: Reading) => answersOf(reading).filter((bit) => bit.k === 'math');
+    // the exact form of a number stays, a formula beside a number is only an extra
+    expect(math(ok({ value: 1 / 3, exact: '\\frac{1}{3}' }))).toMatchObject([{ exact: true }]);
+    expect(math(ok({ value: 12, formula: '3t^{2}' }))).toMatchObject([{ spare: true }]);
+    expect(math(ok({ ...family(Float64Array.of(0, 1)), exact: '3x^{2}' }))).toMatchObject([{ spare: true }]);
+    expect(math(open(['x'], { exact: '3x^{2}' }))).toEqual([{ k: 'math', sign: '=', latex: '3x^{2}' }]);
+    const long = [0.6, 2.66667, 1.375, 1.72727, 1.62036];
+    expect(math(ok({ value: list(long) }))).toMatchObject([
+      { short: '\\left[0.6,\\,2.6667,\\,\\ldots,\\,1.6204\\right]' }
+    ]);
+    expect(math(ok({ value: vector(long) }))).toMatchObject([
+      { short: '\\left(0.6,\\,2.6667,\\,\\ldots,\\,1.6204\\right)' }
+    ]);
+    expect(math(ok({ value: list([1, 2, 3, 4]) }))[0]).toHaveProperty('short', undefined);
+  });
+
   it('judges claims', () => {
     const moods = (['true', 'always', 'false', 'never', 'sometimes', 'limit', 'unknown'] as const)
       .map((is) => said(ok(verdict(is, 'so'))));

@@ -1,5 +1,5 @@
 import { mix, on } from '../../draw/colors';
-import { partsOf, turned } from '../../draw/shapes';
+import { labelOf, partsOf, turned } from '../../draw/shapes';
 import type { Shape } from '../../math/value';
 import type { ViewOf } from '../../math/world-types';
 import { drape, NO_THREAD } from './drape';
@@ -139,7 +139,7 @@ class Drawing {
       case 'angle':
         return this.#angle(shape, color);
       case 'label':
-        this.#words.push({ text: shape.text, at: place(shape.at), size: TEXT, italic: false, ink });
+        this.#words.push({ ...labelOf(shape.text), at: place(shape.at), size: TEXT, ink });
         return;
       case 'brace':
         return this.#brace(place(shape.a), place(shape.b), shape.text, ink);
@@ -281,7 +281,7 @@ class Drawing {
       line
     );
     if (text) {
-      this.#words.push({ text, at: at(half, deep), from: at(half, 0), size: TEXT, italic: false, ink });
+      this.#words.push({ ...labelOf(text), at: at(half, deep), from: at(half, 0), size: TEXT, ink });
     }
   }
 }

@@ -9,7 +9,7 @@ import {
   type Deriv,
   type Node
 } from '../ast';
-import { isNameLike, soundsLikeFunction, splitsSlope } from './grammar';
+import { isLateSlope, isNameLike, soundsLikeFunction, splitsSlope } from './grammar';
 import { Printer, type Tight } from './printer';
 import {
   BRACKETS,
@@ -211,7 +211,8 @@ class TextPrinter extends Printer {
     const over = this.put(a, LEVEL.product, true);
     const right = this.put(b, LEVEL.factor, follows);
     if (op === '/') {
-      const isSafe = !looksLikeOperator(a, b, this.words);
+      // x df/dx is x times a slope
+      const isSafe = !looksLikeOperator(a, b, this.words) && !isLateSlope(a, b);
       // df/dx(2) is a slope at a place
       const under = splitsSlope(a, b) ? this.round(right) : right;
       return `${isSafe ? over : this.round(over)}/${under}`;

@@ -160,6 +160,51 @@ describe('what a line shows on a plane', () => {
   });
 });
 
+describe('axes that have the name of a function', () => {
+  const TIME = { owner: 'plane', coords: ['t', 's'] } as const;
+  const sheet = new Sheet('s(t) = 3t^2 - t^3', 't = 0.6');
+
+  test('the function keeps its name where it is used as one', () => {
+    expect(sheet.view('curve', 's(t)', TIME).f(1)).toBe(2);
+    expect(sheet.view('curve', "s'(t)", TIME).f(1)).toBe(3);
+    expect(sheet.view('curve', "s''(t)", TIME).f(0)).toBe(6);
+    expect(sheet.view('curve', 's', TIME).f(1)).toBe(2);
+    expect(sheet.view('curve', "s'", TIME).f(1)).toBe(3);
+    expect(sheet.view('curve', 'ds/dt', TIME).f(1)).toBe(3);
+    expect(sheet.view('curve', 'd/dt s(t)', TIME).f(1)).toBe(3);
+    expect(sheet.view('curve', '2 s(t)^2 + 1', TIME).f(1)).toBe(9);
+    expect(sheet.view('curve', 'sum_{k=1}^{2} s(k t)', TIME).f(1)).toBe(6);
+    expect(sheet.view('curve', 'int_0^t s(u) du', TIME).f(1)).toBeCloseTo(0.75, 12);
+  });
+
+  test('and the axis is what stands alone', () => {
+    const line = sheet.view('curve', 's = s(t) + 1', TIME);
+    expect([line.along, line.f(1)]).toEqual(['x', 3]);
+    const above = sheet.view('implicit', 's > s(t)', TIME);
+    expect([above.op, above.f(1, 3), above.f(1, 1)]).toEqual(['>', 1, -1]);
+    expect(sheet.view('height', 's - s(t)', TIME).f(1, 5)).toBe(3);
+  });
+
+  test('without such a function it is a product', () => {
+    expect(new Sheet('s = 4').view('height', 's(t)', TIME).f(2, 3)).toBe(6);
+    expect(new Sheet().view('height', 's(t)', TIME).f(2, 3)).toBe(6);
+  });
+
+  test('and it follows when the function is written later', () => {
+    const later = new Sheet();
+    const id = later.write('s(t)', TIME);
+    expect(kinds(later.world.view(id))).toEqual(['height']);
+    later.write('s(t) = t^2');
+    const [now] = later.world.view(id);
+    expect(now.k === 'curve' && now.f(3)).toBe(9);
+  });
+
+  test('a slope at every point, with a function in it', () => {
+    const slopes = sheet.view('slopes', 'ds/dt = s(t) - s', TIME);
+    expect(slopes.f(1, 5)).toBe(-3);
+  });
+});
+
 describe('in space', () => {
   const SPACE = { owner: 'space', coords: ['x', 'y', 'z'] } as const;
 

@@ -1,4 +1,4 @@
-import { asProduct, call, flatName, sym, type Node } from '../ast';
+import { asProduct, call, flatName, mapChildren, sym, type Node } from '../ast';
 import { builtin } from '../names';
 import { MathError } from '../value';
 import type { Line } from '../world-types';
@@ -96,6 +96,68 @@ export function overAxes(
   if (hasPlace(body, line, names) || coords.some((x) => isStrip(body, x, line, names))) return undefined;
   return body;
 }
+
+/** Nobody can type this name. */
+const axisOnly = (name: string): string => `${name}|`;
+
+/**
+ * On axes `t` and `s`, `s(t)` and `s′(t)` are still about the function `s` when there is one. The
+ * axis is what `s` means where it stands alone. Gives the names to bind the axes to, and how to
+ * read what is written in there.
+ */
+export function beside(
+  coords: readonly string[],
+  line: Line,
+  names: Names
+): { names: readonly string[]; read: (node: Node) => Node } {
+  const shared = coords.filter((name) => {
+    const entry = names.lookup(name, line);
+    return entry?.role === 'function' || entry?.body?.k === 'fun';
+  });
+  if (!shared.length) return { names: coords, read: (node) => node };
+  return {
+    names: coords.map((name) => (shared.includes(name) ? axisOnly(name) : name)),
+    read: (node) => alone(node, new Set(shared))
+  };
+}
+
+/** Renames `shared` where it is not used as a function. */
+function alone(node: Node, shared: ReadonlySet<string>): Node {
+  const inside = (n: Node) => alone(n, shared);
+  const isFunction = (n: Node) => n.k === 'sym' && shared.has(n.name);
+  switch (node.k) {
+    case 'sym':
+      return shared.has(node.name) ? { ...node, name: axisOnly(node.name) } : node;
+    case 'call': {
+      const { f } = node;
+      const args = node.args.map(inside);
+      if (isFunction(f)) return { ...node, args };
+      // s²(t)
+      if (f.k === 'bin' && isFunction(f.a)) return { ...node, f: { ...f, b: inside(f.b) }, args };
+      return { ...node, f: inside(f), args };
+    }
+    case 'prime':
+      return isFunction(node.a) ? node : mapChildren(node, inside);
+    case 'index':
+      return { ...node, sub: node.sub.map(inside) };
+    case 'fun':
+    case 'deriv':
+    case 'int':
+    case 'lim':
+    case 'big': {
+      if (node.k === 'deriv' && isFunction(node.body)) return node;
+      const own = node.k === 'fun' ? node.params : [node.v, ...namesUnder(node)];
+      const rest = new Set([...shared].filter((name) => !own.includes(name)));
+      return mapChildren(node, (n) => alone(n, rest));
+    }
+    default:
+      return mapChildren(node, inside);
+  }
+}
+
+/** What a Σ goes through when only names stand under it. */
+const namesUnder = (node: Node): (string | null)[] =>
+  node.k === 'big' ? (node.over ?? []).map(flatName) : [];
 
 /** How many numbers the function that `node` names takes. Zero when it does not name one. */
 function inputsOf(node: Node, line: Line, names: Names): number {

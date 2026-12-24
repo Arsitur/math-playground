@@ -14,12 +14,21 @@ import {
 import type { Family } from '../../math/world-types';
 import { numberLatex, numberText } from './numbers';
 
-/** What is written out of a long list before it is cut short. */
+/** What is written out of a long list before it is cut short, and where there is little room. */
 const SHOWN = 6;
+const FEWER = 3;
 /** The same for the rows and the columns of a matrix. */
 const SIDE = 4;
 /** With more entries than this they are only there to be glanced at. */
 const FEW = 9;
+
+/** The same as `valueLatex` with less of a list in it, or undefined when there is no shorter way. */
+export function shortLatex(value: Value): string | undefined {
+  const parts = isList(value) ? value.items : isVector(value) && !value.col ? value.v : [];
+  if (parts.length <= FEWER + 1) return undefined;
+  const [open, close] = isList(value) ? '[]' : '()';
+  return `\\left${open}${inRow(parts, (v) => valueLatex(v, 5), FEWER)}\\right${close}`;
+}
 
 /** A value in LaTeX, short enough to stand next to a line. */
 export function valueLatex(value: Value, digits?: number): string {
@@ -68,8 +77,8 @@ function cut<T, D>(parts: readonly T[], most: number, dots: D): (T | D)[] {
   return parts.length <= most + 1 ? [...parts] : [...parts.slice(0, most - 1), dots, parts.at(-1)!];
 }
 
-const inRow = (parts: readonly Value[], show: (v: Value) => string): string =>
-  cut(parts, SHOWN, null).map((x) => (x === null ? '\\ldots' : show(x))).join(',\\,');
+const inRow = (parts: readonly Value[], show: (v: Value) => string, most = SHOWN): string =>
+  cut(parts, most, null).map((x) => (x === null ? '\\ldots' : show(x))).join(',\\,');
 
 /** Something that reads best as words: shapes and functions. */
 export const isWordy = (value: Value): boolean => isShape(value) || isFn(value);

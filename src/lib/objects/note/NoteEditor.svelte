@@ -6,7 +6,7 @@
   import { Editing } from './editing';
   import { writing } from './writing.svelte';
 
-  let { object }: { object: NoteObject } = $props();
+  let { object, width }: { object: NoteObject; width: number | undefined } = $props();
 
   let host: HTMLElement;
   let editing: Editing | undefined;
@@ -21,7 +21,7 @@
   }
 
   onMount(() => {
-    const made = new Editing(host, object);
+    const made = new Editing(host, object, () => width);
     editing = made;
     writing.now = made;
     const at = entrance();

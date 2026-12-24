@@ -751,6 +751,12 @@ export class World implements Host {
       }
       return;
     }
+    if (entry.role === 'claim' && entry.rival) {
+      // f(x) = … with the x of the first line is about every x, f(φ) = φ about the φ there is
+      const { params } = entry.rival;
+      const isAny = (name: string) => params.includes(name) || !this.lookup(name, entry.line);
+      if (entry.st.k !== 'recur') entry.forAll = entry.params.filter(isAny);
+    }
     if (entry.st.k !== 'relate' || entry.line.coords) return;
     const axes = slopeAxes(entry.st.cmp);
     const drawn = axes && axes[0] !== axes[1] && !this.lookup(axes[1], entry.line);

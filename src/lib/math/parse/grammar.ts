@@ -392,7 +392,7 @@ export class Grammar {
         if (tok.op === 'mod') negate();
         this.i++;
         const b = this.signed();
-        const slope = tok.op === '/' ? this.slopeAt(left, b) : null;
+        const slope = tok.op === '/' ? this.slopeAt(left, b, start) : null;
         left = slope ?? this.place({ k: 'bin', op: tok.op, a: left, b }, start);
       } else {
         if (!this.startsValue() || (bare && this.endsArgument(this.i))) break;
@@ -406,8 +406,18 @@ export class Grammar {
     return left;
   }
 
-  /** `df/dx(2)` typed on one line: the brackets are those of the whole slope, and not of `dx`. */
-  private slopeAt(a: Node, b: Node): Node | null {
+  /**
+   * `x df/dx` and `dg/dh dh/dx` typed on one line: what stands before a slope is another factor.
+   * In `df/dx(2)` the brackets are those of the whole slope, and not of `dx`.
+   */
+  private slopeAt(a: Node, b: Node, start: number): Node | null {
+    // not in (x df)/dx, where the source of the product starts after its bracket
+    if (isLateSlope(a, b) && a.at![0] === this.toks[start].a) {
+      const { b: above } = a as Bin;
+      const end = b.at![1];
+      const slope: Bin = { k: 'bin', op: '/', a: above, b, at: [above.at![0], end] };
+      return { ...(a as Bin), b: slope, at: [a.at![0], end] };
+    }
     if (!splitsSlope(a, b)) return null;
     const call = callBelow(b)!;
     const above = lastFactor(a);
@@ -884,6 +894,10 @@ export const isSlope = ({ op, a, b }: Bin): boolean => op === '/' && isNudged(a)
 const isNudged = (node: Node): boolean => node.k === 'sym' && isNudge(node.name);
 
 const lastFactor = (node: Node): Node => (isProduct(node) ? node.b : node);
+
+/** Whether `a/b` on one line is a product with a slope at its end: `x df/dx`, `dg/dh dh/dx`. */
+export const isLateSlope = (a: Node, b: Node): boolean =>
+  isProduct(a) && isSlope({ k: 'bin', op: '/', a: a.b, b });
 
 /** Whether `a/b` on one line, with `b` the call `dx(2)`, is the slope `df/dx` at 2. */
 export function splitsSlope(a: Node, b: Node): boolean {

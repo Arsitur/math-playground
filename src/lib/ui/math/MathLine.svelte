@@ -29,6 +29,7 @@
     widthOf,
     type Range
   } from './numbers';
+  import { ruler } from './measure.svelte';
   import { approach, bounce, Player } from './play';
   import PlayButton from './PlayButton.svelte';
   import { Pull } from './pull';
@@ -50,6 +51,8 @@
     color?: Color | null;
     /** Font size in board units. Follows the text around it when left out. */
     size?: number;
+    /** How wide it can be together with its answer, in letters. As wide as it needs when left out. */
+    width?: number;
     /** On a line of its own, or inside a sentence. */
     display?: boolean;
     /** Show what the board says about it: next to it, or under it where there is little room. */
@@ -87,6 +90,7 @@
     src,
     color = null,
     size,
+    width,
     display = true,
     reading = true,
     editable = true,
@@ -338,6 +342,12 @@
   const drive = $derived(part?.drive);
   let player = $state.raw<Player | null>(null);
   const below = $derived(reading === 'below');
+  /** What the formula leaves for the answer. Nothing is said about a plain number. */
+  const rest = $derived(
+    width === undefined || below || tune ? width : width - ruler.sizeOf(src, 20).w / 20 - 0.9
+  );
+  /** Too little for more than a number. A longer answer goes under the formula then. */
+  const narrow = $derived(rest !== undefined && !below && rest < 10);
   /** Under the line it is always there: rows must not get higher when a pointer passes by. */
   const slides = $derived(
     (tune !== undefined || drive !== undefined) && (below || over || active || editing)
@@ -466,6 +476,7 @@
     reading={shown}
     typing={editing && typing}
     compact={!display}
+    room={narrow ? width : rest}
     {asked}
     {src}
     {onadd}
@@ -538,7 +549,7 @@
 <!-- the keyboard has its own way in: the field, and the owner's arrow keys -->
 <!-- svelte-ignore a11y_no_static_element_interactions -->
 <span
-  class={['line', { display, asked, below, dragging, editable, tall, writing: editing }]}
+  class={['line', { display, asked, below, dragging, editable, tall, narrow, writing: editing }]}
   bind:this={root}
   data-line={id}
   style:font-size={size ? `${size}px` : undefined}
@@ -606,6 +617,10 @@
 
   .display.tall {
     margin-block: 0.15em;
+  }
+
+  .display.narrow {
+    flex-wrap: wrap;
   }
 
   /* inside a sentence the answer stays close, like a word, and after an equals sign too */

@@ -2,14 +2,24 @@ import { COUNTING } from '../../math/ast';
 import type { Family, Part, Reading } from '../../math/world-types';
 import { isMatrix, isShape } from '../../math/value';
 import { numberLatex, numberText } from './numbers';
-import { countOf, familyText, isCut, isWordy, valueLatex } from './values';
+import { countOf, familyText, isCut, isWordy, shortLatex, valueLatex } from './values';
 import { nameLatex } from '../../math/parse';
 
 /** One thing said about a line. The view only has to draw these, in this order. */
 export type Bit =
   /** A result, with the sign before it. */
   | { k: 'number'; sign: '=' | '≈' | ''; text: string }
-  | { k: 'math'; sign: '=' | ''; latex: string }
+  | {
+      k: 'math';
+      sign: '=' | '';
+      latex: string;
+      /** The exact form of a result, which comes and goes with the numbers. */
+      exact?: boolean;
+      /** The result stands next to it, so it can be left out where there is no room. */
+      spare?: boolean;
+      /** What to say instead where there is no room for all of it. */
+      short?: string;
+    }
   /** Plain words: `3000 pieces`. */
   | { k: 'text'; text: string }
   /** Less important than the rest: a remark. */
@@ -105,11 +115,13 @@ function offersFor(name: string, { src = '' }: How): string[] {
   return COUNTING.has(name) ? [`${latex}=5`, `${latex}=1\\to10`] : [`${latex}=1`, `${latex}=0\\to3`];
 }
 
-const exact = (latex: string): Bit => ({ k: 'math', sign: '=', latex });
+type MathBit = Extract<Bit, { k: 'math' }>;
+
+const equals = (latex: string, as: Partial<MathBit> = {}): Bit => ({ k: 'math', sign: '=', latex, ...as });
 
 /** A formula that says more than the line itself, once it is sure. */
-const formBits = (latex: string | undefined, how: How): Bit[] =>
-  isCalm(latex, how) && !repeats(latex, how) ? [exact(latex)] : [];
+const formBits = (latex: string | undefined, how: How, as?: Partial<MathBit>): Bit[] =>
+  isCalm(latex, how) && !repeats(latex, how) ? [equals(latex, as)] : [];
 
 const bare = (latex: string): string =>
   latex.replace(/\\(left|right|mleft|mright)(?![a-zA-Z])|\\[,:;! ]|\s/g, '');
@@ -163,13 +175,15 @@ function resultBits(part: Part, how: How): Bit[] {
   const { formula, family } = part;
   if (family) return familyBits(part, family, how);
   // `ds/dt = 3t² + 3t dt + dt²` first, and then what that comes to
-  return [...(how.compact ? [] : formBits(formula, how)), ...valueBits(part, how)];
+  const result = valueBits(part, how);
+  const spare = result.length > 0;
+  return [...(how.compact ? [] : formBits(formula, how, { spare })), ...result];
 }
 
 function familyBits(part: Part, family: Family, how: How): Bit[] {
   const { total } = part;
   if (how.compact && total) return [{ k: 'text', text: totalText(total) }];
-  const bits = formBits(part.exact, how);
+  const bits = formBits(part.exact, how, { spare: !how.compact });
   if (!how.compact) {
     bits.push({ k: 'text', text: familyText(family) });
     if (family.data instanceof Float64Array && family.dims.length === 1 && family.data.length > 1) {
@@ -192,10 +206,12 @@ function valueBits(part: Part, how: How): Bit[] {
     if (total) bits.push({ k: 'text', text: totalText(total) });
     return bits;
   }
-  const latex = isCalm(part.exact, how) ? part.exact : valueLatex(value);
+  const isForm = isCalm(part.exact, how);
+  const latex = isForm ? part.exact! : valueLatex(value);
   if (repeats(latex, how)) return [];
-  if (part.exact || how.compact || !isMatrix(value) || !isCut(value)) return [exact(latex)];
-  return [exact(latex), { k: 'aside', text: `${value.rows} × ${value.cols}` }];
+  const bit = equals(latex, isForm ? { exact: true } : { short: shortLatex(value) });
+  if (part.exact || how.compact || !isMatrix(value) || !isCut(value)) return [bit];
+  return [bit, { k: 'aside', text: `${value.rows} × ${value.cols}` }];
 }
 
 function numberBits(value: number, form: string | undefined, how: How): Bit[] {
@@ -205,7 +221,7 @@ function numberBits(value: number, form: string | undefined, how: How): Bit[] {
   const plain: Bit = text.includes('10') && /[⁰¹²³⁴⁵⁶⁷⁸⁹]/.test(text)
     ? { k: 'math', sign: '=', latex: numberLatex(value) }
     : { k: 'number', sign: '=', text };
-  const other = form && bare(form) !== numberLatex(value) ? formBits(form, how) : [];
+  const other = form && bare(form) !== numberLatex(value) ? formBits(form, how, { exact: true }) : [];
   if (other.length === 0) return [plain];
   return [...other, { k: 'number', sign: '≈', text }];
 }

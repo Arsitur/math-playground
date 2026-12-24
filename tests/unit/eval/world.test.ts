@@ -276,6 +276,27 @@ describe('how lines hang together', () => {
   });
 });
 
+describe('a function written down a second time', () => {
+  const verdict = (sheet: Sheet, text: string) => sheet.part(text).verdict!;
+
+  test('with the same letter it is about every value', () => {
+    const sheet = new Sheet('f(x) = x^2', 'x = 3');
+    expect(verdict(sheet, 'f(x) = 2x + 3').say).toBe('true for x = −1, x = 3');
+    expect(verdict(sheet, 'f(x) = x x').is).toBe('always');
+  });
+
+  test('with a letter that has a value it is about that one', () => {
+    const sheet = new Sheet('f(x) = 1 + 1/x', 'phi = (1 + sqrt(5))/2', 'a = 2');
+    expect(verdict(sheet, 'f(phi) = phi')).toMatchObject({ is: 'true', say: 'true' });
+    const id = sheet.write('f(a) = 3/2');
+    expect(sheet.read(id).parts[0].verdict!.is).toBe('true');
+    sheet.rewrite('line2', 'a = 4');
+    expect(sheet.read(id).parts[0].verdict!.is).toBe('false');
+    sheet.rewrite('line2', 'b = 4');
+    expect(sheet.read(id).parts[0].verdict!.say).toBe('true for a = 2');
+  });
+});
+
 describe('while something is dragged', () => {
   test('exact forms wait until it stops', () => {
     const sheet = new Sheet('a = 2');

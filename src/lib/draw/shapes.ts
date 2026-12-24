@@ -1,3 +1,4 @@
+import { nameOf } from '../math/format';
 import type { P, Shape, ShapeKind } from '../math/value';
 import type { ViewOf } from '../math/world-types';
 import { drawArrow } from './arrows';
@@ -17,6 +18,12 @@ const NAMES = 'KaTeX_Math, "CMU Serif", Georgia, serif';
 /** For numbers and words, or for the names of quantities. */
 export const fontOf = (size: number, italic = false): string =>
   italic ? `italic ${size}px ${NAMES}` : `${size}px ${TEXT}`;
+
+/** The name of a quantity looks like in a formula: `x`, `dx`, `theta`. Everything else is words. */
+export function labelOf(text: string): { text: string; italic: boolean } {
+  const name = nameOf(text).text;
+  return /^d{0,2}\p{L}[₀-₉]*$/u.test(name) ? { text: name, italic: true } : { text, italic: false };
+}
 
 /** One shape, or many that make up something larger. */
 export function shapes({ n, at, axes }: ViewOf<'shapes'>, { frame, names, name, as }: Setting): Picture {
@@ -231,9 +238,11 @@ function paintLine(ctx: Ctx, shape: Shape, frame: Frame, b: Brush, n: number): v
     case 'angle':
       paintAngle(ctx, at(shape.a), at(shape.o), at(shape.b), b);
       return;
-    case 'label':
-      paintText(ctx, shape.text, ...at(shape.at), b);
+    case 'label': {
+      const { text, italic } = labelOf(shape.text);
+      paintText(ctx, text, ...at(shape.at), b, { size: italic ? 19 : 17, italic });
       return;
+    }
     case 'brace':
       paintBrace(ctx, at(shape.a), at(shape.b), shape.text, b);
       return;
@@ -316,8 +325,10 @@ function paintBrace(ctx: Ctx, a: Spot, z: Spot, text: string, b: Brush): void {
   ctx.quadraticCurveTo(...at(long, deep / 2), ...at(long, 0));
   ctx.stroke();
   if (!text) return;
-  ctx.font = fontOf(17);
-  const wide = ctx.measureText(text).width;
+  const { text: said, italic } = labelOf(text);
+  const size = italic ? 19 : 17;
+  ctx.font = fontOf(size, italic);
+  const wide = ctx.measureText(said).width;
   const away = deep + 5 + (Math.abs(uy) * wide) / 2 + Math.abs(ux) * 9;
-  paintText(ctx, text, ...at(half, away), b);
+  paintText(ctx, said, ...at(half, away), b, { size, italic });
 }

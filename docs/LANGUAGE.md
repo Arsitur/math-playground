@@ -36,7 +36,12 @@ the same name, the one closest on the board wins. So two chapters can each have 
 definition, because it holds everything else fixed.
 
 **Defining twice in one note is a claim, not an error.** The first line defines, the next
-ones are checked against it (see §7). That is how a derivation checks itself.
+ones are checked against it (see §7). That is how a derivation checks itself. `f(x) = …` with
+the `x` of the first line is about every `x`; `f(φ) = φ` with a `φ` that has a value is about
+that one.
+
+**The axes of a plane have names too.** On axes `t` and `s`, `t^2` is a curve and `s < 2` a
+region. When there is a function `s`, then `s(t)` and `s'(t)` are still about it.
 
 ---
 

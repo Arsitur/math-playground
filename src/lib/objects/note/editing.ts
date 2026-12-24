@@ -80,9 +80,12 @@ export class Editing implements MathHost {
   #dollar: string | null = null;
   #over = false;
 
+  readonly #width: () => number | undefined;
+
   /** `host` becomes the editor. */
-  constructor(host: HTMLElement, object: NoteObject) {
+  constructor(host: HTMLElement, object: NoteObject, width: () => number | undefined) {
     this.id = object.id;
+    this.#width = width;
     this.#shown = object.doc;
     const state = EditorState.create({
       doc: fromJson(object.doc),
@@ -270,6 +273,10 @@ export class Editing implements MathHost {
 
   get empty(): boolean {
     return isEmpty(this.#shown);
+  }
+
+  get width(): number | undefined {
+    return this.#width();
   }
 
   /**

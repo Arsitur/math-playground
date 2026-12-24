@@ -23,7 +23,7 @@ import {
   type Local
 } from './frame';
 import { fold } from './gather';
-import { overAxes } from './place';
+import { beside, overAxes } from './place';
 import { series } from './series';
 import { index, terms } from './terms';
 import { howManyInputs, numberAt, plainNumber, spreadOut, textOf } from './values';
@@ -159,9 +159,10 @@ export class Compiler {
         const coords = entry.role === 'show' ? line.coords : undefined;
         const over = coords && overAxes(body, coords, line, host);
         if (!over) return this.done(frame, 0, this.code(body, env));
+        const axes = beside(coords, line, host);
         let inside = env;
-        for (const name of coords) inside = withName(inside, name, frame.slot());
-        return this.done(frame, coords.length, this.code(over, inside));
+        for (const name of axes.names) inside = withName(inside, name, frame.slot());
+        return this.done(frame, coords.length, this.code(axes.read(over), inside));
       }
     }
   }
@@ -226,27 +227,28 @@ export class Compiler {
     else if (st.k === 'define' || st.k === 'recur') items = [st.lhs, st.body];
 
     const coords = entry.role === 'relation' ? (entry.coords ?? []) : [];
-    for (const name of coords) inside = withName(inside, name, frame.slot());
+    const axes = beside(coords, this.entry.line, this.host);
+    for (const name of axes.names) inside = withName(inside, name, frame.slot());
     // f(x) = … said twice: the two formulas have to agree for every x
     for (const name of entry.forAll) inside = withName(inside, name, frame.need(name));
 
     const slope = coords.length === 2 && slopeSide(items, ops, coords);
     if (slope) {
-      const code = this.code(slope, inside);
+      const code = this.code(axes.read(slope), inside);
       return this.done(frame, 2, code, { slope: this.proc(frame, 2, code) });
     }
 
-    const sides = items.map((item) => side(this, item, inside));
+    const sides = items.map((item) => side(this, axes.read(item), inside));
     const gap = this.gap(ops, sides);
     const more: Partial<Bound> = { sides: { ops, items: sides } };
     if (coords.length && ops.length === 1 && ops[0] === '=') {
       // `y = x^2` gives y for every x. For `y = x` both would do, and the last axis is the answer
-      search: for (const name of [...coords].reverse()) {
+      search: for (let at = coords.length - 1; at >= 0; at--) {
         for (const k of [0, 1]) {
           const other = sides[1 - k];
-          if (flatName(items[k]) !== name) continue;
-          if (other.reads.includes(inside.names.get(name)!.slot)) continue;
-          more.graph = { of: name, proc: this.proc(frame, coords.length, other) };
+          if (flatName(items[k]) !== coords[at]) continue;
+          if (other.reads.includes(inside.names.get(axes.names[at])!.slot)) continue;
+          more.graph = { of: coords[at], proc: this.proc(frame, coords.length, other) };
           break search;
         }
       }

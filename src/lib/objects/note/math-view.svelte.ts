@@ -10,6 +10,8 @@ import type { MathAttrs } from './doc';
 
 /** What a formula in a note asks of the editor around it. */
 export interface MathHost {
+  /** How wide a line can be, in letters, when somebody has decided that. */
+  readonly width: number | undefined;
   change(view: MathView, latex: string): void;
   enter(view: MathView, atStart: boolean): void;
   exit(view: MathView, way: Exit, x: number): void;
@@ -147,6 +149,9 @@ export class MathView implements NodeView {
       },
       get range() {
         return view.#shown.range;
+      },
+      get width() {
+        return host.width;
       },
       display: !view.inline,
       onchange: tell((latex: string) => host.change(view, latex)),

@@ -10,6 +10,7 @@
   import { untrack } from 'svelte';
   import type { Reading } from '../../math/world-types';
   import { answersOf, lateIn, type Mood } from './answer';
+  import { ruler } from './measure.svelte';
   import { markup } from './render';
   import { sentence } from './sentence';
   import { sparkline } from './values';
@@ -24,10 +25,12 @@
     asked?: boolean;
     /** The line as it is written, in LaTeX. What would only repeat it is left out. */
     src?: string;
+    /** How wide it can be, in letters of the line. As wide as it needs when left out. */
+    room?: number;
     /** Adds a line above this one. Without it nothing is offered. */
     onadd?: (latex: string) => void;
   }
-  let { reading, typing = false, compact = false, asked = false, src, onadd }: Props = $props();
+  let { reading, typing = false, compact = false, asked = false, src, room, onadd }: Props = $props();
 
   /**
    * How long something has to stay the same before it is said (ms). Longer than the time between
@@ -42,10 +45,18 @@
     return () => clearTimeout(wait);
   });
 
-  const bits = $derived(answersOf(reading, { typing, compact, asked, calm, src }));
+  /** Answers are a little smaller than what they are about. */
+  const SIZE = 0.82;
+  const fits = (latex: string) =>
+    room === undefined || (ruler.sizeOf(latex, 20).w / 20 + 1.1) * SIZE <= room;
+  const bits = $derived(
+    answersOf(reading, { typing, compact, asked, calm, src }).flatMap((bit) => {
+      if (bit.k !== 'math' || !(bit.spare || bit.short) || fits(bit.latex)) return [bit];
+      return bit.short ? [{ ...bit, latex: bit.short }] : [];
+    })
+  );
 
-  /** A fraction fits into the space between two lines, but a matrix needs lines of its own. */
-  const isLow = (latex: string) => !latex.includes('\\begin');
+  const isMatrix = (latex: string) => latex.includes('\\begin');
 
   const SPARK = { w: 56, h: 14 };
   const MOODS = { yes: Check, no: Cross, closer: Closer, unknown: Unknown };
@@ -67,22 +78,21 @@
 {/snippet}
 
 {#if bits.length > 0}
-  <span class="reading">
+  <span class="reading" style:font-size="{SIZE}em">
     {#each bits as bit, i (i)}
       {#if bit.k === 'number'}
         <span class="number">{#if bit.sign}{bit.sign}&nbsp;{/if}{bit.text}</span>
       {:else if bit.k === 'math'}
-        <span class={['math', { low: isLow(bit.latex) }]}>
-          {#if bit.sign}{bit.sign}&nbsp;{/if}{@html markup(bit.latex, !compact)}
+        <!-- what comes and goes with the numbers must not push the lines below around -->
+        <span>
+          {#if bit.sign}{bit.sign}&nbsp;{/if}{@html markup(bit.latex, !compact && !bit.exact)}
         </span>
       {:else if bit.k === 'text'}
         <span>{bit.text}</span>
       {:else if bit.k === 'aside'}
         <span class="aside">{@render words(bit.text)}</span>
       {:else if bit.k === 'guess'}
-        <span class={['aside', { low: isLow(bit.latex) }]}>
-          looks like {@html markup(bit.latex, true)}
-        </span>
+        <span class="aside">looks like {@html markup(bit.latex, isMatrix(bit.latex))}</span>
       {:else if bit.k === 'spark'}
         <svg class="spark" viewBox="-1 -1 {SPARK.w + 2} {SPARK.h + 2}" aria-hidden="true">
           <path d={sparkline(bit.data, SPARK.w, SPARK.h)} />
@@ -122,7 +132,6 @@
     gap: 0 0.7em;
     color: var(--muted);
     font-family: var(--font-board);
-    font-size: 0.82em;
     line-height: inherit;
     white-space: nowrap;
     user-select: text;
@@ -136,11 +145,6 @@
 
   .aside {
     color: var(--faint);
-  }
-
-  /* an exact form comes and goes with the numbers, and must not push the lines below around */
-  .low {
-    margin-block: -0.4em;
   }
 
   .reading :global(.ML__latex) {
@@ -167,9 +171,19 @@
     gap: 0.35em;
   }
 
+  /* whole sentences go on in the next line where somebody has set the width */
+  .verdict > :last-child,
+  .problem > :last-child,
+  .aside {
+    white-space: normal;
+  }
+
+  /* beside the first line of what is said */
   .mood {
     display: inline-flex;
-    align-self: center;
+    align-items: center;
+    align-self: flex-start;
+    height: 1lh;
   }
 
   .yes .mood {
@@ -186,7 +200,8 @@
   .half {
     width: 0.62em;
     height: 0.62em;
-    align-self: center;
+    align-self: flex-start;
+    margin-top: calc((1lh - 0.62em) / 2);
     border: 0.09em solid var(--c-yellow);
     border-radius: 50%;
     background: linear-gradient(90deg, var(--c-yellow) 50%, transparent 50%);
@@ -195,9 +210,10 @@
   .dot {
     width: 0.38em;
     height: 0.38em;
+    align-self: flex-start;
+    margin-top: calc((1lh - 0.38em) / 2);
     border-radius: 50%;
     background: var(--c-red);
-    align-self: center;
   }
 
   .missing {
