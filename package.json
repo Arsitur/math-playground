@@ -5,10 +5,10 @@
   "type": "module",
   "description": "An infinite board where math is alive: name a quantity, run it over an interval, build pieces, add them up, see how you got there.",
   "scripts": {
+    "start": "vite build --logLevel warn && vite preview --open",
+    "tablet": "vite build --logLevel warn && vite preview --host",
     "dev": "vite",
-    "dev:lan": "vite --host",
     "build": "vite build",
-    "preview": "vite preview",
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",

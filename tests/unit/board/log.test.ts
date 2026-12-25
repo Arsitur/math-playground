@@ -1,7 +1,9 @@
 import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { orderDiff, replay, reorder, type Change } from '../../../src/lib/board/changes';
+import { writeStep } from '../../../src/lib/board/codec';
 import { amend, join, Log } from '../../../src/lib/board/log';
+import { readPast } from '../../../src/lib/board/past';
 import { BoardStore, type Gesture } from '../../../src/lib/board/store.svelte';
 import type { BoardObject } from '../../../src/lib/board/types';
 import { file, idea, knowKinds, note, rect, thread } from './make';
@@ -128,6 +130,20 @@ describe('the log', () => {
         expect(objects.size).toBe(0);
       }),
       { numRuns: 1500 }
+    );
+  });
+
+  it('is believed when it comes back in a file, whatever somebody did', async () => {
+    await fc.assert(
+      fc.property(fc.array(action, { maxLength: 60 }), (actions) => {
+        const board = new BoardStore();
+        board.open(file());
+        play(board, actions);
+        board.finish();
+        const written = JSON.parse(`[${board.log.steps.map(writeStep).join(',')}]`) as unknown;
+        expect(readPast(written)).toEqual(board.log.steps);
+      }),
+      { numRuns: 600 }
     );
   });
 

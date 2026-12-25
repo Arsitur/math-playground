@@ -31,6 +31,42 @@ export function copy(): void {
   document.execCommand('copy');
 }
 
+/** Puts numbers on the clipboard, as text, and says how that went. */
+export async function copyNumbers(text: string): Promise<void> {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    // that needs https, and an iPad on the home network has only the old way
+    if (!copyByHand(text)) {
+      toast({ text: 'This browser does not let the page copy.', tone: 'problem' });
+      return;
+    }
+  }
+  toast({ text: 'The numbers are on the clipboard.' });
+}
+
+/** Does as if somebody had pressed the keys for copying, and gives them these words. */
+function copyByHand(text: string): boolean {
+  const stop = new AbortController();
+  const how = { capture: true, signal: stop.signal };
+  let done = false;
+  // Safari only copies when something is selected, or when it is told that there is something
+  document.addEventListener('beforecopy', (e) => e.preventDefault(), how);
+  document.addEventListener(
+    'copy',
+    (e) => {
+      e.stopImmediatePropagation();
+      e.preventDefault();
+      e.clipboardData?.setData('text/plain', text);
+      done = e.clipboardData !== null;
+    },
+    how
+  );
+  document.execCommand('copy');
+  stop.abort();
+  return done;
+}
+
 export function cut(): void {
   copy();
   board.remove(board.selection, 'Cut');

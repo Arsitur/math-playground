@@ -11,19 +11,12 @@ import './lib/theme/tokens.css';
 import './app.css';
 import { mount } from 'svelte';
 import './lib/objects';
+import { keepOffline } from './lib/offline';
 import { mendLeaving } from './lib/ui/leaving';
 import App from './App.svelte';
 
 if (import.meta.env.DEV) void import('./lib/dev').then((dev) => Object.assign(window, dev));
-
-/** What an iPad needs to put the board on its home screen as an app of its own. */
-for (const [rel, href] of [
-  ['manifest', '/manifest.webmanifest'],
-  ['apple-touch-icon', '/icon-180.png']
-]) {
-  if (document.querySelector(`link[rel="${rel}"]`)) continue;
-  document.head.append(Object.assign(document.createElement('link'), { rel, href }));
-}
+else keepOffline();
 
 mendLeaving();
 mount(App, { target: document.getElementById('app')! });

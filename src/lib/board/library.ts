@@ -1,9 +1,8 @@
 import { board, keeper, newBoard, openBoard, vault } from './current.svelte';
-import { fileName, NOT_A_BOARD, readBoard, writeBoard } from './exchange';
+import { fileName, NOT_A_BOARD, readBoards, together, writeBoard, type Imported } from './exchange';
 import { newId } from './ids';
-import { boardKey, cardKey, logPrefix, readFile, writeFile, type Card } from './persist';
+import { boardKey, cardKey, logPrefix, readWhole, writeFile, type Card, type Whole } from './persist';
 import { keepPicture, pictureBlob, pictureKey } from './pictures';
-import type { BoardFile } from './types';
 
 /** Files larger than this are not opened. */
 const HEAVIEST = 300 * 1024 * 1024;
@@ -17,13 +16,13 @@ export async function listBoards(): Promise<Card[]> {
     .sort((a, b) => b.changed - a.changed);
 }
 
-/** The board as a file, wherever it is: the open one with everything on it, or a stored one. */
-async function fileOf(id: string): Promise<BoardFile | null> {
+/** A board, wherever it is: the open one with everything on it, or a stored one. */
+async function wholeOf(id: string): Promise<Whole | null> {
   if (id === board.id && board.loaded) {
     board.finish();
-    return board.file();
+    return { file: board.file(), steps: board.log.steps };
   }
-  return readFile(vault, id);
+  return readWhole(vault, id);
 }
 
 export async function renameBoard(id: string, name: string): Promise<void> {
@@ -45,7 +44,7 @@ export async function renameBoard(id: string, name: string): Promise<void> {
 
 /** Stores a copy next to the original and returns its id. The history stays with the original. */
 export async function duplicateBoard(id: string): Promise<string | null> {
-  const file = await fileOf(id);
+  const file = (await wholeOf(id))?.file;
   if (!file) return null;
   const now = Date.now();
   const copy = { ...file, id: newId(), name: copyName(file.name), made: now, changed: now };
@@ -93,40 +92,86 @@ export async function deleteBoard(id: string): Promise<void> {
   else await newBoard();
 }
 
+export interface Exported {
+  content: Blob;
+  name: string;
+}
+
 /** A board as a file to keep or send, with a fitting name. */
-export async function exportBoard(id: string): Promise<{ content: Blob; name: string }> {
-  const file = await fileOf(id);
-  if (!file) throw new Error('This board is not there any more.');
-  const text = await writeBoard(file, pictureBlob);
-  return { content: new Blob([text], { type: 'application/json' }), name: fileName(file.name) };
+export async function exportBoard(id: string): Promise<Exported> {
+  const whole = await wholeOf(id);
+  if (!whole) throw new Error('This board is not there any more.');
+  const text = await writeBoard(whole, pictureBlob);
+  return { content: new Blob([text], { type: 'application/json' }), name: fileName(whole.file.name) };
+}
+
+/** All boards as one file. */
+export async function exportBoards(): Promise<Exported & { count: number }> {
+  await keeper.flush();
+  const texts: string[] = [];
+  for (const { id } of await listBoards()) {
+    const whole = await wholeOf(id);
+    if (whole) texts.push(await writeBoard(whole, pictureBlob));
+  }
+  if (texts.length === 0) throw new Error('There are no boards yet.');
+  const day = new Date().toLocaleDateString('sv');
+  return {
+    content: new Blob(together(texts), { type: 'application/json' }),
+    name: `Math playground ${day}.boards.json`,
+    count: texts.length
+  };
 }
 
 export interface ImportResult {
-  id: string;
-  name: string;
-  /** How many things in the file could not be read. */
-  left: number;
+  /** What was stored under a new id. */
+  boards: { id: string; name: string }[];
+  /** Whether the file was made to hold several boards. */
+  several: boolean;
+  /** Boards that are here already, exactly like this. */
+  known: number;
+  /** What could not be read: whole boards, things on boards, and how many of them lost their past. */
+  left: { boards: number; things: number; pasts: number };
 }
 
-/** Stores the board in a file under a new id. Throws a plain sentence when it is not one. */
-export async function importBoard(file: Blob): Promise<ImportResult> {
-  if (file.size > HEAVIEST) throw new Error('This file is too large to be a board.');
+/** Stores the boards in a file. Throws a plain sentence when there are none. */
+export async function importBoards(from: Blob): Promise<ImportResult> {
+  if (from.size > HEAVIEST) throw new Error('This file is too large to be a board.');
   let text: string;
   try {
-    text = await file.text();
+    text = await from.text();
   } catch {
     throw new Error('This file could not be read. Try choosing it again.');
   }
   if (!text.trim()) throw new Error(NOT_A_BOARD);
-  const { file: read, left, pictures } = readBoard(text, Date.now());
-  // pictures are stored under the name that follows from their content, whatever the file says
-  const names = new Map<string, string>();
-  for (const [name, blob] of pictures) names.set(name, await keepPicture(blob));
-  const objects = read.objects.map((o) =>
-    o.type === 'image' ? { ...o, picture: names.get(o.picture) ?? o.picture } : o
-  );
-  const id = newId();
-  await writeFile(vault, { ...read, id, objects }, 'Import');
+  const read = readBoards(text, Date.now());
+  const { several } = read;
+  const result: ImportResult = {
+    boards: [],
+    several,
+    known: 0,
+    left: { boards: read.left, things: 0, pasts: 0 }
+  };
+  const cards = several ? await listBoards() : [];
+  for (const one of read.boards) {
+    const { name, made, changed } = one.file;
+    if (cards.some((c) => c.name === name && c.made === made && c.changed === changed)) {
+      result.known++;
+      continue;
+    }
+    // one board that somebody opens belongs on top of the list, a whole collection keeps its order
+    const file = several ? one.file : { ...one.file, changed: Date.now() };
+    result.boards.push({ id: await store({ ...one, file }), name });
+    result.left.things += one.left;
+    if (!one.steps) result.left.pasts++;
+  }
   keeper.tell({ k: 'listed' });
-  return { id, name: read.name, left };
+  return result;
+}
+
+async function store({ file, steps, pictures }: Imported): Promise<string> {
+  // under the names that follow from what they show, so no file can put one in the place of another
+  for (const picture of pictures.values()) await keepPicture(picture);
+  const id = newId();
+  await writeFile(vault, { ...file, id }, 'Import', steps ?? []);
+  return id;
 }

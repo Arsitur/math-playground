@@ -25,6 +25,16 @@ export interface Found {
 
 const under = (prefix: string) => IDBKeyRange.bound(prefix, `${prefix}\uffff`);
 
+/** Waits until everything in a transaction is stored. Otherwise throws what went wrong. */
+const stored = (transaction: IDBTransaction): Promise<void> =>
+  new Promise((resolve, reject) => {
+    let problem: DOMException | null = null;
+    // the transaction itself does not know yet why it will be undone
+    transaction.onerror = (e) => (problem ??= (e.target as IDBRequest).error);
+    transaction.onabort = () => reject(transaction.error ?? problem);
+    transaction.oncomplete = () => resolve();
+  });
+
 /** The database of this browser. */
 export class BrowserVault implements Vault {
   #store: UseStore | null = null;
@@ -54,7 +64,7 @@ export class BrowserVault implements Vault {
         for (const key of drop) s.delete(key);
       };
       if (!guard) {
-        const done = promisifyRequest(s.transaction);
+        const done = stored(s.transaction);
         work();
         // the page may be on its way out: send it off now instead of when the callbacks have run
         s.transaction.commit?.();
@@ -65,7 +75,7 @@ export class BrowserVault implements Vault {
         const look = s.get(guard.key);
         look.onsuccess = () => {
           const ok = guard.ok(look.result);
-          promisifyRequest(s.transaction).then(() => resolve(ok), reject);
+          stored(s.transaction).then(() => resolve(ok), reject);
           try {
             if (ok) work();
             s.transaction.commit?.();

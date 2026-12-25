@@ -212,7 +212,7 @@ test('exports a board and reads it back, and explains a file that is not one', a
   await pick('New board');
   await expect.poll(async () => (await desk.objects()).length).toBe(0);
   const choose = async (name: string, buffer: Buffer) => {
-    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), pick('Import board')]);
+    const [chooser] = await Promise.all([page.waitForEvent('filechooser'), pick('Import boards')]);
     await chooser.setFiles({ name, mimeType: 'application/json', buffer });
   };
   await choose('x.board.json', buffer);
@@ -222,6 +222,66 @@ test('exports a board and reads it back, and explains a file that is not one', a
   await choose('notes.json', Buffer.from('{"hello": 1}'));
   await expect(page.getByRole('alert')).toContainText('not a board');
   expect(await desk.objects()).toHaveLength(2);
+});
+
+test('all boards fit in one file, and come back with their past', async ({ page, desk }) => {
+  const menu = page.getByRole('button', { name: 'Board menu' });
+  const pick = async (item: string) => {
+    await menu.click();
+    await page.getByRole('menuitem', { name: item }).click();
+  };
+  const steps = () => page.evaluate(() => window.playground.board.log.steps.map((s) => s.label));
+  const rename = (name: string) =>
+    page.evaluate((name) => void (window.playground.board.name = name), name);
+  await page.keyboard.press('r');
+  await desk.drag([300, 300], [500, 400]);
+  await page.keyboard.press('o');
+  await desk.drag([600, 300], [700, 400]);
+  await page.mouse.click(400, 300);
+  await page.keyboard.press('Delete');
+  await rename('First');
+  const first = { objects: await desk.objects(), steps: await steps() };
+  expect(first.objects).toHaveLength(1);
+  expect(first.steps).toHaveLength(3);
+  await pick('New board');
+  await expect.poll(async () => (await desk.objects()).length).toBe(0);
+  await page.keyboard.press('o');
+  await desk.drag([300, 300], [400, 400]);
+  await rename('Second');
+
+  await page.getByRole('button', { name: 'All boards' }).click();
+  const all = page.getByRole('dialog', { name: 'All boards' });
+  const [download] = await Promise.all([
+    page.waitForEvent('download'),
+    all.getByRole('button', { name: 'Export all boards' }).click()
+  ]);
+  expect(download.suggestedFilename()).toMatch(/^Math playground \d{4}-\d\d-\d\d\.boards\.json$/);
+  await expect(page.getByRole('status')).toContainText('2 boards in one file');
+  const buffer = await readFile(await download.path());
+
+  // one of them gets lost
+  await page.keyboard.press('Escape');
+  await page.evaluate(async () => {
+    const { board } = window.playground;
+    board.remove(board.list().map((o) => o.id));
+    board.name = 'Emptied';
+  });
+  await page.getByRole('button', { name: 'All boards' }).click();
+  const [chooser] = await Promise.all([
+    page.waitForEvent('filechooser'),
+    all.getByRole('button', { name: 'Import' }).click()
+  ]);
+  await chooser.setFiles({ name: 'x.boards.json', mimeType: 'application/json', buffer });
+  await expect(page.getByRole('status')).toContainText('Imported 1 board. 1 was here already.');
+  // the name opens it as well as the picture
+  const name = (await all.getByText('Second', { exact: true }).boundingBox())!;
+  await page.mouse.click(name.x + 5, name.y + 5);
+  await expect.poll(async () => (await desk.objects()).length).toBe(1);
+
+  await page.getByRole('button', { name: 'All boards' }).click();
+  await all.getByRole('button', { name: 'Open First' }).click();
+  await expect.poll(steps).toEqual(first.steps);
+  expect(await desk.objects()).toEqual(first.objects);
 });
 
 test('everything can be found and done from the keyboard', async ({ page, desk }) => {

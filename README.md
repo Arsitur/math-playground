@@ -44,16 +44,29 @@ You need [Node.js](https://nodejs.org) 22 or newer.
 
 ```
 npm install
-npm run dev
+npm start
 ```
 
-Then open <http://localhost:5180>.
+That opens <http://localhost:5180>. The browser keeps a copy of the app, so next time the address
+works even when nothing is running. Chrome and Edge can also install it, from the right end of the
+address bar, and then it has a window of its own.
 
-For a tablet in the same network, run `npm run dev:lan` and open the address it shows there. On an
-iPad, "Add to Home Screen" gives it the whole screen.
+### On a tablet
 
-Boards are stored in the browser, on this device only. *Board menu → Export board* makes a file of
-one, for a copy somewhere safe or for another device.
+Run `npm run tablet` on the computer, and open the address it shows behind *Tablet* on the tablet,
+in the same network. Windows asks once whether Node.js may do that. On an iPad, *Share → Add to Home
+Screen* gives the board the whole screen. Do this first and write afterwards: what is on the home
+screen keeps boards of its own, apart from those in Safari.
+
+This way the computer has to be on. With [Tailscale](https://tailscale.com) on both devices,
+`tailscale serve --bg 5180` gives the app an https address of your own, and from there the iPad keeps
+a copy as well and opens it anywhere.
+
+### Where the boards are
+
+In the browser, on the device where they were made, and nowhere else. The page *Boards* can export
+all of them as one file, to keep somewhere safe or to take to another device; *Import* reads it
+there. What is in the file is everything, also how each board came to be.
 
 ## First steps
 
@@ -77,6 +90,7 @@ Svelte 5, TypeScript and Vite, without a server. [docs/ARCHITECTURE.md](docs/ARC
 what is where.
 
 ```
+npm run dev       # at the same address, and follows every change
 npm run check     # types
 npm test          # the math and everything else that needs no browser
 npm run e2e       # in a real browser; the first time after: npx playwright install chromium

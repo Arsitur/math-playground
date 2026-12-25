@@ -4,6 +4,7 @@
 - `page`: which of the two
 -->
 <script lang="ts">
+  import Download from '@lucide/svelte/icons/download';
   import Moon from '@lucide/svelte/icons/moon';
   import Plus from '@lucide/svelte/icons/plus';
   import Sun from '@lucide/svelte/icons/sun';
@@ -75,8 +76,13 @@
       </div>
       {#if page === 'boards'}
         <div class="actions">
+          <IconButton
+            icon={Download}
+            label="Export all boards"
+            onclick={() => run('boards.export')}
+          />
           {#if narrow.current}
-            <IconButton icon={Upload} label="Import board" onclick={() => run('board.import')} />
+            <IconButton icon={Upload} label="Import boards" onclick={() => run('board.import')} />
           {:else}
             <Button icon={Upload} onclick={() => run('board.import')}>Import</Button>
           {/if}

@@ -1,5 +1,5 @@
 import { Cell } from './cell';
-import { replay, type Snapshot } from './changes';
+import { replay, sameDeep, type Snapshot } from './changes';
 import { readObject, readSteps, writeObject, writeStep } from './codec';
 import { newId } from './ids';
 import { Log, type Step } from './log';
@@ -50,6 +50,12 @@ export interface Card {
   /** Every picture that the board or its past mentions. */
   pictures: string[];
   sketch: Sketch;
+}
+/** A board with its history: everything there is about it, except for the pictures. */
+export interface Whole {
+  file: BoardFile;
+  /** From the empty board to the objects in the file. None when nobody knows how it came to be. */
+  steps: readonly Step[];
 }
 interface BoardRecord {
   v: number;
@@ -317,21 +323,10 @@ export class Keeper {
     while (from > 0 && steps[from - 1] !== this.#baseSteps[from - 1]) from--;
     let piece = this.#pieces.findLastIndex((start) => start <= from);
     if (piece < 0) piece = 0;
-    const pieces = this.#pieces.slice(0, piece);
-    const put: [string, unknown][] = [];
-    let added = 0;
-    for (let i = this.#pieces[piece] ?? 0; i < steps.length || pieces.length === piece; ) {
-      const record: LogRecord = { from: i, steps: [] };
-      for (let size = 0; i < steps.length && size < PIECE; i++) {
-        const text = writeStep(steps[i]);
-        record.steps.push(text);
-        size += text.length;
-        if (i >= from) added += text.length;
-      }
-      put.push([logKey(id, pieces.length), record]);
-      pieces.push(record.from);
-      if (record.steps.length === 0) break;
-    }
+    const records = inPieces(steps, this.#pieces[piece] ?? 0);
+    const pieces = [...this.#pieces.slice(0, piece), ...records.map((r) => r.from)];
+    const put: [string, unknown][] = records.map((r, n) => [logKey(id, piece + n), r]);
+    const added = steps.slice(from).reduce((sum, step) => sum + writeStep(step).length, 0);
     const drop: string[] = [];
     for (let n = pieces.length; n < this.#storedPieces; n++) drop.push(logKey(id, n));
 
@@ -581,6 +576,33 @@ export class Keeper {
   }
 }
 
+/** Every picture that something on a board shows, or once showed. */
+export function picturesOf(objects: Iterable<BoardObject>, steps: Iterable<Step>): Set<string> {
+  const all = new Set<string>();
+  const look = (o: BoardObject | null) => {
+    if (o?.type === 'image') all.add(o.picture);
+  };
+  for (const object of objects) look(object);
+  for (const { changes } of steps) for (const { after } of changes) look(after);
+  return all;
+}
+
+/** The log from a step on, in pieces that are quick to write. There is always at least one. */
+function inPieces(steps: readonly Step[], from: number): LogRecord[] {
+  const pieces: LogRecord[] = [];
+  let i = from;
+  do {
+    const piece: LogRecord = { from: i, steps: [] };
+    for (let size = 0; i < steps.length && size < PIECE; i++) {
+      const text = writeStep(steps[i]);
+      piece.steps.push(text);
+      size += text.length;
+    }
+    pieces.push(piece);
+  } while (i < steps.length);
+  return pieces;
+}
+
 async function readStored(vault: Vault, id: string): Promise<Stored | null> {
   const { values, under } = await vault.read([cardKey(id), boardKey(id)], logPrefix(id));
   const card = values[0] as Card | undefined;
@@ -623,15 +645,18 @@ async function readStored(vault: Vault, id: string): Promise<Stored | null> {
   return { card, steps, end, pieces: starts, storedPieces, record };
 }
 
-/** A board that is not open, as it is stored. */
-export async function readFile(vault: Vault, id: string): Promise<BoardFile | null> {
+/** A board that is not open, as it is stored, with its history. */
+export async function readWhole(vault: Vault, id: string): Promise<Whole | null> {
   const stored = await readStored(vault, id);
   if (!stored) return null;
-  const { card, end } = stored;
+  const { card, end, steps } = stored;
   const { name, made, changed, camera } = card;
   const objects = end.order.map((id) => end.objects.get(id)!);
-  return { v: 1, id, name, made, changed, objects, camera };
+  return { file: { v: 1, id, name, made, changed, objects, camera }, steps };
 }
+
+export const readFile = async (vault: Vault, id: string): Promise<BoardFile | null> =>
+  (await readWhole(vault, id))?.file ?? null;
 
 /**
  * What is on a board that is not open, back to front. Quicker than `readFile` where only that
@@ -660,14 +685,29 @@ export async function readObjects(vault: Vault, id: string): Promise<BoardObject
   return (await readFile(vault, id))?.objects ?? [];
 }
 
-/** Stores a board that has no history yet. */
-export async function writeFile(vault: Vault, file: BoardFile, label: string): Promise<void> {
+/**
+ * Stores a whole board. Whatever is on it and does not follow from its history, which is
+ * everything when it has none, becomes one more step with this label.
+ */
+export async function writeFile(
+  vault: Vault,
+  file: BoardFile,
+  label: string,
+  past: readonly Step[] = []
+): Promise<void> {
   const log = new Log();
-  const { id, name, made, changed, camera, objects } = file;
-  const all = new Map(objects.map((o) => [o.id, o]));
+  log.load(past);
+  const { id, name, made, changed, camera } = file;
+  const known = new Map(log.now.objects);
+  const objects = file.objects.map((o) => {
+    const mine = known.get(o.id);
+    return mine && sameDeep(mine, o) ? mine : o;
+  });
+  const all = new Map<string, BoardObject | null>([...known.keys()].map((id) => [id, null]));
+  for (const o of objects) all.set(o.id, o);
   log.record(label, log.diff(all, objects.map((o) => o.id)), 'never', changed);
-  const pictures = new Set(objects.flatMap((o) => (o.type === 'image' ? [o.picture] : [])));
   const { steps } = log;
+  const pictures = picturesOf(objects, steps);
   const card: Card = {
     v: FORMAT,
     id,
@@ -688,7 +728,7 @@ export async function writeFile(vault: Vault, file: BoardFile, label: string): P
         boardKey(id),
         { v: FORMAT, steps: steps.length, objects: objects.map(writeObject) } as BoardRecord
       ],
-      [logKey(id, 0), { from: 0, steps: steps.map(writeStep) } as LogRecord]
+      ...inPieces(steps, 0).map((piece, n) => [logKey(id, n), piece] as const)
     ]
   });
 }

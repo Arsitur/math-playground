@@ -38,7 +38,7 @@ import ZoomIn from '@lucide/svelte/icons/zoom-in';
 import ZoomOut from '@lucide/svelte/icons/zoom-out';
 import { board, live, newBoard, openBoard } from '../board/current.svelte';
 import { boundsOf } from '../board/geometry';
-import { duplicateBoard, exportBoard, importBoard } from '../board/library';
+import { duplicateBoard, exportBoard, exportBoards, importBoards } from '../board/library';
 import type { ToolName } from '../board/store.svelte';
 import { surface } from '../board/surface';
 import { COLORS, type BoardObject, type Color, type ObjectType } from '../board/types';
@@ -408,17 +408,28 @@ function nextZoom(direction: 1 | -1): number {
   return (direction > 0 ? further[0] : further.at(-1)) ?? z;
 }
 
-/** Opens a file with a board in it and says how that went. */
+/** Opens a file with a board in it, or stores all of a collection, and says how that went. */
 export async function openFile(file: Blob): Promise<void> {
-  const { id, name, left } = await importBoard(file);
-  await openBoard(id);
-  showPage(null);
-  toast(
-    left > 0
-      ? `Opened "${name}". ${left} ${left === 1 ? 'thing' : 'things'} in it could not be read.`
-      : `Opened "${name}".`
-  );
+  const { boards, several, known, left } = await importBoards(file);
+  const said: string[] = [];
+  if (several) {
+    showPage('boards');
+    said.push(`Imported ${counted(boards.length, 'board')}.`);
+    if (known > 0) said.push(`${known} ${known === 1 ? 'was' : 'were'} here already.`);
+  } else {
+    await openBoard(boards[0].id);
+    showPage(null);
+    said.push(`Opened "${boards[0].name}".`);
+  }
+  if (left.boards > 0) said.push(`${counted(left.boards, 'board')} could not be read.`);
+  if (left.things > 0) said.push(`${counted(left.things, 'thing')} could not be read.`);
+  if (left.pasts > 0) {
+    said.push(several ? `${counted(left.pasts, 'board')} lost the past.` : 'Its past could not be read.');
+  }
+  toast(said.join(' '));
 }
+
+const counted = (n: number, what: string) => `${n} ${what}${n === 1 ? '' : 's'}`;
 
 /** Counts what was asked for, so that of several things in quick succession the last one wins. */
 let asked = 0;
@@ -448,6 +459,12 @@ export const showExample = (id: string): Promise<boolean> => show(() => openExam
 export async function saveAsFile(id: string): Promise<void> {
   const { content, name } = await exportBoard(id);
   download(content, name);
+}
+
+async function saveAll(): Promise<void> {
+  const { content, name, count } = await exportBoards();
+  download(content, name);
+  toast(`${counted(count, 'board')} in one file, with ${count === 1 ? 'its' : 'their'} past.`);
 }
 
 const boards: Command[] = [
@@ -484,14 +501,21 @@ const boards: Command[] = [
   {
     id: 'board.export',
     label: 'Export board',
-    hint: 'as a file',
+    hint: 'as a file, with its past',
     icon: Download,
     run: () => void attempt(() => saveAsFile(board.id))
   },
   {
+    id: 'boards.export',
+    label: 'Export all boards',
+    hint: 'as one file, to keep somewhere safe',
+    icon: Download,
+    run: () => void attempt(saveAll)
+  },
+  {
     id: 'board.import',
-    label: 'Import board',
-    hint: 'from a file',
+    label: 'Import boards',
+    hint: 'from a file with one or many',
     icon: Upload,
     run: () =>
       void attempt(async () => {

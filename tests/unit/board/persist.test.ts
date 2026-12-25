@@ -8,6 +8,8 @@ import {
   Keeper,
   readFile,
   readObjects,
+  readWhole,
+  writeFile,
   type Card,
   type Surroundings,
   type Word
@@ -196,6 +198,47 @@ describe('saving', () => {
     const three = browser.window();
     await three.keeper.open('board1');
     expect(three.board.log.length).toBe(14);
+  });
+
+  it('stores a whole board from elsewhere, with a long history that goes on', async () => {
+    const elsewhere = new BoardStore();
+    elsewhere.open(file());
+    const [a] = elsewhere.add([rect(0, 0), rect(9, 9)], { keep: true });
+    for (let i = 0; i < 12; i++) {
+      vi.advanceTimersByTime(3000);
+      elsewhere.add(note(i, 0, `l${i}`, 'x'.repeat(20_000)));
+    }
+    elsewhere.remove([a]);
+    const { steps } = elsewhere.log;
+    await writeFile(browser.vault, { ...elsewhere.file(), id: 'here' }, 'Import', steps);
+    expect((await readWhole(browser.vault, 'here'))?.steps).toEqual(steps);
+    expect([...browser.vault.records.keys()].filter((k) => k.startsWith('log/')).length).toBe(4);
+
+    const { board, keeper } = browser.window();
+    expect(await keeper.open('here')).toBe(true);
+    expect(contents(board)).toEqual(contents(elsewhere));
+    expect(board.log.steps).toEqual(steps);
+    board.add(rect(5, 5));
+    await settle();
+    const later = browser.window();
+    await later.keeper.open('here');
+    expect(later.board.log.length).toBe(steps.length + 1);
+    expect(contents(later.board)).toEqual(contents(board));
+  });
+
+  it('adds what does not follow from the history as one more step', async () => {
+    const elsewhere = new BoardStore();
+    elsewhere.open(file());
+    const [a, b] = elsewhere.add([rect(0, 0), rect(9, 9)], { keep: true });
+    const whole = elsewhere.file();
+    const extra = { ...rect(5, 5), id: 'extra', idea: null, born: 1 } as BoardObject;
+    const objects = [extra, { ...elsewhere.objects.get(b)!, x: 77 }];
+    await writeFile(browser.vault, { ...whole, objects }, 'Import', elsewhere.log.steps);
+    const { board, keeper } = browser.window();
+    await keeper.open('board1');
+    expect(contents(board)).toEqual(objects);
+    expect(board.objects.has(a)).toBe(false);
+    expect(board.log.steps.map((s) => s.label)).toEqual([elsewhere.log.steps[0].label, 'Import']);
   });
 
   it('gives the objects of a board that is not open, however its past is stored', async () => {

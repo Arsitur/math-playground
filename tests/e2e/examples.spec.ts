@@ -53,7 +53,8 @@ test('an example becomes a board of one’s own as soon as something changes', a
 
   await page.reload();
   await desk.ready();
-  expect(await desk.objects()).toEqual(before);
+  // a note knows its height for good when the letters are there
+  await expect.poll(() => desk.objects()).toEqual(before);
   await expect(label(page)).toHaveCount(0);
 
   // it is a board like any other, and the example is what it was

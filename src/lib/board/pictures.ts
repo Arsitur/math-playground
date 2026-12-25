@@ -13,6 +13,12 @@ const KNOWN = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif', 'im
 
 export const pictureKey = (id: string): string => `picture/${id}`;
 
+/** A picture in the store. Bare bytes, because Safari refuses to store files in private windows. */
+interface Kept {
+  type: string;
+  bytes: ArrayBuffer;
+}
+
 /** Addresses of the pictures that have been read. Null: there is no such picture. */
 const urls = new SvelteMap<string, string | null>();
 const reading = new Set<string>();
@@ -42,17 +48,19 @@ async function open(id: string): Promise<void> {
 /** The picture itself, or null when it is missing. */
 export async function pictureBlob(id: string): Promise<Blob | null> {
   const { values } = await vault.read([pictureKey(id)]);
-  return values[0] instanceof Blob ? values[0] : null;
+  // the first ones were stored as files
+  if (values[0] instanceof Blob) return values[0];
+  const kept = values[0] as Kept | undefined;
+  return kept ? new Blob([kept.bytes], { type: kept.type }) : null;
 }
 
 /** Puts a picture into the store as it is and returns its id, which follows from its content. */
 export async function keepPicture(blob: Blob): Promise<string> {
-  const bytes = new Uint8Array(await blob.arrayBuffer());
-  const id = fingerprint(bytes);
-  // a copy in memory: files on disk may change or go away
-  const copy = new Blob([bytes], { type: blob.type });
-  await vault.write({ put: [[pictureKey(id), copy]] });
-  if (!urls.get(id)) urls.set(id, URL.createObjectURL(copy));
+  const kept: Kept = { type: blob.type, bytes: await blob.arrayBuffer() };
+  const id = fingerprint(new Uint8Array(kept.bytes));
+  await vault.write({ put: [[pictureKey(id), kept]] });
+  // not the file that came, which may change or go away
+  if (!urls.get(id)) urls.set(id, URL.createObjectURL(new Blob([kept.bytes], { type: kept.type })));
   return id;
 }
 

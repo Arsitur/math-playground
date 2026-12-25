@@ -186,6 +186,23 @@
     transition: border-color var(--fast);
   }
 
+  /* the name below it opens the board as well */
+  .card {
+    position: relative;
+  }
+
+  .sketch::after {
+    position: absolute;
+    inset: 0;
+    content: '';
+  }
+
+  .about > :global(button),
+  .about input {
+    position: relative;
+    z-index: 1;
+  }
+
   @media (hover: hover) {
     .sketch:hover {
       border-color: var(--line-strong);

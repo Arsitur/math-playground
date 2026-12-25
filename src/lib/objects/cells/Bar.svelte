@@ -4,27 +4,22 @@
   import Numbers from '@lucide/svelte/icons/hash';
   import { board } from '../../board/current.svelte';
   import type { CellsObject } from '../../board/types';
+  import { copyNumbers } from '../../ui/clipboard';
   import IconButton from '../../ui/IconButton.svelte';
-  import { toast } from '../../ui/toasts.svelte';
   import { tabbed } from '../table/cells';
   import { Scene } from './scene.svelte';
 
   let { object }: { object: CellsObject } = $props();
 
   /** All of them, one below the other, as a spreadsheet takes them. */
-  async function copy() {
+  function copy() {
     const grids = new Scene(() => object).items.flatMap(({ grid }) => (grid ? [grid] : []));
     const text = grids
       .map(({ rows, cols, d }) =>
         tabbed(Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => d[r * cols + c])))
       )
       .join('\n\n');
-    try {
-      await navigator.clipboard.writeText(text);
-      toast({ text: 'The numbers are on the clipboard.' });
-    } catch {
-      toast({ text: 'This browser does not let the page copy.', tone: 'problem' });
-    }
+    void copyNumbers(text);
   }
 </script>
 

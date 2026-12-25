@@ -1,98 +1,135 @@
-import { FORMAT, migrate } from './persist';
+import { writeObject, writeStep } from './codec';
+import type { Step } from './log';
+import { readPast } from './past';
+import { FORMAT, migrate, picturesOf, type Whole } from './persist';
 import type { BoardFile } from './types';
 import { readCamera, readName, readObjects, readTime } from './validate';
 
-/** A board as one file: everything on it, pictures included, but not how it came to be. */
+/** A board as one file: everything on it, and how it came to be. */
 interface Exported {
-  format: typeof MARK;
+  format: typeof BOARD;
   v: number;
   name: string;
   made: number;
   changed: number;
   camera: BoardFile['camera'];
-  objects: BoardFile['objects'];
   /** Pictures as data addresses, by the id the objects use. */
   pictures: Record<string, string>;
+  objects: BoardFile['objects'];
+  /** Files from the first days have none. */
+  steps?: unknown[];
 }
-const MARK = 'math-playground/board';
+/** Several of these in one file. */
+interface Collection {
+  format: typeof BOARDS;
+  v: number;
+  boards: Exported[];
+}
+const BOARD = 'math-playground/board';
+const BOARDS = 'math-playground/boards';
 
 export const NOT_A_BOARD =
-  'This file is not a board. Choose one that was exported here; its name ends in .board.json.';
+  'This file is not a board. Choose one that was exported here; its name ends in .board.json or .boards.json.';
+const DAMAGED = 'This board file is damaged and cannot be read.';
 
 export type Pictures = Pick<ReadonlyMap<string, Blob>, 'get'>;
 
 /** Writes a board as text. Pictures that are missing from the store are left out. */
 export async function writeBoard(
-  file: BoardFile,
+  whole: Whole,
   picture: (id: string) => Promise<Blob | null>
 ): Promise<string> {
   const pictures: Record<string, string> = {};
-  for (const o of file.objects) {
-    if (o.type !== 'image' || pictures[o.picture]) continue;
-    const blob = await picture(o.picture);
-    if (blob) pictures[o.picture] = await dataAddress(blob);
+  for (const id of picturesOf(whole.file.objects, whole.steps)) {
+    const blob = await picture(id);
+    if (blob) pictures[id] = await dataAddress(blob);
   }
-  const { name, made, changed, camera, objects } = file;
-  const exported: Exported = {
-    format: MARK,
-    v: FORMAT,
-    name,
-    made,
-    changed,
-    camera,
-    objects,
-    pictures
-  };
-  return JSON.stringify(exported);
+  const { name, made, changed, camera, objects } = whole.file;
+  const head = { format: BOARD, v: FORMAT, name, made, changed, camera, pictures };
+  // objects and steps have been turned into text already, when the board was saved
+  const lists = [
+    `"objects":[${objects.map(writeObject).join(',')}]`,
+    `"steps":[${whole.steps.map(writeStep).join(',')}]`
+  ];
+  return `${JSON.stringify(head).slice(0, -1)},${lists.join(',')}}`;
+}
+
+/** Several boards as one file, given as text each. In pieces, which may be long together. */
+export function together(boards: readonly string[]): string[] {
+  const head = JSON.stringify({ format: BOARDS, v: FORMAT }).slice(0, -1);
+  return [`${head},"boards":[`, ...boards.flatMap((b, i) => (i > 0 ? [',', b] : [b])), ']}'];
 }
 
 export interface Imported {
   file: Omit<BoardFile, 'id'>;
+  /** Null when there is something in the file that should be its history and cannot be read. */
+  steps: Step[] | null;
   /** How many objects could not be read. */
   left: number;
   pictures: Map<string, Blob>;
 }
+export interface Collected {
+  boards: Imported[];
+  /** Whether the file was made to hold several. */
+  several: boolean;
+  /** How many boards could not be read. */
+  left: number;
+}
 
-/** Reads what `writeBoard` wrote, or anything else, and then throws a sentence to show. */
-export function readBoard(text: string, now: number): Imported {
-  let raw: Partial<Exported> | null;
+/** Reads what was written here, or anything else, and then throws a sentence to show. */
+export function readBoards(text: string, now: number): Collected {
+  let raw: Partial<Exported | Collection> | null;
   try {
-    raw = JSON.parse(text) as Partial<Exported> | null;
+    raw = JSON.parse(text) as typeof raw;
   } catch {
     throw new Error(NOT_A_BOARD);
   }
-  if (typeof raw !== 'object' || raw === null || raw.format !== MARK) throw new Error(NOT_A_BOARD);
-  if (!Number.isInteger(raw.v) || raw.v! < 1 || !Array.isArray(raw.objects)) {
-    throw new Error('This board file is damaged and cannot be read.');
+  if (typeof raw !== 'object' || raw === null) throw new Error(NOT_A_BOARD);
+  if (raw.format === BOARD) return { boards: [readBoard(raw, now)], several: false, left: 0 };
+  if (raw.format !== BOARDS) throw new Error(NOT_A_BOARD);
+  if (!Array.isArray(raw.boards)) throw new Error(DAMAGED);
+  const boards: Imported[] = [];
+  let problem: unknown = null;
+  for (const one of raw.boards) {
+    try {
+      boards.push(readBoard(one, now));
+    } catch (p) {
+      problem ??= p;
+    }
+  }
+  if (boards.length === 0 && problem) throw problem;
+  return { boards, several: true, left: raw.boards.length - boards.length };
+}
+
+function readBoard(raw: Partial<Exported> | null, now: number): Imported {
+  if (typeof raw !== 'object' || raw === null || !Number.isInteger(raw.v) || raw.v! < 1) {
+    throw new Error(DAMAGED);
   }
   if (raw.v! > FORMAT) {
     throw new Error('This board was made with a newer version. Reload this page and try again.');
   }
+  if (!Array.isArray(raw.objects)) throw new Error(DAMAGED);
   const migrated = migrate(raw, raw.v!) as Partial<Exported>;
   const { objects, left } = readObjects(migrated.objects);
-  if (objects.length === 0 && left > 0) {
-    throw new Error('This board file is damaged and cannot be read.');
-  }
-  const pictures = new Map<string, Blob>();
-  for (const o of objects) {
-    if (o.type !== 'image' || pictures.has(o.picture)) continue;
-    const all = migrated.pictures;
-    const address = all && Object.hasOwn(all, o.picture) ? all[o.picture] : null;
-    const blob = typeof address === 'string' ? fromDataAddress(address) : null;
-    if (blob) pictures.set(o.picture, blob);
-  }
-  return {
-    file: {
-      v: 1,
-      name: readName(migrated.name) ?? 'Imported board',
-      made: readTime(migrated.made) ?? now,
-      changed: now,
-      objects,
-      camera: readCamera(migrated.camera) ?? { x: 0, y: 0, z: 1 }
-    },
-    left,
-    pictures
+  if (objects.length === 0 && left > 0) throw new Error(DAMAGED);
+  const file = {
+    v: 1 as const,
+    name: readName(migrated.name) ?? 'Imported board',
+    made: readTime(migrated.made) ?? now,
+    changed: readTime(migrated.changed) ?? now,
+    objects,
+    camera: readCamera(migrated.camera) ?? { x: 0, y: 0, z: 1 }
   };
+  // steps are only understood as they are written today
+  const steps = raw.steps === undefined ? [] : raw.v === FORMAT ? readPast(raw.steps) : null;
+  const pictures = new Map<string, Blob>();
+  for (const id of picturesOf(objects, steps ?? [])) {
+    const all = migrated.pictures;
+    const address = all && Object.hasOwn(all, id) ? all[id] : null;
+    const blob = typeof address === 'string' ? fromDataAddress(address) : null;
+    if (blob) pictures.set(id, blob);
+  }
+  return { file, steps, left, pictures };
 }
 
 async function dataAddress(blob: Blob): Promise<string> {
