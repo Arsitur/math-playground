@@ -2,8 +2,8 @@ import type { Point } from '../board/types';
 
 /** What is open on top of the board. */
 class Shell {
-  /** The list of all boards covers everything while it is shown. */
-  boards = $state(false);
+  /** All boards, or all examples: a page that covers the board while it is shown. */
+  page = $state<'boards' | 'examples' | null>(null);
   palette = $state(false);
   shortcuts = $state(false);
   /** The right-click menu: where it was asked for, on the screen. */

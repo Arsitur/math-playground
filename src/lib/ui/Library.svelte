@@ -1,0 +1,217 @@
+<!--
+@component All boards, and beside them the examples. Covers the open board while it is shown.
+
+- `page`: which of the two
+-->
+<script lang="ts">
+  import Moon from '@lucide/svelte/icons/moon';
+  import Plus from '@lucide/svelte/icons/plus';
+  import Sun from '@lucide/svelte/icons/sun';
+  import Upload from '@lucide/svelte/icons/upload';
+  import X from '@lucide/svelte/icons/x';
+  import { onMount } from 'svelte';
+  import { MediaQuery } from 'svelte/reactivity';
+  import { board } from '../board/current.svelte';
+  import { theme } from '../theme/theme.svelte';
+  import { showPage } from './actions';
+  import { linkTo } from './address';
+  import Boards from './Boards.svelte';
+  import Button from './Button.svelte';
+  import { run } from './commands';
+  import Examples from './Examples.svelte';
+  import IconButton from './IconButton.svelte';
+  import SearchField from './SearchField.svelte';
+  import { opened } from './stack';
+
+  let { page }: { page: 'boards' | 'examples' } = $props();
+
+  const narrow = new MediaQuery('max-width: 640px');
+  const PAGES = [
+    { k: 'boards', name: 'Boards' },
+    { k: 'examples', name: 'Examples' }
+  ] as const;
+
+  let self: HTMLElement;
+  let list = $state<{ openFirst(): void }>();
+  /** What one is looking for, on either page. */
+  let query = $state('');
+
+  onMount(() => {
+    self.focus();
+    return opened(close);
+  });
+
+  $effect(() => {
+    void page;
+    query = '';
+    self.scrollTop = 0;
+  });
+
+  function close() {
+    if (board.loaded) showPage(null);
+  }
+</script>
+
+<div
+  class="page"
+  bind:this={self}
+  role="dialog"
+  aria-label={page === 'boards' ? 'All boards' : 'Examples'}
+  tabindex="-1"
+>
+  <div class="inner">
+    <header>
+      <nav>
+        {#each PAGES as { k, name } (k)}
+          <a href={linkTo({ k })} aria-current={page === k ? 'page' : undefined}>{name}</a>
+        {/each}
+      </nav>
+      <div class="search">
+        <SearchField
+          bind:value={query}
+          label={page === 'boards' ? 'Search boards by name' : 'Search examples'}
+          onkeydown={(e) => e.key === 'Enter' && list?.openFirst()}
+        />
+      </div>
+      {#if page === 'boards'}
+        <div class="actions">
+          {#if narrow.current}
+            <IconButton icon={Upload} label="Import board" onclick={() => run('board.import')} />
+          {:else}
+            <Button icon={Upload} onclick={() => run('board.import')}>Import</Button>
+          {/if}
+          <Button tone="strong" icon={Plus} onclick={() => run('board.new')}>New board</Button>
+        </div>
+      {/if}
+      <div class="corner">
+        <IconButton
+          icon={theme.name === 'night' ? Sun : Moon}
+          label={theme.name === 'night' ? 'Switch to paper' : 'Switch to night'}
+          onclick={() => theme.toggle()}
+        />
+        {#if board.loaded}
+          <IconButton icon={X} label="Back to the board" keys="esc" onclick={close} />
+        {/if}
+      </div>
+    </header>
+
+    {#if page === 'boards'}
+      <Boards bind:this={list} {query} />
+    {:else}
+      <Examples bind:this={list} {query} />
+    {/if}
+  </div>
+</div>
+
+<style>
+  .page {
+    position: fixed;
+    inset: 0;
+    z-index: 40;
+    overflow-y: auto;
+    outline: none;
+    background: var(--surface);
+    -webkit-overflow-scrolling: touch;
+    /* a longer page must not push everything aside */
+    scrollbar-gutter: stable;
+    animation: appear var(--fast);
+  }
+
+  .inner {
+    max-width: 1240px;
+    margin: 0 auto;
+    padding: calc(28px + env(safe-area-inset-top)) calc(32px + env(safe-area-inset-right))
+      calc(48px + env(safe-area-inset-bottom)) calc(32px + env(safe-area-inset-left));
+  }
+
+  header {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px 16px;
+    align-items: center;
+    margin-bottom: 28px;
+  }
+
+  nav {
+    display: flex;
+    gap: 22px;
+    font: 500 30px/1.2 var(--font-board);
+  }
+
+  nav a {
+    border-radius: var(--r-s);
+    color: var(--faint);
+    text-decoration: none;
+    transition: color var(--fast);
+  }
+
+  nav a[aria-current] {
+    color: var(--ink);
+  }
+
+  @media (hover: hover) {
+    nav a:not([aria-current]):hover {
+      color: var(--muted);
+    }
+  }
+
+  .search {
+    display: flex;
+    flex: 0 1 260px;
+    min-width: 140px;
+    margin-left: auto;
+  }
+
+  .actions,
+  .corner {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .corner {
+    gap: 2px;
+    margin-right: -7px;
+  }
+
+  @media (max-width: 640px) {
+    .inner {
+      padding-right: 16px;
+      padding-left: 16px;
+    }
+
+    header {
+      gap: 14px 6px;
+      margin-bottom: 22px;
+    }
+
+    /* the headings and the corner fill the first row, the rest goes below them */
+    nav {
+      flex: 1 0 calc(100% - 110px);
+      gap: 16px;
+      font-size: 27px;
+    }
+
+    .corner {
+      order: 1;
+    }
+
+    .search {
+      flex: 1 1 100px;
+      order: 2;
+      min-width: 0;
+      margin: 0;
+    }
+
+    .actions {
+      gap: 6px;
+      order: 3;
+    }
+  }
+
+  @keyframes appear {
+    from {
+      opacity: 0;
+    }
+  }
+</style>

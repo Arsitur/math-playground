@@ -6,6 +6,7 @@ import Dices from '@lucide/svelte/icons/dices';
 import Download from '@lucide/svelte/icons/download';
 import Duplicate from '@lucide/svelte/icons/copy-plus';
 import Ellipse from '@lucide/svelte/icons/circle';
+import Examples from '@lucide/svelte/icons/shapes';
 import Eraser from '@lucide/svelte/icons/eraser';
 import Fit from '@lucide/svelte/icons/maximize';
 import FitSelection from '@lucide/svelte/icons/scan';
@@ -41,6 +42,7 @@ import { duplicateBoard, exportBoard, importBoard } from '../board/library';
 import type { ToolName } from '../board/store.svelte';
 import { surface } from '../board/surface';
 import { COLORS, type BoardObject, type Color, type ObjectType } from '../board/types';
+import { openExample } from '../examples/open';
 import { allKinds, findKind } from '../objects/registry';
 import { theme } from '../theme/theme.svelte';
 import { addPictures, canPaste, copy, cut, duplicate, paste } from './clipboard';
@@ -410,7 +412,7 @@ function nextZoom(direction: 1 | -1): number {
 export async function openFile(file: Blob): Promise<void> {
   const { id, name, left } = await importBoard(file);
   await openBoard(id);
-  shell.boards = false;
+  showPage(null);
   toast(
     left > 0
       ? `Opened "${name}". ${left} ${left === 1 ? 'thing' : 'things'} in it could not be read.`
@@ -418,22 +420,50 @@ export async function openFile(file: Blob): Promise<void> {
   );
 }
 
+/** Counts what was asked for, so that of several things in quick succession the last one wins. */
+let asked = 0;
+
+/** Covers the board with one of the pages, or uncovers it. */
+export function showPage(page: typeof shell.page): void {
+  asked++;
+  shell.page = page;
+}
+
+/** Opens something and uncovers it. False when something else was asked for in the meantime. */
+async function show(open: () => Promise<unknown>): Promise<boolean> {
+  const turn = ++asked;
+  await attempt(async () => {
+    await open();
+    if (turn === asked) shell.page = null;
+  });
+  return turn === asked;
+}
+
+export const showBoard = (id: string): Promise<boolean> =>
+  show(async () => id !== board.id && openBoard(id));
+
+/** Opens an example as a new board. */
+export const showExample = (id: string): Promise<boolean> => show(() => openExample(id));
+
 export async function saveAsFile(id: string): Promise<void> {
   const { content, name } = await exportBoard(id);
   download(content, name);
 }
 
 const boards: Command[] = [
-  { id: 'boards', label: 'All boards', icon: Boards, run: () => (shell.boards = true) },
+  { id: 'boards', label: 'All boards', icon: Boards, run: () => showPage('boards') },
+  {
+    id: 'examples',
+    label: 'Examples',
+    hint: 'boards to take apart',
+    icon: Examples,
+    run: () => showPage('examples')
+  },
   {
     id: 'board.new',
     label: 'New board',
     icon: Plus,
-    run: () =>
-      void attempt(async () => {
-        await newBoard();
-        shell.boards = false;
-      })
+    run: () => void show(() => newBoard())
   },
   {
     id: 'board.rename',

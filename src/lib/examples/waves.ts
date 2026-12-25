@@ -5,6 +5,7 @@ export const waves: readonly Example[] = [
   {
     id: 'euler',
     title: 'Walking to −1',
+    topic: 'Euler’s formula',
     about: 'Add up arrows that each turn by a quarter, and end up on a circle.',
     face: 'e^{i\\pi}=-1',
     draw(p) {
@@ -54,6 +55,7 @@ export const waves: readonly Example[] = [
   {
     id: 'fourier',
     title: 'Circles that draw a square',
+    topic: 'Fourier series',
     about: 'Let circles ride on circles, and write down how high the last one is.',
     face: '\\sin t+\\frac{\\sin 3t}{3}+\\frac{\\sin 5t}{5}+\\ldots',
     draw(p) {
@@ -100,6 +102,7 @@ export const waves: readonly Example[] = [
   {
     id: 'winding',
     title: 'Which notes are in a sound?',
+    topic: 'Fourier transform',
     about: 'Wind a sound around a circle. When it is wound at the right speed, it leans to one side.',
     face: '\\int g(t)\\,e^{-2\\pi iwt}\\,dt',
     draw(p) {
@@ -152,6 +155,7 @@ export const waves: readonly Example[] = [
   {
     id: 'pendulum',
     title: 'A swing, step by step',
+    topic: 'Differential equations',
     about: 'Nobody has a simple formula for a swing. But what happens next is easy to say.',
     face: '\\ddot\\theta=-\\frac{g}{L}\\sin\\theta',
     draw(p) {
@@ -215,6 +219,7 @@ export const waves: readonly Example[] = [
   {
     id: 'heat',
     title: 'Heat evens out',
+    topic: 'Heat equation',
     about: 'What is bent straightens itself, and the more it is bent the faster.',
     face: '\\frac{\\partial u}{\\partial t}=\\frac{\\partial^2 u}{\\partial x^2}',
     draw(p) {

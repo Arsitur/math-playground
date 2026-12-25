@@ -1,41 +1,33 @@
-<!-- @component All boards, as cards. Covers the open one while it is shown. -->
+<!--
+@component All boards, as cards.
+
+- `query`: only those whose name fits these words
+-->
 <script lang="ts">
   import Copy from '@lucide/svelte/icons/copy-plus';
   import Download from '@lucide/svelte/icons/download';
   import More from '@lucide/svelte/icons/ellipsis';
-  import Moon from '@lucide/svelte/icons/moon';
   import Pencil from '@lucide/svelte/icons/pencil';
-  import Plus from '@lucide/svelte/icons/plus';
-  import Sun from '@lucide/svelte/icons/sun';
   import Trash from '@lucide/svelte/icons/trash-2';
-  import Upload from '@lucide/svelte/icons/upload';
-  import X from '@lucide/svelte/icons/x';
   import { onMount, tick } from 'svelte';
-  import { MediaQuery } from 'svelte/reactivity';
-  import { board, keeper, openBoard } from '../board/current.svelte';
+  import { board, keeper } from '../board/current.svelte';
   import { duplicateBoard, listBoards, renameBoard } from '../board/library';
   import type { Card } from '../board/persist';
-  import { theme } from '../theme/theme.svelte';
-  import { attempt, saveAsFile } from './actions';
+  import { attempt, saveAsFile, showBoard } from './actions';
   import { ago } from './ago';
   import BoardSketch from './BoardSketch.svelte';
-  import Button from './Button.svelte';
-  import { run } from './commands';
   import { fuzzy } from './fuzzy';
   import IconButton from './IconButton.svelte';
   import Menu, { type MenuItem } from './Menu.svelte';
-  import SearchField from './SearchField.svelte';
   import { shell } from './shell.svelte';
-  import { opened } from './stack';
 
-  const narrow = new MediaQuery('max-width: 640px');
+  let { query }: { query: string } = $props();
 
   /** Null until they have been read. */
   let cards = $state.raw<Card[] | null>(null);
-  let query = $state('');
   let renaming = $state<string | null>(null);
   let menu = $state.raw<{ card: Card; anchor: Element } | null>(null);
-  let page: HTMLElement;
+  let list = $state<HTMLElement>();
   let now = $state(Date.now());
 
   const found = $derived.by(() => {
@@ -58,30 +50,22 @@
   onMount(() => {
     void keeper.flush().then(read);
     keeper.onListed = () => void read();
-    const gone = opened(close);
     const clock = setInterval(() => (now = Date.now()), 30_000);
-    page.focus();
     return () => {
       keeper.onListed = null;
       clearInterval(clock);
-      gone();
     };
   });
 
-  function close() {
-    if (board.loaded) shell.boards = false;
+  /** Opens the one that fits best. */
+  export function openFirst() {
+    if (found[0]) void showBoard(found[0].id);
   }
-
-  const open = (id: string) =>
-    attempt(async () => {
-      if (id !== board.id) await openBoard(id);
-      shell.boards = false;
-    });
 
   async function rename(id: string) {
     renaming = id;
     await tick();
-    const field = page.querySelector<HTMLInputElement>('.card input');
+    const field = list?.querySelector<HTMLInputElement>('.card input');
     field?.focus();
     field?.select();
   }
@@ -112,89 +96,56 @@
   const things = (n: number) => (n === 0 ? 'Empty' : n === 1 ? '1 thing' : `${n} things`);
 </script>
 
-<div class="page" bind:this={page} role="dialog" aria-label="All boards" tabindex="-1">
-  <div class="inner">
-    <header>
-      <h1>Boards</h1>
-      <div class="search">
-        <SearchField
-          bind:value={query}
-          label="Search boards by name"
-          onkeydown={(e) => e.key === 'Enter' && found[0] && void open(found[0].id)}
-        />
-      </div>
-      <div class="actions">
-        {#if narrow.current}
-          <IconButton icon={Upload} label="Import board" onclick={() => run('board.import')} />
-        {:else}
-          <Button icon={Upload} onclick={() => run('board.import')}>Import</Button>
-        {/if}
-        <Button tone="strong" icon={Plus} onclick={() => run('board.new')}>New board</Button>
-      </div>
-      <div class="corner">
-        <IconButton
-          icon={theme.name === 'night' ? Sun : Moon}
-          label={theme.name === 'night' ? 'Switch to paper' : 'Switch to night'}
-          onclick={() => theme.toggle()}
-        />
-        {#if board.loaded}
-          <IconButton icon={X} label="Back to the board" keys="esc" onclick={close} />
-        {/if}
-      </div>
-    </header>
+{#if cards && cards.length === 0}
+  <p class="empty">No boards yet. A new one is saved as soon as you write on it.</p>
+{:else if cards && found.length === 0}
+  <p class="empty">No board is called "{query.trim()}".</p>
+{/if}
 
-    {#if cards && cards.length === 0}
-      <p class="empty">No boards yet. A new one is saved as soon as you write on it.</p>
-    {:else if cards && found.length === 0}
-      <p class="empty">No board is called "{query.trim()}".</p>
-    {/if}
-
-    <ul>
-      {#each found as card (card.id)}
-        <li class={['card', { current: card.id === board.id }]}>
-          <button
-            type="button"
-            class="sketch"
-            aria-label="Open {card.name}"
-            onclick={() => void open(card.id)}
-          >
-            <BoardSketch sketch={card.sketch} />
-          </button>
-          <div class="about">
-            <div class="words">
-              {#if renaming === card.id}
-                <input
-                  data-escape
-                  value={card.name}
-                  maxlength="120"
-                  aria-label="Name of the board"
-                  autocomplete="off"
-                  spellcheck="false"
-                  onblur={(e) => renamed(card, e.currentTarget.value)}
-                  onkeydown={(e) => {
-                    if (e.key === 'Escape') e.currentTarget.value = card.name;
-                    if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
-                    e.stopPropagation();
-                  }}
-                />
-              {:else}
-                <span class="name">{card.name}</span>
-              {/if}
-              <span class="when">{ago(card.changed, now)}, {things(card.count).toLowerCase()}</span>
-            </div>
-            <IconButton
-              icon={More}
-              label="More about {card.name}"
-              small
-              expanded={menu?.card.id === card.id}
-              onclick={(e) => (menu = menu ? null : { card, anchor: e.currentTarget })}
+<ul bind:this={list}>
+  {#each found as card (card.id)}
+    <li class={['card', { current: card.id === board.id }]}>
+      <button
+        type="button"
+        class="sketch"
+        aria-label="Open {card.name}"
+        onclick={() => void showBoard(card.id)}
+      >
+        <BoardSketch sketch={card.sketch} />
+      </button>
+      <div class="about">
+        <div class="words">
+          {#if renaming === card.id}
+            <input
+              data-escape
+              value={card.name}
+              maxlength="120"
+              aria-label="Name of the board"
+              autocomplete="off"
+              spellcheck="false"
+              onblur={(e) => renamed(card, e.currentTarget.value)}
+              onkeydown={(e) => {
+                if (e.key === 'Escape') e.currentTarget.value = card.name;
+                if (e.key === 'Enter' || e.key === 'Escape') e.currentTarget.blur();
+                e.stopPropagation();
+              }}
             />
-          </div>
-        </li>
-      {/each}
-    </ul>
-  </div>
-</div>
+          {:else}
+            <span class="name">{card.name}</span>
+          {/if}
+          <span class="when">{ago(card.changed, now)}, {things(card.count).toLowerCase()}</span>
+        </div>
+        <IconButton
+          icon={More}
+          label="More about {card.name}"
+          small
+          expanded={menu?.card.id === card.id}
+          onclick={(e) => (menu = menu ? null : { card, anchor: e.currentTarget })}
+        />
+      </div>
+    </li>
+  {/each}
+</ul>
 
 {#if menu}
   <Menu
@@ -207,56 +158,6 @@
 {/if}
 
 <style>
-  .page {
-    position: fixed;
-    inset: 0;
-    z-index: 40;
-    overflow-y: auto;
-    outline: none;
-    background: var(--surface);
-    -webkit-overflow-scrolling: touch;
-    animation: appear var(--fast);
-  }
-
-  .inner {
-    max-width: 1240px;
-    margin: 0 auto;
-    padding: calc(28px + env(safe-area-inset-top)) calc(32px + env(safe-area-inset-right))
-      calc(48px + env(safe-area-inset-bottom)) calc(32px + env(safe-area-inset-left));
-  }
-
-  header {
-    display: flex;
-    flex-wrap: wrap;
-    gap: 12px 16px;
-    align-items: center;
-    margin-bottom: 28px;
-  }
-
-  h1 {
-    margin: 0;
-    font: 500 30px/1.2 var(--font-board);
-  }
-
-  .search {
-    display: flex;
-    flex: 0 1 260px;
-    min-width: 140px;
-    margin-left: auto;
-  }
-
-  .actions,
-  .corner {
-    display: flex;
-    gap: 8px;
-    align-items: center;
-  }
-
-  .corner {
-    gap: 2px;
-    margin-right: -7px;
-  }
-
   .empty {
     margin: 12vh 0;
     color: var(--muted);
@@ -332,46 +233,9 @@
   }
 
   @media (max-width: 640px) {
-    .inner {
-      padding-right: 16px;
-      padding-left: 16px;
-    }
-
-    header {
-      gap: 14px 6px;
-      margin-bottom: 22px;
-    }
-
-    /* the title and the corner fill the first row, the rest goes below them */
-    h1 {
-      flex: 1 0 calc(100% - 110px);
-    }
-
-    .corner {
-      order: 1;
-    }
-
-    .search {
-      flex: 1 1 100px;
-      order: 2;
-      min-width: 0;
-      margin: 0;
-    }
-
-    .actions {
-      gap: 6px;
-      order: 3;
-    }
-
     ul {
       grid-template-columns: repeat(2, minmax(0, 1fr));
       gap: 20px 12px;
-    }
-  }
-
-  @keyframes appear {
-    from {
-      opacity: 0;
     }
   }
 </style>

@@ -4,15 +4,16 @@
   import { board, keeper, newBoard, openBoard } from './lib/board/current.svelte';
   import type { Point } from './lib/board/types';
   import { isTyping } from './lib/board/typing';
-  import { attempt, openFile, registerKinds } from './lib/ui/actions';
-  import { BOARDS, lastBoard, pointAt, pointedAt } from './lib/ui/address';
-  import Boards from './lib/ui/Boards.svelte';
+  import { exampleHere } from './lib/examples/open';
+  import { attempt, openFile, registerKinds, showBoard, showExample, showPage } from './lib/ui/actions';
+  import { lastBoard, linkTo, pointAt, pointedAt, type Place } from './lib/ui/address';
   import { addPictures, listenToClipboard, pasteText } from './lib/ui/clipboard';
   import { run } from './lib/ui/commands';
   import ConfirmDelete from './lib/ui/ConfirmDelete.svelte';
   import EmptyHint from './lib/ui/EmptyHint.svelte';
   import History from './lib/ui/History.svelte';
   import { keepInks, recallInks } from './lib/ui/inks';
+  import Library from './lib/ui/Library.svelte';
   import Menu from './lib/ui/Menu.svelte';
   import Palette from './lib/ui/Palette.svelte';
   import { boardItems, selectionItems } from './lib/ui/selection-items';
@@ -43,8 +44,12 @@
 
   async function start() {
     const wanted = pointedAt();
-    const id = wanted === null || wanted === BOARDS ? lastBoard() : wanted;
     await letters();
+    if (wanted?.k === 'example') {
+      await showExample(wanted.id);
+      if (board.loaded) return;
+    }
+    const id = wanted?.k === 'board' ? wanted.id : lastBoard();
     try {
       await (id ? openBoard(id) : newBoard());
     } catch {
@@ -54,22 +59,35 @@
         tone: 'problem'
       });
     }
-    if (wanted === BOARDS) shell.boards = true;
+    if (wanted && wanted.k !== 'board') showPage(wanted.k === 'boards' ? 'boards' : 'examples');
   }
+
+  /** The board itself, whatever covers it. An example is one until somebody changes it. */
+  const open = $derived.by((): Place => {
+    const example = keeper.untouched ? exampleHere() : null;
+    return example ? { k: 'example', id: example } : { k: 'board', id: board.id };
+  });
+  const here = $derived<Place>(shell.page ? { k: shell.page } : open);
+
+  $effect(() => {
+    if (!board.loaded) return;
+    const at = pointedAt();
+    // somebody changed the example: that is still the same page, with an address of its own now
+    pointAt(here, here.k === 'board' && at?.k === 'example' && at.id === exampleHere());
+  });
 
   /** The address changed: a link was followed, or the person went back. */
   function moved() {
-    const id = pointedAt();
-    if (id === BOARDS) shell.boards = true;
-    else if (id && id !== board.id) {
-      shell.boards = false;
-      void attempt(() => openBoard(id));
-    } else shell.boards = false;
+    const at = pointedAt();
+    if (at && at.id === undefined) showPage(at.k);
+    else if (!at || linkTo(at) === linkTo(open)) showPage(null);
+    else {
+      const shown = at.k === 'example' ? showExample(at.id) : showBoard(at.id);
+      // what cannot be opened does not stay in the address
+      void shown.then((isLast) => isLast && pointAt(here, true));
+    }
   }
 
-  $effect(() => {
-    if (board.loaded) pointAt(shell.boards ? BOARDS : board.id);
-  });
   $effect(() => {
     document.title = `${board.name || 'Untitled'} – Math playground`;
   });
@@ -91,13 +109,13 @@
       void attempt(async () => {
         keeper.drop();
         await newBoard();
-        shell.boards = true;
+        showPage('boards');
         toast('This board was deleted in another window.');
       });
     const stops = [
       listenToKeys(),
       listenToKeyboard(),
-      listenToClipboard(() => anythingOpen() || shell.boards)
+      listenToClipboard(() => anythingOpen() || shell.page !== null)
     ];
     return () => stops.forEach((stop) => stop());
   });
@@ -116,7 +134,7 @@
     if (own || e.defaultPrevented || !carries(e, 'Files', 'text/plain')) return;
     if (isTyping(e.target) && !carries(e, 'Files')) return;
     e.preventDefault();
-    dropping = !shell.boards && carries(e, 'Files');
+    dropping = !shell.page && carries(e, 'Files');
   }
 
   async function drop(e: DragEvent) {
@@ -130,9 +148,9 @@
     const pictures = files.filter((f) => f.type.startsWith('image/'));
     const others = files.filter((f) => !f.type.startsWith('image/'));
     await attempt(async () => {
-      if (pictures.length > 0 && !shell.boards) await addPictures(pictures, at);
+      if (pictures.length > 0 && !shell.page) await addPictures(pictures, at);
       if (others.length > 0) await openFile(others[0]);
-      else if (files.length === 0 && text && !shell.boards) pasteText(text, at);
+      else if (files.length === 0 && text && !shell.page) pasteText(text, at);
     });
   }
 
@@ -152,7 +170,7 @@
 />
 <svelte:document onvisibilitychange={() => document.hidden && leave()} />
 
-<div class="desk" inert={shell.boards}>
+<div class="desk" inert={shell.page !== null}>
   <Board onmenu={(at) => (shell.menu = at)} />
   <EmptyHint />
   <SelectionBar />
@@ -173,7 +191,7 @@
     onclose={() => (shell.menu = null)}
   />
 {/if}
-{#if shell.boards}<Boards />{/if}
+{#if shell.page}<Library page={shell.page} />{/if}
 {#if shell.palette}<Palette onclose={() => (shell.palette = false)} />{/if}
 {#if shell.shortcuts}<Shortcuts onclose={() => (shell.shortcuts = false)} />{/if}
 {#if shell.deleting}<ConfirmDelete {...shell.deleting} />{/if}

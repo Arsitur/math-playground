@@ -1,5 +1,6 @@
 import { board, keeper, live } from './board/current.svelte';
 import { newId } from './board/ids';
+import { readObjects } from './board/validate';
 import { layoutOf } from './objects/net/layout';
 import { mathNode } from './objects/note/doc';
 import { fitPlane } from './objects/plane/fit';
@@ -30,6 +31,7 @@ export const playground = {
   mathNode,
   newId,
   newRow,
+  readObjects,
   register,
   waysFor,
   windowOf

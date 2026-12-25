@@ -26,6 +26,8 @@ export interface Example {
   /** In the address of the page: `#example/circle`. */
   id: string;
   title: string;
+  /** What books call it. */
+  topic: string;
   /** What there is to do with it, in one line. */
   about: string;
   /** What it is about, as one formula in LaTeX. */

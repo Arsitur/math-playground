@@ -5,6 +5,7 @@ export const algebra: readonly Example[] = [
   {
     id: 'span',
     title: 'Two arrows reach everything',
+    topic: 'Linear combinations, span',
     about: 'Stretch two arrows and add them. Which places can you get to?',
     face: 'a\\,v+b\\,w',
     draw(p) {
@@ -40,6 +41,7 @@ export const algebra: readonly Example[] = [
   {
     id: 'matrix',
     title: 'A matrix moves the plane',
+    topic: 'Linear transformations',
     about: 'Follow two arrows, and you know where everything goes.',
     face: '\\begin{bmatrix}1&2\\\\1&-1\\end{bmatrix}',
     draw(p) {
@@ -72,6 +74,7 @@ export const algebra: readonly Example[] = [
   {
     id: 'order',
     title: 'First this, then that',
+    topic: 'Matrix multiplication',
     about: 'Turning and then slanting is not the same as slanting and then turning.',
     face: 'S\\,R\\ne R\\,S',
     draw(p) {
@@ -115,6 +118,7 @@ export const algebra: readonly Example[] = [
   {
     id: 'determinant',
     title: 'How much an area grows',
+    topic: 'Determinants',
     about: 'Every shape on the plane becomes larger by the same factor.',
     face: '\\det\\begin{bmatrix}a&b\\\\c&d\\end{bmatrix}=ad-bc',
     draw(p) {
@@ -149,6 +153,7 @@ export const algebra: readonly Example[] = [
   {
     id: 'equations',
     title: 'Two equations, two pictures',
+    topic: 'Systems of equations',
     about: 'Where do two lines meet? Or: how far along each arrow do you have to go?',
     face: 'A\\,x=b',
     draw(p) {
@@ -194,6 +199,7 @@ export const algebra: readonly Example[] = [
   {
     id: 'dot',
     title: 'The dot product is a shadow',
+    topic: 'Dot product',
     about: 'How far does one arrow go along another one?',
     face: 'v\\cdot w=|v|\\,|w|\\cos\\alpha',
     draw(p) {
@@ -227,6 +233,7 @@ export const algebra: readonly Example[] = [
   {
     id: 'cross',
     title: 'An arrow out of two others',
+    topic: 'Vectors in space',
     about: 'It stands upright on both of them, and is as long as the area between them.',
     face: 'v\\times w',
     draw(p) {
@@ -261,6 +268,7 @@ export const algebra: readonly Example[] = [
   {
     id: 'eigen',
     title: 'Directions that stay',
+    topic: 'Eigenvectors, eigenvalues',
     about: 'Almost every arrow is knocked off its line. A few are only stretched.',
     face: 'A\\,v=\\lambda\\,v',
     draw(p) {
@@ -305,6 +313,7 @@ export const algebra: readonly Example[] = [
   {
     id: 'fibonacci',
     title: 'Rabbits and a matrix',
+    topic: 'Fibonacci numbers',
     about: 'Add the last two numbers, again and again. Where is that going?',
     face: '1,\\,1,\\,2,\\,3,\\,5,\\,8,\\,\\ldots',
     draw(p) {
@@ -349,6 +358,7 @@ export const algebra: readonly Example[] = [
   {
     id: 'polynomials',
     title: 'Taking the slope is a matrix',
+    topic: 'Abstract vector spaces',
     about: 'Whatever can be added and stretched is a vector. Even a curve.',
     face: '\\frac{d}{dx}=\\begin{bmatrix}0&1&0\\\\0&0&2\\\\0&0&0\\end{bmatrix}',
     draw(p) {

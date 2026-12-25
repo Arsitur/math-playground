@@ -1,4 +1,5 @@
 import { newId } from './ids';
+import type { BoardObject } from './types';
 import { Live } from './live.svelte';
 import { Keeper } from './persist';
 import { BoardStore } from './store.svelte';
@@ -40,15 +41,17 @@ export async function openBoard(id: string): Promise<void> {
   const turn = ++asked;
   await leaveSafely();
   if (turn !== asked) return;
-  if (!(await keeper.open(id)) && turn === asked) startEmpty(id, 'Untitled');
+  if (!(await keeper.open(id)) && turn === asked) start(id);
 }
 
-/** Starts an empty board, opens it, and returns its id. */
-export async function newBoard(name = 'Untitled'): Promise<string> {
+/** Starts a board, opens it, and returns its id. Empty, unless there are `objects` to begin with. */
+export async function newBoard(
+  name?: string,
+  { id = newId(), objects }: { id?: string; objects?: BoardObject[] } = {}
+): Promise<string> {
   const turn = ++asked;
   await leaveSafely();
-  const id = newId();
-  if (turn === asked) startEmpty(id, name);
+  if (turn === asked) start(id, name, objects);
   return id;
 }
 
@@ -60,10 +63,11 @@ async function leaveSafely(): Promise<void> {
   }
 }
 
-function startEmpty(id: string, name: string): void {
+/** Nothing of it is stored until something happens on it. */
+function start(id: string, name = 'Untitled', objects: BoardObject[] = []): void {
   const now = Date.now();
   const { w, h } = board.camera.screen;
   // the origin starts in the middle of the screen
   const camera = { x: Math.round(-w / 2), y: Math.round(-h / 2), z: 1 };
-  keeper.start({ v: 1, id, name, made: now, changed: now, objects: [], camera });
+  keeper.start({ v: 1, id, name, made: now, changed: now, objects, camera });
 }

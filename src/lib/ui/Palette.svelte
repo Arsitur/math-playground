@@ -1,13 +1,14 @@
 <!--
-@component Finds everything: what can be done, what can be put on the board, and every word that
-is written on it. Typing narrows it down, arrows move, Enter chooses.
+@component Finds everything: what can be done, what can be put on the board, every word that is
+written on it, and the examples. Typing narrows it down, arrows move, Enter chooses.
 -->
 <script lang="ts">
   import Search from '@lucide/svelte/icons/search';
-  import type { Component } from 'svelte';
+  import Shapes from '@lucide/svelte/icons/shapes';
+  import { onMount, type Component } from 'svelte';
   import { board } from '../board/current.svelte';
   import { findKind } from '../objects/registry';
-  import { showAll } from './actions';
+  import { showAll, showExample } from './actions';
   import { allCommands, keysOf, possible, type Command } from './commands';
   import Dialog from './Dialog.svelte';
   import { excerpt, oneLine, type Piece } from './excerpt';
@@ -25,7 +26,7 @@ is written on it. Typing narrows it down, arrows move, Enter chooses.
     keys?: string;
     icon?: Component<{ size?: number | string; strokeWidth?: number | string }>;
     score: number;
-    section: 'Actions' | 'On this board';
+    section: 'Actions' | 'On this board' | 'Examples';
     run: () => void;
   }
 
@@ -45,13 +46,21 @@ is written on it. Typing narrows it down, arrows move, Enter chooses.
     return text ? [{ id, text, icon: kind!.icon }] : [];
   });
 
+  /** The examples, as things that can be opened. They come a moment later. */
+  let examples = $state.raw<Command[]>([]);
+  onMount(async () => {
+    const { SHELVES } = await import('../examples').catch(() => ({ SHELVES: [] }));
+    examples = SHELVES.flatMap((shelf) => shelf.examples).map(({ id, title, topic }) => ({
+      id: `example ${id}`,
+      label: title,
+      hint: topic,
+      icon: Shapes,
+      run: () => void showExample(id)
+    }));
+  });
+
   const rows = $derived.by((): Row[] => {
-    const found: Row[] = [];
-    for (const command of commands) {
-      const match = best(command);
-      if (match) found.push(match);
-    }
-    found.sort((a, b) => b.score - a.score);
+    const found = among(commands, 'Actions');
     if (!query.trim()) return found;
     const texts: Row[] = [];
     for (const { id, text, icon } of words) {
@@ -71,10 +80,13 @@ is written on it. Typing narrows it down, arrows move, Enter chooses.
       });
     }
     texts.sort((a, b) => b.score - a.score);
-    return [...found, ...texts.slice(0, MOST_WORDS)];
+    return [...found, ...texts.slice(0, MOST_WORDS), ...among(examples, 'Examples')];
   });
 
-  function best(command: Command): Row | null {
+  const among = (commands: readonly Command[], section: Row['section']): Row[] =>
+    commands.flatMap((command) => best(command, section) ?? []).sort((a, b) => b.score - a.score);
+
+  function best(command: Command, section: Row['section']): Row | null {
     const { label, hint, id, icon, run } = command;
     const match = fuzzy(query, label);
     // found by its other words it is less likely what was meant
@@ -87,7 +99,7 @@ is written on it. Typing narrows it down, arrows move, Enter chooses.
       keys: keysOf(id),
       icon,
       score: match?.score ?? other!.score - 10,
-      section: 'Actions',
+      section,
       run
     };
   }

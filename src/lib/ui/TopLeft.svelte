@@ -5,6 +5,7 @@
   import { tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { board, keeper } from '../board/current.svelte';
+  import { exampleHere } from '../examples/open';
   import { findCommand, keysOf, possible, run } from './commands';
   import IconButton from './IconButton.svelte';
   import Menu, { type MenuItem } from './Menu.svelte';
@@ -105,6 +106,11 @@
       {board.name || 'Untitled'}
     </button>
   {/if}
+  {#if keeper.untouched && exampleHere()}
+    <span class="example" {@attach tip('Becomes a board of yours when you change something')}>
+      Example
+    </span>
+  {/if}
   {#if keeper.status === 'failed'}
     <button
       type="button"
@@ -142,6 +148,11 @@
   @media (max-width: 640px) {
     .bar {
       max-width: calc(100vw - 228px);
+    }
+
+    /* the name needs all the room there is */
+    .example {
+      display: none;
     }
   }
 
@@ -208,6 +219,13 @@
     background: none;
     user-select: text;
     -webkit-user-select: text;
+  }
+
+  .example {
+    flex: none;
+    margin-right: 6px;
+    color: var(--faint);
+    font-size: 12.5px;
   }
 
   .failed {

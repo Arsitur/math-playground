@@ -5,6 +5,7 @@ export const chance: readonly Example[] = [
   {
     id: 'bayes',
     title: 'What a clue is worth',
+    topic: 'Bayes’ theorem',
     about: 'Cut a square into what fits a clue and what does not, and see how much more you know.',
     face: 'P(H\\mid E)=\\frac{P(H)\\,P(E\\mid H)}{P(E)}',
     draw(p) {
@@ -66,6 +67,7 @@ export const chance: readonly Example[] = [
   {
     id: 'dice',
     title: 'Where bells come from',
+    topic: 'Central limit theorem',
     about: 'Add up a few dice, and the same curve appears that is found everywhere.',
     face: '\\frac{1}{\\sigma\\sqrt{2\\pi}}\\,e^{-\\frac{(x-\\mu)^2}{2\\sigma^2}}',
     draw(p) {
@@ -121,6 +123,7 @@ export const chance: readonly Example[] = [
   {
     id: 'rain',
     title: 'π in the rain',
+    topic: 'Monte Carlo method',
     about: 'Drops fall anywhere on a square. Counting them is enough to find π.',
     face: '4\\cdot\\frac{\\text{inside}}{\\text{all}}\\approx\\pi',
     draw(p) {
@@ -170,6 +173,7 @@ export const chance: readonly Example[] = [
   {
     id: 'coin',
     title: 'Is this coin fair?',
+    topic: 'Maximum likelihood',
     about: 'Try all coins at once, and see which one explains best what happened.',
     face: '\\binom{n}{k}\\,p^k(1-p)^{n-k}',
     draw(p) {
@@ -218,6 +222,7 @@ export const chance: readonly Example[] = [
   {
     id: 'surprise',
     title: 'How surprised are you?',
+    topic: 'Entropy, cross-entropy',
     about: 'Measure what there is to learn in questions that are answered with yes or no.',
     face: 'H(p)=-\\sum p\\log_2 p',
     draw(p) {

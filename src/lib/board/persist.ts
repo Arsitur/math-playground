@@ -111,6 +111,7 @@ export interface Surroundings {
  */
 export class Keeper {
   readonly #status = new Cell<Status>('saved');
+  readonly #untouched = new Cell(false);
   readonly #problem = new Cell<string | null>(null);
   readonly #vault: Vault;
   readonly #notes: Surroundings['notes'];
@@ -170,6 +171,11 @@ export class Keeper {
     return this.#problem.get();
   }
 
+  /** Nothing has happened on this board since it was started, and nothing of it is stored. Reactive. */
+  get untouched(): boolean {
+    return this.#untouched.get();
+  }
+
   /** Opens a stored board. False when there is none with this id. */
   async open(id: string): Promise<boolean> {
     const stored = await readStored(this.#vault, id);
@@ -185,6 +191,7 @@ export class Keeper {
     this.#nothingStored();
     this.#baseEdits = this.board.edits;
     this.#pictures = new Set();
+    this.#untouched.set(true);
     this.#settle();
     const end = { objects: new Map(), order: [] };
     this.#applyRescue(file.id, { card: null, steps: [], end });
@@ -247,6 +254,7 @@ export class Keeper {
 
   #soon(): void {
     if (!this.#dirty) return;
+    this.#untouched.set(false);
     // while saving fails, the next try is already planned
     if (this.#status.get() === 'failed') return;
     const now = Date.now();
@@ -486,6 +494,7 @@ export class Keeper {
     this.#since = 0;
     this.#pictures = new Set(card.pictures);
     this.#behind = false;
+    this.#untouched.set(false);
     this.#settle();
   }
 

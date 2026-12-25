@@ -2,7 +2,7 @@
 <script lang="ts">
   import { board } from '../board/current.svelte';
   import { deleteBoard } from '../board/library';
-  import { attempt, saveAsFile } from './actions';
+  import { attempt, saveAsFile, showPage } from './actions';
   import Button from './Button.svelte';
   import Dialog from './Dialog.svelte';
   import { shell } from './shell.svelte';
@@ -20,7 +20,7 @@
     void attempt(async () => {
       await deleteBoard(gone.id);
       // another board that looks alike would seem to say that nothing happened
-      if (open) shell.boards = true;
+      if (open) showPage('boards');
       toast(`Deleted "${gone.name}".`);
     });
   }

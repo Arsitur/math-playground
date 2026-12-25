@@ -53,7 +53,7 @@ export function listenToKeys(): () => void {
   window.addEventListener(
     'keydown',
     (e) => {
-      if (e.defaultPrevented || e.isComposing || anythingOpen() || shell.boards) return;
+      if (e.defaultPrevented || e.isComposing || anythingOpen() || shell.page) return;
       if (e.key === 'Escape') {
         // also while writing, unless the editor used it for something itself
         if (stepBack()) e.preventDefault();

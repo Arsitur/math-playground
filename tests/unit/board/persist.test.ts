@@ -120,6 +120,33 @@ describe('saving', () => {
     expect(await browser.window().keeper.open('board1')).toBe(false);
   });
 
+  it('knows whether anything has happened on a board that starts with something on it', async () => {
+    const one = browser.window();
+    const own = { ...note(3, 4), id: 'n', idea: null, born: 1 } as BoardObject;
+    one.keeper.start({ ...file(), objects: [own] });
+    expect(one.keeper.untouched).toBe(true);
+    // a note that finds out how high it is, and somebody who looks around
+    one.board.measured('n', { h: 71 });
+    one.board.camera.set({ x: 50 });
+    await settle();
+    expect(one.keeper.untouched).toBe(true);
+    expect(browser.vault.records.size).toBe(0);
+
+    one.board.update('n', { x: 9 });
+    expect(one.keeper.untouched).toBe(false);
+    await settle();
+    // all of it is stored now, not only what was changed
+    const two = browser.window();
+    expect(await two.keeper.open('board1')).toBe(true);
+    expect(two.keeper.untouched).toBe(false);
+    expect(contents(two.board)).toMatchObject([{ type: 'note', x: 9, h: 71 }]);
+
+    one.keeper.start({ ...file(), id: 'board2' });
+    expect(one.keeper.untouched).toBe(true);
+    one.board.name = 'Mine';
+    expect(one.keeper.untouched).toBe(false);
+  });
+
   it('does not wait for ever while changes keep coming', async () => {
     const { board, keeper } = browser.window();
     keeper.start(file());

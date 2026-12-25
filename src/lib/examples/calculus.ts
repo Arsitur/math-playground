@@ -5,6 +5,7 @@ export const calculus: readonly Example[] = [
   {
     id: 'circle',
     title: 'The area of a circle',
+    topic: 'Integrals',
     about: 'Cut a disk into rings, straighten them, and add them up.',
     face: '\\sum 2\\pi r\\,dr',
     draw(p) {
@@ -51,6 +52,7 @@ export const calculus: readonly Example[] = [
   {
     id: 'speed',
     title: 'Speed in a single moment',
+    topic: 'Derivatives',
     about: 'In one moment nothing moves. Give it a little time and watch what the ratio settles on.',
     face: '\\frac{ds}{dt}',
     draw(p) {
@@ -86,6 +88,7 @@ export const calculus: readonly Example[] = [
   {
     id: 'square',
     title: 'Why the slope of x² is 2x',
+    topic: 'Power rule',
     about: 'Make a square a little larger and look at what was added.',
     face: 'd(x^2)=2x\\,dx+dx^2',
     draw(p) {
@@ -143,6 +146,7 @@ export const calculus: readonly Example[] = [
   {
     id: 'sine',
     title: 'Why the slope of sine is cosine',
+    topic: 'Derivative of the sine',
     about: 'Walk a little further around a circle, and see how much higher that brings you.',
     face: '\\frac{d(\\sin\\theta)}{d\\theta}=\\cos\\theta',
     draw(p) {
@@ -191,6 +195,7 @@ export const calculus: readonly Example[] = [
   {
     id: 'product',
     title: 'A product is a rectangle',
+    topic: 'Product rule',
     about: 'Two quantities that change, and the area between them.',
     face: 'd(fg)=f\\,dg+g\\,df',
     draw(p) {
@@ -228,6 +233,7 @@ export const calculus: readonly Example[] = [
   {
     id: 'chain',
     title: 'A chain of number lines',
+    topic: 'Chain rule',
     about: 'One small step moves the next number, and that one moves another.',
     face: '\\frac{dg}{dx}=\\frac{dg}{dh}\\,\\frac{dh}{dx}',
     draw(p) {
@@ -259,6 +265,7 @@ export const calculus: readonly Example[] = [
   {
     id: 'e',
     title: 'What is special about e',
+    topic: 'Exponential growth',
     about: 'Every growth is as fast as it is large, times some number. For one of them that number is 1.',
     face: '\\frac{d}{dt}e^t=e^t',
     draw(p) {
@@ -302,6 +309,7 @@ export const calculus: readonly Example[] = [
   {
     id: 'ladder',
     title: 'A ladder that slides',
+    topic: 'Implicit differentiation',
     about: 'Two quantities tied by one equation: when one of them moves, the other has to.',
     face: 'x^2+y^2=5^2',
     draw(p) {
@@ -351,6 +359,7 @@ export const calculus: readonly Example[] = [
   {
     id: 'limit',
     title: 'What 0/0 can be',
+    topic: 'Limits, L’Hôpital’s rule',
     about: 'Someone names a distance, however small. Can you always stay within it?',
     face: '\\lim_{h\\to 0}\\frac{(2+h)^3-2^3}{h}',
     draw(p) {
@@ -409,6 +418,7 @@ export const calculus: readonly Example[] = [
   {
     id: 'distance',
     title: 'How far did the car go?',
+    topic: 'Fundamental theorem of calculus',
     about: 'You only see the speedometer. Add up many short moments.',
     face: '\\int_0^8 t(8-t)\\,dt',
     draw(p) {
@@ -463,6 +473,7 @@ export const calculus: readonly Example[] = [
   {
     id: 'average',
     title: 'The average of a curve',
+    topic: 'Mean value',
     about: 'How do you add up infinitely many numbers and divide by how many there are?',
     face: '\\frac{1}{\\pi}\\int_0^{\\pi}\\sin x\\,dx',
     draw(p) {
@@ -513,6 +524,7 @@ export const calculus: readonly Example[] = [
   {
     id: 'second',
     title: 'The slope of the slope',
+    topic: 'Second derivative',
     about: 'Where you are, how fast you go, and how hard you are pushed into the seat.',
     face: '\\frac{d^2s}{dt^2}',
     draw(p) {
@@ -555,6 +567,7 @@ export const calculus: readonly Example[] = [
   {
     id: 'taylor',
     title: 'A curve from a single point',
+    topic: 'Taylor series',
     about: 'Know everything about one place, and rebuild the curve around it.',
     face: '\\cos x\\approx 1-\\frac{x^2}{2}+\\frac{x^4}{24}',
     draw(p) {
@@ -601,6 +614,7 @@ export const calculus: readonly Example[] = [
   {
     id: 'stretch',
     title: 'A slope without a graph',
+    topic: 'Fixed points',
     about: 'A function moves the points of a line. Its slope says how far they are pulled apart.',
     face: '1+\\frac{1}{1+\\frac{1}{1+\\cdots}}',
     draw(p) {

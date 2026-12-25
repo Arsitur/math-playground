@@ -166,7 +166,7 @@ test('copies between boards, and lists, finds, renames and deletes them', async 
 
   // back is back
   await page.goBack();
-  await expect(page.getByRole('heading', { name: 'Boards' })).toBeVisible();
+  await expect(page.getByRole('dialog', { name: 'All boards' })).toBeVisible();
   await page.getByRole('button', { name: 'More about Untitled' }).click();
   await page.getByRole('menuitem', { name: 'Delete' }).click();
   await page.getByRole('dialog', { name: /Delete/ }).getByRole('button', { name: 'Delete' }).click();

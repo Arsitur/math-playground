@@ -5,6 +5,7 @@ export const learning: readonly Example[] = [
   {
     id: 'line',
     title: 'The best line',
+    topic: 'Linear regression',
     about: 'Draw the mistakes of a line as squares, and make them as small as they get.',
     face: '\\min_{m,\\,b}\\;\\sum_i\\left(y_i-mx_i-b\\right)^2',
     draw(p) {
@@ -53,6 +54,7 @@ export const learning: readonly Example[] = [
   {
     id: 'descent',
     title: 'Downhill in the fog',
+    topic: 'Gradient descent, momentum',
     about: 'Feel the slope, take a step against it, and again. A heavy ball gets further.',
     face: 'w_{n+1}=w_n-a\\,\\nabla L(w_n)',
     draw(p) {
@@ -104,6 +106,7 @@ export const learning: readonly Example[] = [
   {
     id: 'neuron',
     title: 'One neuron draws a line',
+    topic: 'Neurons',
     about: 'It weighs what comes in and says yes or no. Three of them cut out a triangle.',
     face: '\\sigma\\left(w\\cdot x+b\\right)',
     draw(p) {
@@ -152,6 +155,7 @@ export const learning: readonly Example[] = [
   {
     id: 'backprop',
     title: 'Who is to blame?',
+    topic: 'Backpropagation',
     about: 'Follow a small change through a neuron, and see how much each weight had to do with it.',
     face: '\\frac{dL}{dw}=\\frac{dL}{da}\\,\\frac{da}{dz}\\,\\frac{dz}{dw}',
     draw(p) {
@@ -204,6 +208,7 @@ export const learning: readonly Example[] = [
   {
     id: 'softmax',
     title: 'The next word',
+    topic: 'Softmax, sampling',
     about: 'Scores become chances. The temperature says how daring the choice is.',
     face: 'p_i=\\frac{e^{s_i/T}}{\\sum_j e^{s_j/T}}',
     draw(p) {
@@ -268,6 +273,7 @@ export const learning: readonly Example[] = [
   {
     id: 'network',
     title: 'A network learns',
+    topic: 'Neural networks',
     about: 'Press play, and watch it find a border around the points. Then let it imitate a function.',
     face: '\\tanh\\left(W_2\\tanh\\left(W_1x+b_1\\right)+b_2\\right)',
     draw(p) {
@@ -308,6 +314,7 @@ export const learning: readonly Example[] = [
   {
     id: 'attention',
     title: 'Who looks at whom?',
+    topic: 'Attention, transformers',
     about: 'Questions, offers and answers: how the words of a sentence tell each other something.',
     face: '\\operatorname{softmax}\\left(\\frac{QK^{\\mathsf T}}{\\sqrt d}\\right)V',
     draw(p) {
@@ -345,6 +352,7 @@ export const learning: readonly Example[] = [
   {
     id: 'words',
     title: 'Words as arrows',
+    topic: 'Word embeddings',
     about: 'King minus man plus woman. And how much room there is in many dimensions.',
     face: '\\cos\\theta=\\frac{u\\cdot v}{|u|\\,|v|}',
     draw(p) {
