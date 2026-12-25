@@ -157,6 +157,30 @@ test('its panel says why something cannot be seen, and shows what is only out of
   await expect.poll(async () => (await said())[1]).toBe('Out of sight. Show');
 });
 
+test('taken out of its idea, a plane says where its names have a value', async ({ page, desk }) => {
+  await page.evaluate(() => {
+    const idea = { type: 'idea', title: 'Growth', mood: 'none', color: 'ink', x: -660, y: -300, w: 700, h: 560 };
+    window.playground.board.add(idea as never, { select: false });
+  });
+  await desk.note(['f(x)=x^2'], -620, -220);
+  const view = { x0: -4, x1: 4, y0: -3, y1: 3 };
+  const id = await desk.make('plane', { x: -340, y: -200, w: 340, h: 260, rows: ['y=f(x)+1'], view });
+  const panel = page.getByRole('complementary', { name: 'Plane' });
+  const about = panel.getByText(/has a value only in/);
+  await desk.select(id);
+  await expect(panel).toBeVisible();
+
+  const { x, y, w, h } = await desk.place(id);
+  await desk.drag([x + w / 2, y + h * 0.9], [x + w / 2 + 420, y + h * 0.9]);
+  await expect(about).toContainText('has a value only in “Growth”');
+  // what is said there can be had here as well
+  await panel.locator('.offer').click();
+  await expect(about).toHaveCount(0);
+  const { rows, idea } = await desk.get<'plane'>(id);
+  expect(rows.map(({ src }) => src)).toEqual(['f\\left(x\\right)=x^{2}', 'y=f(x)+1']);
+  expect(idea).toBeNull();
+});
+
 test('a point whose numbers are written somewhere is dragged there', async ({ page, desk }) => {
   const { lines } = await desk.note(['P=(1,2)'], -600, -200);
   const id = await desk.make('plane', { x: -300, y: -200, w: 400, h: 400, rows: [{ src: 'P', ref: lines[0] }] });
