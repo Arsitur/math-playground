@@ -13,7 +13,9 @@ export type FoldKind =
   | 'count'
   | 'median'
   | 'std'
-  | 'var';
+  | 'var'
+  /** Everything as it is, one after the other. */
+  | 'list';
 
 /** Values thrown together one by one, and what becomes of them. */
 export interface Pile {
@@ -138,6 +140,7 @@ class Collection implements Pile {
   }
 
   get total(): Value {
+    if (this.name === 'list') return list(this.items);
     if (!this.items.length) return NaN;
     return callBuiltin(this.name, [list(this.items)], { random: () => 0 });
   }

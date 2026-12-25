@@ -125,6 +125,9 @@ test('a sequence that ends says where', () => {
   expect(ends('b_n = x_n^2')).toEqual([2, ['undefined after b₂']]);
   expect(ends('c_n = sqrt(9 - n)')).toEqual([8, ['undefined after c₉']]);
   expect(ends('h_n = 1/n')).toEqual([8, undefined]);
+  sheet.write('n = 1 -> 4');
+  expect(ends('d_n = P_n')).toEqual([4, undefined]);
+  expect(ends('f_n = x_n')).toEqual([2, ['undefined after f₂']]);
   // half a pair of sequences goes on as soon as the other half is there
   const pair = new Sheet('v_0 = 0', 'u_0 = 1', 'v_{n+1} = 0.9 v_n + u_n');
   expect(pair.read('line2').parts[0].notes).toEqual(['undefined after v₁']);

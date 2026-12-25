@@ -23,6 +23,7 @@ import type { Compiler } from './compile';
 import type { Proc, Run } from './entry';
 import { withInput, type Env } from './frame';
 import { fold } from './gather';
+import { kindOf } from './kinds';
 import { scan } from './scan';
 import { atBar, isCalled, slopeFunction, slopeOfAll, wordBehind } from './unfold';
 import { howManyInputs, looseVector, plainNumber, spreadOut, textOf, undo } from './values';
@@ -146,6 +147,12 @@ function dynamic(c: Compiler, f: Code, node: Call, env: Env): Code {
   );
 }
 
+/** Whether something is a list by itself already. When something runs in it, there is one for each. */
+function isMany(c: Compiler, node: Node, env: Env): boolean {
+  const kind = kindOf(node, env.line, c.host, { has: (name) => env.names.has(name) });
+  return kind === 'list' || kind === 'vector' || kind === 'matrix';
+}
+
 function applyBuiltin(c: Compiler, info: Name, args: readonly Node[], env: Env): Code {
   const { name, how, group } = info;
   if (how === 'fold' && args.length === 1) return fold(c, name, args[0], undefined, env);
@@ -155,10 +162,11 @@ function applyBuiltin(c: Compiler, info: Name, args: readonly Node[], env: Env):
   }
   if (how === 'scan') return scan(c, name, args[0], env);
 
-  const codes = args.map((a) => c.code(a, env));
+  const gathers = how === 'gather' && !isMany(c, args[0], env);
+  const codes = args.map((a, k) => (gathers && !k ? fold(c, 'list', a, undefined, env) : c.code(a, env)));
   const runs = codes.map((a) => a.run);
   const { ctx } = c;
-  if (group === 'chance' && how === 'whole') c.chancy = true;
+  if (group === 'chance' && how !== 'each') c.chancy = true;
   if (how !== 'each' || ctx.complex) {
     return mix(codes, (v) => {
       const xs = runs.map((r) => r(v));

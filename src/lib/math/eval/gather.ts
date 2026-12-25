@@ -53,7 +53,7 @@ export function fold(
   // Σ without anything under it takes all that runs in what it adds
   const running = runningIn(c, body, first, inside);
   const targets = over ? asked.pick(running) : running;
-  if (!targets.length && !asked.members.length) return collapse(c, how, body, first, env);
+  if (!targets.length && !asked.members.length) return how === 'list' ? first : collapse(c, how, body, first, env);
 
   const folded = new Map<Entry, Folded>(env.folded);
   const loops = targets.map((entry): Loop => {
@@ -223,7 +223,7 @@ function nudgesIn(node: Node): Set<string> {
     if (n.k === 'int' || (n.k === 'big' && n.v === undefined)) return false;
     const name = n.k === 'call' ? flatName(n.f) : null;
     const how = name === null ? undefined : builtin(name)?.how;
-    return how !== 'fold' && how !== 'scan';
+    return how !== 'fold' && how !== 'scan' && how !== 'gather';
   });
   return all;
 }

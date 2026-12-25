@@ -49,6 +49,12 @@ export class Live {
     return this.#world.view(line, names);
   }
 
+  /** Why there is nothing to see in it there, when somebody could wonder. */
+  unseen(line: string, names: readonly string[]): string | undefined {
+    this.#follow(line);
+    return this.#world.unseen(line, names);
+  }
+
   /** Names for the axes of a drawing made for this line alone; three when it needs space. */
   axes(line: string): readonly string[] {
     this.#follow(line);

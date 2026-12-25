@@ -6,6 +6,7 @@ import { mix, type Code } from './code';
 import type { Compiler } from './compile';
 import type { Bound, Entry, Kept, Locals, Run } from './entry';
 import { Trouble, withName, type Env, type Host } from './frame';
+import type { World } from './world';
 
 /**
  * Sequences: `a_n = 1/n^2` has a formula for every `n`, and in `x_{n+1} = x_n + v_n dt` each term is
@@ -220,6 +221,15 @@ function membersOf(entry: Entry, host: Host): Member[] {
 
 /** Where a sequence starts: at the earliest term there is, otherwise at 1. */
 export const firstTerm = (entry: Entry): number => entry.bound?.begins?.first ?? 1;
+
+/** How far `n` goes on the board. Undefined when nobody says, and then a sequence goes on. */
+export function lastTerm(world: World, entry: Entry, n: string): number | undefined {
+  const counter = world.lookup(n, entry.line);
+  if (!counter?.axis) return undefined;
+  world.settle(counter);
+  world.follow(entry, counter);
+  return counter.error ? undefined : Math.max(counter.axis.from, counter.axis.to);
+}
 
 /** How far sequences that are built from each other have been worked out. */
 export interface Progress {

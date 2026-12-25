@@ -179,6 +179,67 @@ describe('what a line shows on a plane', () => {
     expect(kinds(sheet.views('m^2 + a_3'))).toEqual(['curve']);
   });
 
+  test('a drawing that stays empty says why', () => {
+    const sheet = new Sheet('q = 1');
+    // what is typed on it says so itself
+    expect(sheet.ask('sort(x)', PLANE).problem?.message).toBe('In sort(L), L has to be a list of numbers, not a number.');
+    expect(sheet.ask('y = row([1, 2; 3, 4], 7) . (x, 1)', PLANE).problem?.message).toBe('This matrix has 2 rows, so there is no row 7.');
+    expect(sheet.ask('y = sqrt(-1 - x^2)', PLANE).state).toBe('ok');
+    expect(sheet.ask('x + (1, 2)', PLANE).state).toBe('ok');
+    // and what is written somewhere else is only said next to the drawing
+    const why = (text: string, ...names: string[]) => sheet.world.unseen(sheet.write(text), names);
+    expect(why('f(v) = det(v)', 'x', 'y')).toBeUndefined();
+    expect(why('s(v) = sort(v)', 'x', 'y')).toBe('In sort(L), L has to be a list of numbers, not a number.');
+    expect(why('g(x, y, z) = x + y + z', 'x', 'y')).toBe('g takes 3 numbers, and there are only 2 axes.');
+    expect(why('M(t) = [t, 0; 0, t]', 'x', 'y')).toBe('M gives a 2 by 2 matrix, and that has no place here.');
+    expect(why('dy/dx = x - y', 'x', 'y', 'z')).toBe('Slopes are drawn on a plane, not in space.');
+    for (const text of ['h(x) = x^2', 'A = [1, 2; 3, 4; 5, 6]', 'k = 1 -> 4', 'a = 3', 'a + 1', 'z + 1']) {
+      expect(why(text, 'x', 'y')).toBeUndefined();
+    }
+  });
+
+  test('a histogram stands over the values it has counted', () => {
+    const lines = ['j = 1 -> 5', 'c_j = {j < 4: j/2, 5}', 'L = [2, 2, 2]', 'P = [1, 2; 3, 9]'];
+    const drawn = (text: string) => {
+      const [view, ...others] = new Sheet(...lines).views(text, { owner: 'plane', coords: ['x', 'y'] });
+      expect(others).toEqual([]);
+      if (view.k !== 'strips') return view.k;
+      return [[...view.x], [...view.h], view.axis.step, view.axis.name];
+    };
+    // 0.5, 1, 1.5, 5 and 5
+    expect(drawn('hist(c_j, 3)')).toEqual([[0.5, 2, 3.5], [3, 0, 2], 1.5, 'c']);
+    expect(drawn('hist([1, 2, 4, 5], 2)')).toEqual([[1, 3], [2, 2], 2, 'x']);
+    expect(drawn('hist(P, 2)')).toEqual([[1, 5], [3, 1], 4, 'P']);
+    expect(drawn('hist(L, 2)')).toEqual([[1.5, 2], [0, 3], 0.5, 'L']);
+    // what somebody has worked out from the counts is only a list of numbers
+    expect(drawn('hist(c_j, 3)/5')).toBe('dots');
+  });
+
+  test('over an axis that is a number on the board, it is drawn for every other number', () => {
+    const lines = ['w = 0.9', 'z = 2w', 'a = z^2', 'k = 1 -> 3', 's = k w', 'P = (w, a)', 'E = w^2 + z'];
+    const sheet = new Sheet(...lines);
+    const shown = (line: number, names: string[]) => sheet.world.view(`line${line}`, names);
+    // through z, wherever a stands on the plane
+    for (const names of [['w', 'a'], ['w', 'y']]) {
+      const [curve, ...others] = shown(2, names);
+      expect(others).toEqual([]);
+      expect(curve).toMatchObject({ k: 'curve', along: 'x', name: 'w' });
+      if (curve.k === 'curve') expect(curve.f(1.5)).toBe(9);
+    }
+    expect(shown(2, ['a', 'w'])[0]).toMatchObject({ k: 'curve', along: 'y' });
+    // closer by: what is given on the way is an axis as well
+    const [near] = shown(2, ['z', 'a']);
+    if (near.k === 'curve') expect(near.f(3)).toBe(9);
+    expect(shown(4, ['w', 's']).map((view) => view.k === 'curve' && view.f(2))).toEqual([2, 4, 6]);
+    const [both] = shown(6, ['w', 'z']);
+    if (both.k === 'height') expect(both.f(2, 5)).toBe(9);
+    expect(both.k).toBe('height');
+    // where a point is does not change
+    expect(shown(5, ['w', 'a'])[0].k).toBe('shapes');
+    // and a number that has nothing to do with the other axis is still a line across the plane
+    expect(shown(0, ['w', 'q'])).toMatchObject([{ k: 'number' }, { k: 'curve', along: 'y' }]);
+  });
+
   test('a sequence goes on for as long as somebody looks, unless n stops', () => {
     const sheet = new Sheet('a_n = 1/n', 'b_0 = 1', 'b_{n+1} = b_n/2');
     const on = (coords: string[]) => ({ owner: 'plane', coords });

@@ -29,7 +29,7 @@ import {
   type One,
   type Plotted
 } from './plot';
-import { countedFrom, firstTerm, isStepwise } from './sequence';
+import { countedFrom, firstTerm, isStepwise, lastTerm } from './sequence';
 import type { Info, World } from './world';
 
 /**
@@ -90,7 +90,7 @@ class Painter {
       case 'value':
       case 'show':
         if (bound.arity || bound.needs.size) return this.open(entry, bound);
-        return bound.axes.length ? this.family(entry, bound) : this.single(entry, entry.value);
+        return this.overAxes(entry, bound) ?? this.asItIs(entry, bound);
     }
   }
 
@@ -121,6 +121,29 @@ class Painter {
     if (start !== undefined) return this.terms(entry, bound, name, start, undefined, slot);
     const f = plotted(this.world, entry, bound, inputs.map(({ slot }) => slot));
     return this.eachPlot(entry, bound.axes, inputs.map(({ name }) => name), f);
+  }
+
+  /**
+   * With `w = 0.9` on the board, `L` is one number. But on axes `w` and `L` it is what it would be
+   * for every other `w`. Undefined when it has nothing to do with the axes.
+   */
+  private overAxes(entry: Entry, { on, axes }: Bound): View[] | undefined {
+    const { names, world } = this;
+    const isOne = ({ role, value, num }: Entry) => role === 'number' || (role === 'value' && num === value);
+    const inputs = names.filter((name) => {
+      const other = name === entry.name ? undefined : on.get(name);
+      return other && isOne(other);
+    });
+    const isNumber = axes.length ? entry.data instanceof Float64Array : typeof entry.value === 'number';
+    if (!inputs.length || !isNumber) return undefined;
+    const bound = world.asking(entry, inputs);
+    if (!bound || inputs.some((name) => !bound.needs.has(name))) return undefined;
+    const f = plotted(world, entry, bound, inputs.map((name) => bound.needs.get(name)!));
+    return this.eachPlot(entry, bound.axes, inputs, f);
+  }
+
+  private asItIs(entry: Entry, bound: Bound): View[] {
+    return bound.axes.length ? this.family(entry, bound) : this.single(entry, entry.value);
   }
 
   /** One drawing for each value of whatever runs in it. */
@@ -327,7 +350,7 @@ class Painter {
     if (typeof value === 'number') return this.number(entry, value);
     if (isMatrix(value)) return this.matrix(entry, value);
     if (isFn(value)) return this.plot(entry, this.names.slice(0, value.arity), value.call);
-    if (isList(value)) return this.list(entry, value.items);
+    if (isList(value)) return this.histogram(entry, value.items) ?? this.list(entry, value.items);
     if (isVector(value) && value.v.length > 3) {
       return [{ k: 'grid', m: matrix(value.v.length, 1, value.v) }];
     }
@@ -413,6 +436,26 @@ class Painter {
     return all.every((e) => !e.error) && values.every(isStep) ? values.reverse() : undefined;
   }
 
+  /** `hist(L, n)` stands over the values it has counted, and not over 1, 2, 3 … */
+  private histogram(entry: Entry, counts: readonly Value[]): View[] | undefined {
+    const { world, inSpace } = this;
+    const { body, line } = entry;
+    const isOurs = ['hist', 'min', 'max'].every((name) => !world.lookup(name, line));
+    if (inSpace || !isOurs || body?.k !== 'call' || flatName(body.f) !== 'hist') return undefined;
+    const [counted] = body.args;
+    const furthest = ['min', 'max'].map((name): Node => ({ k: 'call', f: { k: 'sym', name }, args: [counted] }));
+    const ends = world.aside(entry, 'ends', () => ({ k: 'show', body: { k: 'list', items: furthest } }));
+    if (ends.error || !isList(ends.value)) return undefined;
+    let [from, to] = ends.value.items.map(asNumber);
+    if (!Number.isFinite(from + to)) return undefined;
+    // all the same: they are in the middle
+    if (from === to) [from, to] = [from - 0.5, to + 0.5];
+    const step = (to - from) / counts.length;
+    const x = Float64Array.from(counts, (_, k) => from + k * step);
+    const axis = { line: line.id, name: nameIn(counted) ?? 'x', from, to, step, values: x, counting: false };
+    return [{ k: 'strips', along: 'x', x, h: Float64Array.from(counts, asNumber), axis, counts: true }];
+  }
+
   private list(entry: Entry, items: readonly Value[]): View[] {
     if (!items.length) return [];
     if (items.every((x) => typeof x === 'number')) {
@@ -431,18 +474,9 @@ class Painter {
   // ---------------------------------------------------------------- sequences
 
   private sequence(entry: Entry, bound: Bound): View[] {
-    const { world } = this;
     if (entry.st.k !== 'recur') return [];
     const { index } = entry.st;
-    const first = firstTerm(entry);
-    const counter = world.lookup(index, entry.line);
-    let last: number | undefined;
-    if (counter?.axis) {
-      world.settle(counter);
-      world.follow(entry, counter);
-      if (!counter.error) last = Math.max(counter.axis.from, counter.axis.to);
-    }
-    return this.terms(entry, bound, index, first, last);
+    return this.terms(entry, bound, index, firstTerm(entry), lastTerm(this.world, entry, index));
   }
 
   /** The values of something for `n = first … last`, or as far as one can see. */
@@ -492,6 +526,10 @@ function factorsOf(node: Node): Node[] {
   if (node.k !== 'bin' || (node.op !== '*' && node.op !== 'dot')) return [node];
   return [...factorsOf(node.a), ...factorsOf(node.b)];
 }
+
+/** What `c_j` or `c` is about. */
+const nameIn = (node: Node): string | undefined =>
+  node.k === 'sym' ? node.name : node.k === 'index' ? nameIn(node.of) : undefined;
 
 /** An axis for things that are numbered. */
 function counted(entry: Entry, name: string, from: number, to: number): Axis {

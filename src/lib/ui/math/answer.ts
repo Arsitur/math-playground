@@ -2,7 +2,7 @@ import { COUNTING } from '../../math/ast';
 import type { Family, Part, Reading } from '../../math/world-types';
 import { isList, isMatrix, isShape } from '../../math/value';
 import { numberLatex, numberText } from './numbers';
-import { countOf, familyText, isCut, isWordy, shortLatex, termsLatex, valueLatex } from './values';
+import { countOf, familyText, isCut, isWordy, shorterLatex, termsLatex, valueLatex } from './values';
 import { isNowhere } from '../../math/format';
 import { nameLatex } from '../../math/parse';
 
@@ -18,8 +18,8 @@ export type Bit =
       exact?: boolean;
       /** The result stands next to it, so it can be left out where there is no room. */
       spare?: boolean;
-      /** What to say instead where there is no room for all of it. */
-      short?: string;
+      /** What to say instead where there is no room for all of it, from long to short. */
+      shorter?: readonly string[];
     }
   /** Plain words: `3000 pieces`. */
   | { k: 'text'; text: string }
@@ -125,7 +125,9 @@ const formBits = (latex: string | undefined, how: How, as?: Partial<MathBit>): B
   isCalm(latex, how) && !repeats(latex, how) ? [equals(latex, as)] : [];
 
 const bare = (latex: string): string =>
-  latex.replace(/\\(left|right|mleft|mright)(?![a-zA-Z])|\\[,:;! ]|\s/g, '');
+  latex
+    .replace(/\\(left|right|mleft|mright)(?![a-zA-Z])|\\[,:;! ]|\s/g, '')
+    .replace(/\\([lr])brack(?![a-zA-Z])/g, (_, side) => (side === 'l' ? '[' : ']'));
 
 /** `(1,2)` as the answer to `v=(1,2)`. */
 function repeats(latex: string, { src }: How): boolean {
@@ -202,7 +204,7 @@ function valueBits(part: Part, how: How): Bit[] {
   if (typeof value === 'number') return numberBits(value, part.exact, how);
   if (typeof value === 'boolean') return [{ k: 'verdict', is: value ? 'yes' : 'no', say: String(value) }];
   if (part.kind === 'sequence' && isList(value)) {
-    return [equals(termsLatex(value.items), { short: termsLatex(value.items, 4) })];
+    return [equals(termsLatex(value.items), { shorter: [4, 3, 2].map((n) => termsLatex(value.items, n)) })];
   }
   if (isWordy(value)) {
     if (part.exact) return formBits(part.exact, how);
@@ -214,7 +216,8 @@ function valueBits(part: Part, how: How): Bit[] {
   const isForm = isCalm(part.exact, how);
   const latex = isForm ? part.exact! : valueLatex(value);
   if (repeats(latex, how)) return [];
-  const bit = equals(latex, isForm ? { exact: true } : { short: shortLatex(value) });
+  const shorter = isForm ? [] : shorterLatex(value);
+  const bit = equals(latex, { ...(isForm && { exact: true }), ...(shorter.length && { shorter }) });
   if (part.exact || how.compact || !isMatrix(value) || !isCut(value)) return [bit];
   return [bit, { k: 'aside', text: `${value.rows} × ${value.cols}` }];
 }

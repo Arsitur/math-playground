@@ -646,8 +646,8 @@ class Unfolder {
       if (!entry || wordBehind(name, entry)) {
         const known = builtin(name);
         if (known) {
-          if (known.group === 'chance' && known.how === 'whole') throw new NoFormula('random');
-          if ((known.how === 'fold' && args.length === 1) || known.how === 'scan') {
+          if (known.group === 'chance' && known.how !== 'each') throw new NoFormula('random');
+          if ((known.how === 'fold' && args.length === 1) || known.how === 'scan' || known.how === 'gather') {
             throw new NoFormula('adds over pieces');
           }
           return { ...node, args: args.map((a) => this.run(a, s)) };
@@ -838,7 +838,10 @@ function reads(
     if (entry.params.includes(name)) return false;
     if (wanted.has(name)) return true;
     const behind = behindName(name, entry.line, names);
-    if (!behind.some((e) => e.name === name) && wanted.has(withoutLabel(name) ?? '')) return true;
+    // the u of u_1 is what u_1 is about, unless there is a u_1
+    const base = behind.some((e) => e.name === name) ? '' : (withoutLabel(name) ?? '');
+    if (entry.params.includes(base)) return false;
+    if (wanted.has(base)) return true;
     return behind.some((next) => reads(next, wanted, names, seen));
   });
 }

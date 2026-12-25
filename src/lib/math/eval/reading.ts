@@ -1,12 +1,12 @@
 import { call, COUNTING, flatName, walk, type Node, type Span } from '../ast';
-import { decimal, freeNames } from '../cas';
+import { decimal, freeNames, same } from '../cas';
 import { isMet, pattern, recognize } from '../discover';
 import { formatNumber, isNowhere, nameOf } from '../format';
 import { builtin, isNudge, spelled } from '../names';
 import { largeIn, writeLarge } from '../num/large';
 import { area, isBody, perimeter } from '../num/shapes';
 import { Total } from '../num/total';
-import { toLatex } from '../parse';
+import { parse, toLatex } from '../parse';
 import { isFn, isShape, list, type Shape } from '../value';
 import type { Hint, Line, Part, Problem, Reading, Verdict } from '../world-types';
 import { snapshot } from './axis';
@@ -27,8 +27,9 @@ import { asFunction } from './functions';
 import { isAboutArrows, kindOf } from './kinds';
 import { isAboutArrays, tryMatrices } from './matrices';
 import { hasFactor } from './place';
+import { mistakeIn } from './mistake';
 import { plotted } from './plot';
-import { firstTerm } from './sequence';
+import { firstTerm, lastTerm } from './sequence';
 import { isChangeOf } from './reread';
 import { isAboutKnown, literal } from './roles';
 import type { Info, World } from './world';
@@ -51,7 +52,11 @@ export function readingOf(world: World, info: Info, quick: boolean): Reading {
   });
   const open = entries.flatMap((entry, k) => (parts[k].verdict ? [] : missingIn(entry)));
   const missing = [...new Set(open.map(spelled))];
-  if (!missing.length) return { id, rev, state: 'ok', parts };
+  if (!missing.length) {
+    // a line about the axes has no value that could say what is wrong
+    const message = info.line.coords && entries.map((entry) => mistakeIn(world, entry)).find(Boolean);
+    return message ? { id, rev, state: 'error', problem: { message }, parts: [] } : { id, rev, state: 'ok', parts };
+  }
   const names = missing.join(', ');
   const message = `${names} ${missing.length === 1 ? 'has' : 'have'} no value yet.`;
   return { id, rev, state: 'open', problem: { message, missing }, parts };
@@ -195,7 +200,16 @@ function valuePart(
   // what somebody typed as a formula already says what it is
   const typed = body && !hidesAFormula(body, () => true) && !hasSum(body);
   const hint = typed ? undefined : recognize(value);
-  return hint ? { ...said, hint } : said;
+  return hint && !isKnownAs(world, entry, hint) ? { ...said, hint } : said;
+}
+
+/** With `D = 30`, `1/√D` does not only look like `√30/30`: it is the same, and no news. */
+function isKnownAs(world: World, entry: Entry, { latex }: Hint): boolean {
+  const tree = writtenOut(world, entry);
+  if (!tree || isTooLong(tree)) return false;
+  const found = parse(latex);
+  const [st] = found.ok ? found.parts : [];
+  return st?.k === 'show' && same(tree, st.body);
 }
 
 /** `1/0` has no value, and `200!` is only too large. What heads for infinity is infinite. */
@@ -397,7 +411,10 @@ function sequencePart(world: World, entry: Entry, quick: boolean): Part {
   const last = terms.findLastIndex((x) => !isNowhere(x));
   if (last >= 0 && last < FIRST_TERMS - 1) {
     part.value = list(terms.slice(0, Math.min(last + 1, SHOWN_TERMS)));
-    part.notes = [`undefined after ${nameOf(`${name}_${first + last}`).text}`];
+    // with i = 1 -> 5 nobody asks for a sixth one
+    if ((lastTerm(world, entry, st.index) ?? Infinity) > first + last) {
+      part.notes = [`undefined after ${nameOf(`${name}_${first + last}`).text}`];
+    }
     return part;
   }
   part.value = list(terms.slice(0, SHOWN_TERMS));

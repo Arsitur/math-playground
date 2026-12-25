@@ -6,6 +6,7 @@ end to write in. A line that lives in a note is the same line here: changing it 
 - `looks(row)`: ways to draw it, when there are several
 - `hint`: stands in the empty line, in LaTeX
 - `plain`: only the lines, for objects that show what comes out by themselves and in no colour
+- `unseen(line)`: why there is nothing to see in it, when it says nothing about that itself
 -->
 <script lang="ts">
   import Hidden from '@lucide/svelte/icons/eye-off';
@@ -32,8 +33,9 @@ end to write in. A line that lives in a note is the same line here: changing it 
     looks?: (row: MathRow) => readonly Look[];
     hint?: string;
     plain?: boolean;
+    unseen?: (line: string) => string | undefined;
   }
-  let { rows, onchange, looks, hint, plain = false }: Props = $props();
+  let { rows, onchange, looks, hint, plain = false, unseen }: Props = $props();
 
   /** The empty line at the end becomes a row with the first thing written in it. */
   let next = $state(newId());
@@ -115,6 +117,7 @@ end to write in. A line that lives in a note is the same line here: changing it 
   {#each all as row, i (row.id)}
     {const isNew = $derived(row.id === next)}
     {const what = $derived(shownBy(row))}
+    {const why = $derived(isNew || row.hidden || writing === row.id ? undefined : unseen?.(row.id))}
     <li class={{ off: row.hidden, fresh: isNew }}>
       {#if !plain}
         {#if isNew}
@@ -154,6 +157,7 @@ end to write in. A line that lives in a note is the same line here: changing it 
             onblur={() => done(row)}
           />
         </div>
+        {#if why}<p>{why}</p>{/if}
       </div>
       {#if !isNew}
         <div class="acts">
@@ -259,6 +263,13 @@ end to write in. A line that lives in a note is the same line here: changing it 
     min-height: 32px;
     font-family: var(--font-board);
     font-size: 18px;
+  }
+
+  p {
+    margin: 0 0 4px;
+    color: var(--muted);
+    font-size: 13px;
+    line-height: 1.4;
   }
 
   .hint {

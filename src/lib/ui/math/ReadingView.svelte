@@ -51,8 +51,10 @@
     room === undefined || (ruler.sizeOf(latex, 20).w / 20 + 1.1) * SIZE <= room;
   const bits = $derived(
     answersOf(reading, { typing, compact, asked, calm, src }).flatMap((bit) => {
-      if (bit.k !== 'math' || !(bit.spare || bit.short) || fits(bit.latex)) return [bit];
-      return bit.short ? [{ ...bit, latex: bit.short }] : [];
+      const { shorter = [] } = bit.k === 'math' ? bit : {};
+      if (bit.k !== 'math' || !(bit.spare || shorter.length) || fits(bit.latex)) return [bit];
+      const latex = shorter.find(fits) ?? shorter.at(-1);
+      return latex === undefined ? [] : [{ ...bit, latex }];
     })
   );
 

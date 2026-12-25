@@ -22,8 +22,9 @@ export type Group =
  * - `fold`: with one argument, collapses everything that runs in it (or a list, or a vector) into
  *   one value. With several arguments, takes them as the list.
  * - `scan`: turns a family (or a list) into another of the same length.
+ * - `gather`: takes everything that runs in its first argument (or a list) as one list.
  */
-export type How = 'each' | 'whole' | 'fold' | 'scan';
+export type How = 'each' | 'whole' | 'fold' | 'scan' | 'gather';
 
 export interface Name {
   name: string;
@@ -99,9 +100,9 @@ export const NAMES: readonly Name[] = [
   row('families', 'fold', 'var', [1, N], 'var(x)', 'variance'),
   row('families', 'scan', 'cumsum', 1, 'cumsum(v dt)', 'running total'),
   row('families', 'scan', 'diff', 1, 'diff(x^2)', 'change to the next one'),
-  row('families', 'whole', 'sort', 1, 'sort(L)', 'a list from small to large'),
-  row('families', 'whole', 'reverse', 1, 'reverse(L)', 'a list backwards'),
-  row('families', 'whole', 'hist', 2, 'hist(L, n)', 'how many values fall in each of n bins'),
+  row('families', 'gather', 'sort', 1, 'sort(L)', 'a list from small to large'),
+  row('families', 'gather', 'reverse', 1, 'reverse(L)', 'a list backwards'),
+  row('families', 'gather', 'hist', 2, 'hist(L, n)', 'how many values fall in each of n bins'),
 
   row('vectors', 'whole', 'dot', 2, 'dot(v, w)', 'dot product'),
   row('vectors', 'whole', 'cross', 2, 'cross(v, w)', 'cross product'),
@@ -160,7 +161,7 @@ export const NAMES: readonly Name[] = [
 
   row('chance', 'whole', 'random', [0, 2], 'random(), random(n), random(m, n)', 'numbers between 0 and 1: one, a list, a matrix'),
   row('chance', 'whole', 'normal', [0, 2], 'normal(), normal(n), normal(m, n)', 'numbers from the bell curve: one, a list, a matrix'),
-  row('chance', 'whole', 'shuffle', 1, 'shuffle(L)', 'a list in random order'),
+  row('chance', 'gather', 'shuffle', 1, 'shuffle(L)', 'a list in random order'),
   row('chance', 'each', 'choose', 2, 'choose(n, k)', 'ways to pick k out of n'),
   row('chance', 'each', 'gauss', [1, 3], 'gauss(x, m, s)', 'height of the bell curve'),
   row('chance', 'each', 'gausscdf', [1, 3], 'gausscdf(x, m, s)', 'chance of being below x'),

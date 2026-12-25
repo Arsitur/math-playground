@@ -221,6 +221,24 @@ describe('3. Adding up', () => {
     expect(sheet.value('cumsum(n)')).toEqual([1, 3, 6, 10]);
     expect(sheet.value('diff(n^2)')).toEqual([3, 5, 7, 9]);
   });
+
+  test('everything that runs, as one list', () => {
+    const sheet = new Sheet('n = 1 -> 4', 'c_n = (n - 2)^2', 'L = [5, 3, 4]', 'P = [3, 1; 2, 4]');
+    expect(sheet.value('sort(c_n)')).toEqual([0, 1, 1, 4]);
+    expect(sheet.value('reverse(c_n)')).toEqual([4, 1, 0, 1]);
+    expect(sheet.number('sort(c_n)_4')).toBe(4);
+    expect(sheet.value('hist(c_n, 4)')).toEqual([1, 2, 0, 1]);
+    expect(sheet.value('sort(cumsum(-c_n))')).toEqual([-6, -2, -1, -1]);
+    const mixed = sheet.part('shuffle(c_n)');
+    expect(mixed.random).toBe(true);
+    expect(sheet.number('sum shuffle(c_n)')).toBe(6);
+    // a list is one already, and entries can be gone through like anything else
+    expect(sheet.value('sort(L)')).toEqual([3, 4, 5]);
+    expect(sheet.value('sort(10 - L_i)')).toEqual([5, 6, 7]);
+    // rows are lists: one for each
+    expect(new Sheet('P = [3, 1; 2, 4]', 'k = 1 -> 2').value('sort(row(P, k))')).toEqual([[1, 3], [2, 4]]);
+    expect(sheet.problem('sort(7)')).toBe('In sort(L), L has to be a list of numbers, not a number.');
+  });
 });
 
 describe('4. Nudges are real', () => {
@@ -317,6 +335,15 @@ describe('4. Nudges are real', () => {
     const [a, b] = new Sheet('f(x, y) = x^2 y').value('grad f(1, 2)') as number[];
     near(a, 4);
     near(b, 1);
+  });
+
+  test('gradients with a whole arrow or a whole matrix', () => {
+    const near2 = (value: unknown, expected: number[]) =>
+      (value as number[]).flat().forEach((x, k) => near(x, expected[k], 1e-8));
+    near2(new Sheet('L(w) = w . w + 3 w_1').value('grad L((1, 2))'), [5, 4]);
+    const sheet = new Sheet('W = [1, 2; 3, 4]', 'L(M) = |M (1, 2) - (0, 1)|^2', 'F(v) = (v_1^2 v_2, 5 v_1)');
+    near2(sheet.value('grad L(W)'), [10, 20, 20, 40]);
+    near2(sheet.value('∂F/∂v ((1, 0))'), [0, 1, 5, 0]);
   });
 
   test('slopes somewhere in particular', () => {

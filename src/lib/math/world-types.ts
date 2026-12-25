@@ -273,8 +273,11 @@ export type View = Drawn &
         axis: Axis;
         more?: (n: number) => number;
       }
-    /** `f(x) dx`: strips of width `step` standing at `x`, with the given heights. */
-    | { k: 'strips'; along: 'x' | 'y'; x: Float64Array; h: Float64Array; axis: Axis }
+    /**
+     * `f(x) dx`: strips of width `step` standing at `x`, with the given heights. In a histogram the
+     * height is how many values there are over a strip, and its area means nothing.
+     */
+    | { k: 'strips'; along: 'x' | 'y'; x: Float64Array; h: Float64Array; axis: Axis; counts?: true }
     /**
      * Numbers over two running quantities, second one fastest. `solid` when each is a piece of
      * something, as in `f(x, y) dx dy`: then `h` is how tall it stands.

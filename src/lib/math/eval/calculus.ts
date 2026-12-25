@@ -11,7 +11,7 @@ import {
 import { builtin } from '../names';
 import { integral as area, limit as limitAt } from '../num/calculus';
 import { entry as entryOf } from '../num/ops';
-import { isVector, MathError, vector, type Value } from '../value';
+import { isMatrix, isVector, MathError, vector, type Value } from '../value';
 import { arithmetic } from './arithmetic';
 import { apply } from './calls';
 import { mix, type Code, type Js } from './code';
@@ -113,7 +113,7 @@ function measured(
   const run: Run = (w) =>
     slopeOf(
       (u) => {
-        w[slot] = all ? withEntry(all.run(w), place.k, u) : u;
+        w[slot] = all ? withEntry(all.run(w), place.k, plainNumber(u)) : u;
         return body.run(w);
       },
       at.run(w),
@@ -231,9 +231,29 @@ export function gradient(c: Compiler, f: Node, env: Env): Proc {
   if (entry?.role !== 'function') {
     throw new MathError('∇ needs a function, like ∇f(1, 2) for f(x, y) = x²y.');
   }
-  const { inside, done } = nested(c, env, entry.params);
+  const { params } = entry;
+  const { inside, done } = nested(c, env, params);
   const body = c.applied(f, env);
-  return done(columnOf(entry.params.map((v) => partial(c, body, v, inside))));
+  const slopes = params.map((v) => partial(c, body, v, inside));
+  const runs = slopes.map((p) => p.run);
+  // the inputs are in the first slots
+  return done(mix(slopes, (w) => together(runs.map((r) => r(w)), w, name!, params)));
+}
+
+/** All the slopes of a function in one arrow. An input that is a vector has as many as entries. */
+function together(slopes: readonly Value[], w: readonly Value[], name: string, params: readonly string[]): Value {
+  const isPlain = slopes.every((s, k) => (typeof w[k] === 'number' ? typeof s === 'number' : !isMatrix(s) || isMatrix(w[k])));
+  if (!isPlain) {
+    const all = params.map((v) => `∂${name}/∂${v}`).join(' and ');
+    const say = params.length === 1 ? 'says' : 'say';
+    throw new MathError(`${name} gives a vector, and ∇ is for functions that give a number. ${all} ${say} how it changes.`);
+  }
+  if (slopes.length === 1 && typeof slopes[0] !== 'number') return slopes[0];
+  if (slopes.some(isMatrix)) {
+    const v = params[slopes.findIndex(isMatrix)];
+    throw new MathError(`${v} is a matrix, which has no place in an arrow. Take ∂${name}/∂${v}.`);
+  }
+  return vector(slopes.flatMap((s) => (isVector(s) ? [...s.v] : [plainNumber(s)])), true);
 }
 
 const partial = (c: Compiler, body: Node, v: string, env: Env): Code =>

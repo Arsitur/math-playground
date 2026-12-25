@@ -36,25 +36,26 @@ describe('while x runs', () => {
 describe('without values', () => {
   test.each([
     [r`d(uv)=u\,dv+v\,du`, 'true, ignoring what shrinks faster than du, dv'],
-    [r`d(uv)=u\,dv+v\,du+du\,dv`, 'true for all 280 values tried'],
+    [r`d(uv)=u\,dv+v\,du+du\,dv`, 'true for all … values tried'],
     [r`d(uv)=du\,dv`, 'not always: with u = 1, v = 1, du = 1, dv = 1 it is 3 and 1'],
-    [r`d(f+g)=df+dg`, 'true for all 280 values tried'],
+    [r`d(f+g)=df+dg`, 'true for all … values tried'],
     [r`d(f^2)=2f\,df`, 'true, ignoring what shrinks faster than df'],
     [r`d(x^2)=2x\,dx`, 'true, ignoring what shrinks faster than dx'],
     [r`d(x^2)=dx^2`, 'not always: with x = 1, dx = 1 it is 3 and 1'],
     [r`(x+dx)^2=x^2`, 'equal as dx → 0'],
     [r`(x+dx)^2=x^2+2x\,dx`, 'true, ignoring what shrinks faster than dx'],
     [r`dx^2=0`, 'true, ignoring what shrinks faster than dx'],
-    [r`f=x^2@df=2x\,dx+dx^2`, 'true for all 279 values tried'],
+    [r`f=x^2@df=2x\,dx+dx^2`, 'true for all … values tried'],
     [r`A=\pi r^2@dA=2\pi r\,dr`, 'true, ignoring what shrinks faster than dr'],
     [r`A=\pi r^2@dA=\pi r\,dr`, 'not always: with r = 1, dr = 1 it is 9.424778 and 3.141593'],
     [r`V=xyz@dV=yz\,dx+xz\,dy+xy\,dz`, 'true, ignoring what shrinks faster than dx, dy, dz'],
     [r`A=ab@dA=a\,db+b\,da`, 'true, ignoring what shrinks faster than da, db'],
-    [r`E=mc^2@dE=c^2dm`, 'true for all 280 values tried, with c held still'],
+    [r`E=mc^2@dE=c^2dm`, 'true for all … values tried, with c held still'],
     [r`y=ax^3+bx^2+cx+d@dy=(3ax^2+2bx+c)dx`, 'true, ignoring what shrinks faster than dx'],
     [r`a(x+dx)^2+b(x+dx)+c-(ax^2+bx+c)=(2ax+b)dx`, 'true, ignoring what shrinks faster than dx']
   ])('%s', (lines, answer) => {
-    expect(answerTo(lines)).toBe(answer);
+    // how many there is time for depends on the computer
+    expect(answerTo(lines).replace(/for all \d+ values/, 'for all … values')).toBe(answer);
   });
 });
 

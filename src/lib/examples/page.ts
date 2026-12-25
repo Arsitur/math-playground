@@ -91,7 +91,14 @@ export class Page {
   maps = (init: Init<'maps'>): string => this.#show('maps', init);
   table = (init: Init<'table', Corner>): string => this.#show('table', init);
   cells = (init: Init<'cells', Corner>): string => this.#show('cells', init);
-  net = (init: Init<'net'>): string => this.#show('net', init);
+  /** `learns` is the function that it imitates. Without it, it tells two kinds of points apart. */
+  net({ learns, ...init }: Init<'net'> & { learns?: Row }): string {
+    if (learns === undefined) return this.#show('net', init);
+    const row = this.#row(learns, []);
+    const id = this.#show('net', { ...init, data: { kind: 'board', noise: 0, seed: 1, row } });
+    this.#tie([row], id);
+    return id;
+  }
 
   /** A frame with a title around some things. */
   idea(title: string, held: readonly string[], how: Partial<IdeaObject> = {}): string {
@@ -118,9 +125,14 @@ export class Page {
     for (const row of rows ?? []) made.push(this.#row(row, made));
     const place = { x, y, ...(w && { w }), ...(h && { h }) };
     const id = this.#add(type, { ...init, ...place, ...(rows && { rows: made }) } as object);
-    const from = new Set(made.flatMap(({ ref }) => (ref ? [this.#home.get(ref)] : [])));
-    for (const note of from) if (note) this.thread(note, id, '', 'view');
+    this.#tie(made, id);
     return id;
+  }
+
+  /** Threads to something from the notes whose lines it shows. */
+  #tie(rows: readonly MathRow[], id: string): void {
+    const from = new Set(rows.flatMap(({ ref }) => (ref ? [this.#home.get(ref)] : [])));
+    for (const note of from) if (note) this.thread(note, id, '', 'view');
   }
 
   #row(row: Row, before: readonly MathRow[]): MathRow {

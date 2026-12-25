@@ -127,6 +127,10 @@ These also collapse a family (or a list) into one value: `mean`, `max`, `min`, `
 These turn a family into another family of the same length: `cumsum` (running total), `diff`
 (change to the next member).
 
+And these take everything that runs as one list, or the list they are given: `sort`, `reverse`,
+`shuffle` and `hist(c_j, 20)`, which says how many values fall in each of 20 equal bins. On a plane
+a histogram stands over the values it has counted.
+
 ---
 
 ## 4. Nudges are real
@@ -169,6 +173,9 @@ nudge is nudged.**
 | `lim_{h->0} ((2+h)^3 - 2^3)/h` | 12 |
 | `lim_{x->1} sin(pi x)/(x^2 - 1)` | -π/2 |
 | `grad f(1, 2)` with `f(x,y) = x^2 y` | (4, 1) |
+| `grad L((1, 2))` with `L(w) = w . w + 3 w_1` | (5, 4): one slope for each entry of `w` |
+| `grad L(W)` with `L(M) = \|M (1, 2) - (0, 1)\|^2` and `W = [1, 2; 3, 4]` | `[10, 20; 20, 40]`: a matrix has slopes in its own shape |
+| `∂F/∂v ((1, 0))` with `F(v) = (v_1^2 v_2, 5 v_1)` | `[0, 1; 5, 0]`: how each number moves with each entry |
 
 **Somewhere in particular.** What stands in brackets after a slope is where to look, and a bar
 says it for any expression. With something above it, a bar says how much grows in between.
@@ -351,6 +358,10 @@ A function of several numbers accepts a vector: if `L(x, y)` then `L(w)` works f
 A name that has no value is not an error. The line stays open, and if it can be simplified
 as a formula, it is (`d/dx x^3` gives `3x^2`). The board suggests giving the name a value or
 letting it run.
+
+A drawing never stays empty without a word. What cannot be worked out anywhere on it says why
+(`sort(x)` on a plane, where `x` is a number), and so does what has no place there: a function of three numbers on two
+axes, or one that gives a matrix.
 
 **Numbers that are no ordinary number** are told apart:
 

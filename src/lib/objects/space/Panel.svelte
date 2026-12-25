@@ -65,6 +65,7 @@
   rows={object.rows}
   onchange={(rows, label) => update({ rows }, label)}
   {looks}
+  unseen={(line) => live.unseen(line, object.names)}
   hint="z=x^2-y^2"
 />
 

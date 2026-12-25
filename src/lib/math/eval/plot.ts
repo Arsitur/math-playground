@@ -55,7 +55,8 @@ export function plotted(world: World, entry: Entry, proc: Proc, slots: readonly 
   };
 }
 
-const PROBES = [0.7, 1.3, -0.6, 3.1, -2.2, 0.1, 1, 0, 25];
+/** Numbers to try something with. Few things are undefined at all of them. */
+export const PROBES = [0.7, 1.3, -0.6, 3.1, -2.2, 0.1, 1, 0, 25];
 
 /** What kind of thing comes out: the value at the first place where there is one. */
 export function sampleOf(f: Plotted, inputs: number, near?: readonly [number, number]): Value {

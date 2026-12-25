@@ -37,7 +37,7 @@ const RESULTS: readonly (readonly [Kind, string])[] = [
   ['number', 'dot norm det trace rank area length argmax entropy crossentropy similarity mse angle'],
   ['vector', 'unit proj row column solve softmax onehot center point'],
   ['matrix', 'inv transpose rref identity rotation diag outer eigenvectors'],
-  ['list', 'sort reverse cumsum diff hist shuffle eigenvalues kernel']
+  ['list', 'sort reverse hist shuffle eigenvalues kernel']
 ];
 const RESULT = new Map(RESULTS.flatMap(([kind, names]) => names.split(' ').map((n) => [n, kind])));
 
@@ -182,8 +182,10 @@ export function kindOf(
       if (entry) return node.maybe && args.length === 1 ? times(of(node.f), args[0]) : undefined;
       const known = builtin(called);
       if (!known) return undefined;
-      if (RESULT.has(called)) return RESULT.get(called);
       const [first] = args;
+      // the running total of numbers is a number for each of them
+      if (known.how === 'scan') return first;
+      if (RESULT.has(called)) return RESULT.get(called);
       if (first === 'complex' && PARTS.has(called)) return 'number';
       if (known.how === 'each') return args.find((kind) => kind !== 'number') ?? (args.includes(undefined) ? undefined : 'number');
       if (known.how === 'fold') {
@@ -200,7 +202,8 @@ export function kindOf(
 
 /**
  * Whether a formula with numbers for these names would be wrong for arrows: with a matrix `A`,
- * `Av` is a matrix for a number `v`, and an arrow for an arrow.
+ * `Av` is a matrix for a number `v`, and an arrow for an arrow. And `w · (1, 2)` is an arrow for a
+ * number `w`, and a number for an arrow.
  */
 export function isAboutArrows(node: Node, line: Line, names: Names, open: readonly string[]): boolean {
   const arrows = open.filter(isLikeVector);
@@ -215,6 +218,7 @@ export function isAboutArrows(node: Node, line: Line, names: Names, open: readon
   let found = false;
   walk(node, (n) => {
     if (asNumber(n) === 'matrix' && asArrow(n) === 'vector') found = true;
+    if (n.k === 'bin' && n.op === 'dot' && asNumber(n) === 'vector' && asArrow(n) === 'number') found = true;
     return !found;
   });
   return found;

@@ -110,7 +110,9 @@ class Opinion {
       }
       case 'fn': {
         const x = go(e.a);
-        return e.fn === 'square' ? x * x : Math[e.fn](x);
+        if (e.fn === 'square') return x * x;
+        // a slope is only known to so many digits, and the sine of a large one needs all of them
+        return Math.abs(x) < 1e4 ? Math[e.fn](x) : NaN;
       }
       case 'beside': {
         const [x, y] = [go({ k: 'name', name: e.name }), go(e.a)];

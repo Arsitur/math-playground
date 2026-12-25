@@ -60,11 +60,17 @@ export function strips(view: ViewOf<'strips'>, setting: Setting): Picture {
         x: isFlat ? left + w / 2 : h[i] < 0 ? left : left + w,
         y: isFlat ? (h[i] < 0 ? top + tall : top) : top + tall / 2,
         off: 12,
-        says: [
-          [axis.name, x[i]],
-          [setting.name ?? names[isFlat ? 1 : 0], h[i]],
-          ['area', h[i] * axis.step]
-        ]
+        says: view.counts
+          ? [
+              ['from', x[i]],
+              ['to', x[i] + axis.step],
+              ['values', h[i]]
+            ]
+          : [
+              [axis.name, x[i]],
+              [setting.name ?? names[isFlat ? 1 : 0], h[i]],
+              ['area', h[i] * axis.step]
+            ]
       };
     },
     covers(px, py) {

@@ -13,7 +13,9 @@ import {
   matrix,
   vector,
   type FnValue,
-  type Value
+  type Matrix,
+  type Value,
+  type Vector
 } from '../value';
 
 /** Small things compiled code does with values. */
@@ -105,9 +107,33 @@ export function eachEntry(
 const partOf = (x: Value, which: 're' | 'im'): number =>
   isComplex(x) ? x[which] : typeof x === 'number' ? (which === 're' ? x : 0) : NaN;
 
-export function slopeOf(f: (x: number) => Value, at: Value, order: number): Value {
+export function slopeOf(f: (x: Value) => Value, at: Value, order: number): Value {
+  if (isVector(at) || isMatrix(at)) return slopesOf(f, at, order);
   const x = plainNumber(at);
   return eachEntry(f(x), f, (g) => derivative(g, x, order));
+}
+
+/**
+ * How `f` changes with each entry of a vector or a matrix. For a number that depends on it these
+ * are as many numbers in the same shape, and for a vector the table of `∂f_a/∂x_b`.
+ */
+function slopesOf(f: (x: Value) => Value, at: Vector | Matrix, order: number): Value {
+  if (order > 1) {
+    throw new MathError('With a vector, only the first derivative works. Take its entries one by one.');
+  }
+  const entries = isVector(at) ? at.v : at.d;
+  const like = (all: readonly number[]): Value =>
+    isVector(at) ? vector(all, true) : matrix(at.rows, at.cols, all);
+  const slopes = Array.from(entries, (x, k) =>
+    slopeOf((u) => f(like(Array.from(entries, (was, i) => (i === k ? plainNumber(u) : was)))), x, 1)
+  );
+  if (slopes.every((s) => typeof s === 'number')) return like(slopes);
+  const n = isVector(slopes[0]) ? slopes[0].v.length : 0;
+  if (!isVector(at) || !n || !slopes.every((s) => isVector(s) && s.v.length === n)) {
+    throw new MathError('This has too many directions for one table. Take its entries one by one.');
+  }
+  const rows = Array.from({ length: n }, (_, a) => slopes.map((s) => (s as Vector).v[a]));
+  return matrix(n, slopes.length, rows.flat());
 }
 
 export function integralOf(f: (x: number) => Value, a: number, b: number): Value {

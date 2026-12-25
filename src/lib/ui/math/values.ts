@@ -22,12 +22,20 @@ const SIDE = 4;
 /** With more entries than this they are only there to be glanced at. */
 const FEW = 9;
 
-/** The same as `valueLatex` with less of a list in it, or undefined when there is no shorter way. */
-export function shortLatex(value: Value): string | undefined {
+/** The same as `valueLatex` with less and less of it, as long as there is a shorter way. */
+export function shorterLatex(value: Value): string[] {
+  if (isMatrix(value)) {
+    const { cols } = value;
+    const fewer = [3, 2].filter((most) => cols > most);
+    return fewer.map((most) => {
+      const first = Array.from({ length: most - 1 }, (_, c) => c);
+      return matrixLatex(value, digitsOf(value), [...first, null, cols - 1]);
+    });
+  }
   const parts = isList(value) ? value.items : isVector(value) && !value.col ? value.v : [];
-  if (parts.length <= FEWER + 1) return undefined;
+  if (parts.length <= FEWER + 1) return [];
   const [open, close] = isList(value) ? '[]' : '()';
-  return `\\left${open}${inRow(parts, (v) => valueLatex(v, 5), FEWER)}\\right${close}`;
+  return [`\\left${open}${inRow(parts, (v) => valueLatex(v, 5), FEWER)}\\right${close}`];
 }
 
 /** `1, 4, 9, 16, 25, …`: how a sequence begins. All of it when it ends soon. */
@@ -51,7 +59,7 @@ export function valueLatex(value: Value, digits?: number): string {
     }
     return `\\left(${inRow(value.v, show)}\\right)`;
   }
-  if (isMatrix(value)) return matrixLatex(value, digits ?? (value.d.length > FEW ? 3 : 5));
+  if (isMatrix(value)) return matrixLatex(value, digits ?? digitsOf(value));
   if (isList(value)) return `\\left[${inRow(value.items, show)}\\right]`;
   if (isFn(value)) return '\\text{a function}';
   return `\\text{${countOf([value])}}`;
@@ -60,8 +68,14 @@ export function valueLatex(value: Value, digits?: number): string {
 /** Whether not all of a matrix is written out. */
 export const isCut = ({ rows, cols }: Matrix): boolean => Math.max(rows, cols) > SIDE + 1;
 
-function matrixLatex({ rows, cols, d }: Matrix, digits: number): string {
-  const across = cut(Array.from({ length: cols }, (_, c) => c), SIDE, null);
+const digitsOf = ({ d }: Matrix): number => (d.length > FEW ? 3 : 5);
+
+/** `across`: the columns that are written, and null for those that are left out. */
+function matrixLatex(
+  { rows, cols, d }: Matrix,
+  digits: number,
+  across = cut(Array.from({ length: cols }, (_, c) => c), SIDE, null)
+): string {
   const row = (r: number): string =>
     across.map((c) => (c === null ? '\\cdots' : numberLatex(d[r * cols + c], digits))).join('&');
   const gap = across.map((c) => (c === null ? '\\ddots' : '\\vdots')).join('&');

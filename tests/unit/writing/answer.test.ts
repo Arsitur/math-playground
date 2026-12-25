@@ -116,7 +116,9 @@ describe('what is said about a line', () => {
     const terms = (n: number) => list(Array.from({ length: n }, (_, k) => k * k));
     const sequence = (n: number, more = {}) => ok({ kind: 'sequence', name: 'a', value: terms(n), ...more });
     expect(said(sequence(8))).toBe('= $0,\\,1,\\,4,\\,9,\\,16,\\,\\ldots$');
-    expect(answersOf(sequence(8))).toMatchObject([{ short: '0,\\,1,\\,4,\\,\\ldots' }]);
+    expect(answersOf(sequence(8))).toMatchObject([
+      { shorter: ['0,\\,1,\\,4,\\,\\ldots', '0,\\,1,\\,\\ldots', '0,\\,\\ldots'] }
+    ]);
     const notes = ['undefined after a₂'];
     expect(said(sequence(3, { notes }))).toBe('= $0,\\,1,\\,4$ | undefined after a₂');
   });
@@ -130,12 +132,17 @@ describe('what is said about a line', () => {
     expect(math(open(['x'], { exact: '3x^{2}' }))).toEqual([{ k: 'math', sign: '=', latex: '3x^{2}' }]);
     const long = [0.6, 2.66667, 1.375, 1.72727, 1.62036];
     expect(math(ok({ value: list(long) }))).toMatchObject([
-      { short: '\\left[0.6,\\,2.6667,\\,\\ldots,\\,1.6204\\right]' }
+      { shorter: ['\\left[0.6,\\,2.6667,\\,\\ldots,\\,1.6204\\right]'] }
     ]);
     expect(math(ok({ value: vector(long) }))).toMatchObject([
-      { short: '\\left(0.6,\\,2.6667,\\,\\ldots,\\,1.6204\\right)' }
+      { shorter: ['\\left(0.6,\\,2.6667,\\,\\ldots,\\,1.6204\\right)'] }
     ]);
-    expect(math(ok({ value: list([1, 2, 3, 4]) }))[0]).toHaveProperty('short', undefined);
+    expect(math(ok({ value: list([1, 2, 3, 4]) }))[0]).not.toHaveProperty('shorter');
+    const wide = matrix(1, 6, [1, 2, 3, 4, 5, 6]);
+    expect(math(ok({ value: wide }))[0]).toMatchObject({
+      latex: '\\begin{bmatrix}1&2&3&\\cdots&6\\end{bmatrix}',
+      shorter: ['\\begin{bmatrix}1&2&\\cdots&6\\end{bmatrix}', '\\begin{bmatrix}1&\\cdots&6\\end{bmatrix}']
+    });
   });
 
   it('judges claims', () => {
@@ -149,6 +156,9 @@ describe('what is said about a line', () => {
   });
 
   it('leaves out what the line says itself', () => {
+    const points = list([vector([1, 2]), vector([3, 4])]);
+    const written = 'P=\\left\\lbrack\\left(1,2\\right),\\left(3,4\\right)\\right\\rbrack';
+    expect(said(ok({ value: points }), { src: written })).toBe('');
     const v = { value: 0.5, exact: '\\frac{1}{2}' };
     expect(said(ok(v), { src: 'h=\\frac{1}{2}' })).toBe('= 0.5');
     expect(said(ok(v), { src: '\\frac{1}{4}+\\frac{1}{4}' })).toBe('= $\\frac{1}{2}$ | ≈ 0.5');

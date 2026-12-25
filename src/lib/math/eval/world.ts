@@ -32,6 +32,7 @@ import { Scopes } from './scopes';
 import { tokensOf } from './tokens';
 import { plainNumber } from './values';
 import { viewsOf } from './views';
+import { unseenOf } from './mistake';
 
 /** What a name meant to somebody who looked it up from this line. */
 interface Lookup {
@@ -158,6 +159,12 @@ export class World implements Host {
     if (!info) return [];
     const axes = names ?? this.lines.get(id)!.line.coords ?? ['x', 'y'];
     return this.answer(info, `view ${axes}`, () => viewsOf(this, info, axes), []);
+  }
+
+  /** Why there is nothing to see in it there, when somebody could wonder. */
+  unseen(id: string, names: readonly string[]): string | undefined {
+    const info = this.shown(id);
+    return info && this.answer(info, `unseen ${names}`, () => unseenOf(this, info, names), undefined);
   }
 
   /** Names for the axes of a drawing made for this line alone; three when it needs space. */
