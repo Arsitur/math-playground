@@ -174,6 +174,9 @@ function solved(name: string, places: readonly Place[], isAll: boolean): Verdict
   };
 }
 
+/** Fewer values than this say nothing about all the others. */
+const FEW = 40;
+
 /** More pieces than this are no longer an answer. */
 const MOST_STRETCHES = 3;
 
@@ -192,6 +195,9 @@ function alongTheLine(claim: Claim, trial: Trial, course: Course, exact: Place[]
   }
   const wrong = firstWrong(claim, trial);
   if (!stretches.length) {
+    // it takes many places to find a solution, and some to say that there may be none
+    const isUnsure = course.isShort && (op === '=' || trial.defined < FEW);
+    if (isUnsure) return { is: 'unknown', say: 'no solution found yet, this takes long' };
     if (op === '=') return { is: 'never', by: 'test', say: 'no solution found' };
     if (wrong) return notOnce(claim, trial, wrong);
     return { is: 'never', by: 'test', say: 'never true where it was tried' };

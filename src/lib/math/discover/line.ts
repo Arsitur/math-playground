@@ -22,6 +22,8 @@ export interface Course {
   readonly between: readonly Sign[];
   /** There was no time to find out where exactly it changes. */
   readonly isVague: boolean;
+  /** There was no time to look everywhere. */
+  readonly isShort: boolean;
 }
 
 interface Look {
@@ -67,6 +69,7 @@ interface Mark extends Stop {
 class Walk {
   private tolerance = EXACT;
   private isVague = false;
+  private isShort = false;
 
   constructor(
     private readonly run: (x: number) => Outcome,
@@ -75,7 +78,7 @@ class Walk {
 
   course(): Course {
     const samples = this.settled(this.withDips(this.samples()));
-    if (!samples.length) return { stops: [], between: [undefined], isVague: true };
+    if (!samples.length) return { stops: [], between: [undefined], isVague: true, isShort: true };
     const marks: Mark[] = [];
     samples.forEach((p, i) => {
       const inner: Mark[] = [];
@@ -91,7 +94,7 @@ class Walk {
       stops.push({ x, sign });
       between.push(after);
     }
-    return { stops, between, isVague: this.isVague };
+    return { stops, between, isVague: this.isVague, isShort: this.isShort };
   }
 
   private at(x: number, tolerance = this.tolerance): Sample {
@@ -111,7 +114,10 @@ class Walk {
     const out = new Map<number, Sample>();
     for (const x of equal) out.set(x, { ...this.at(x), gap: 0, sign: 0 });
     for (const x of [...around(equal), ...PLACES]) {
-      if (isPast(0.5)) break;
+      if (isPast(0.5)) {
+        this.isShort = true;
+        break;
+      }
       if (!out.has(x) && !equal.some((c) => isNext(x, c))) out.set(x, this.at(x));
     }
     const all = [...out.values()].sort((a, b) => a.x - b.x);

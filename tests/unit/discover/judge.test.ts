@@ -1,4 +1,4 @@
-import { describe, expect, test } from 'vitest';
+import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { CmpOp, Node } from '../../../src/lib/math/ast';
 import { freeNames } from '../../../src/lib/math/cas';
 import { judge } from '../../../src/lib/math/discover';
@@ -267,6 +267,37 @@ describe('while something is dragged', () => {
     // counted and not timed: the computer may be busy with something else
     expect(asked).toBeLessThan(60);
     expect(found.say).not.toBe('');
+  });
+});
+
+describe('on a clock that is set by hand', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  /** What is said about sin(x) = right when every value takes `usual` ms, and one of them `once`. */
+  function said(op: CmpOp, right: number, usual: number, once = usual, which = 30): Verdict {
+    let now = 0;
+    let asked = 0;
+    vi.spyOn(performance, 'now').mockImplementation(() => now);
+    const left = ([x]: readonly number[]): number => {
+      now += ++asked === which ? once : usual;
+      return Math.sin(x);
+    };
+    return judge({ op, left, right: () => right, names: ['x'] });
+  }
+
+  test('who had no time to look everywhere does not say that there is nothing', () => {
+    expect(said('=', 7, 0.001)).toMatchObject({ is: 'never', say: 'no solution found' });
+    const unsure = { is: 'unknown', say: 'no solution found yet, this takes long' };
+    for (const usual of [1, 5, 50, 1000]) expect(said('=', 7, usual), `${usual} ms each`).toEqual(unsure);
+    // a few dozen places are something, when they all say the same
+    expect(said('>', 7, 0.1)).toMatchObject({ is: 'never', by: 'test' });
+    expect(said('>', 7, 1000)).toEqual(unsure);
+  });
+
+  test('a computer that is busy for a moment is not a slow formula', () => {
+    for (let which = 1; which < 60; which++) {
+      expect(said('=', 0.3, 0.001, 60, which), `at value ${which}`).toMatchObject({ is: 'sometimes' });
+    }
   });
 });
 

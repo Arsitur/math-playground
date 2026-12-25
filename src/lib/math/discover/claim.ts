@@ -68,9 +68,12 @@ const HOLDS: Readonly<Record<CmpOp, (sign: number) => boolean>> = {
 
 /** Trying may cost this many evaluations. */
 const MOST_TRIES = 6000;
-/** Fewer than this say little. They get more time, because a computer can be busy with other things. */
+/** Fewer than this say little. */
 const ENOUGH = 40;
+/** It takes this many times as long when a computer is busy with other things. */
 const MORE_TIME = 6;
+/** How many times as long as the ones before a try may take. After that it was not the claim. */
+const LONGER = 10;
 
 /** Puts numbers into a claim, until that has taken long enough. */
 export class Trial {
@@ -80,6 +83,8 @@ export class Trial {
   defined = 0;
   private tries = 0;
   private readonly started = performance.now();
+  /** Milliseconds that went into trying. */
+  private spent = 0;
   /** Yes or no is all there is to say, as for `x in [0, 3]`: no gap to follow. */
   private isYesOrNo = false;
 
@@ -92,8 +97,8 @@ export class Trial {
   /** Whether this share of what there is to spend has been spent. */
   isPast(share: number): boolean {
     if (this.tries >= share * MOST_TRIES) return true;
-    const patience = this.tries < share * ENOUGH ? MORE_TIME * this.patience : this.patience;
-    return performance.now() - this.started > share * patience;
+    if (performance.now() - this.started > share * MORE_TIME * this.patience) return true;
+    return this.tries >= share * ENOUGH && this.spent > share * this.patience;
   }
 
   holds(sign: Sign): boolean {
@@ -102,6 +107,8 @@ export class Trial {
   }
 
   run(at: readonly number[]): Outcome {
+    const before = performance.now();
+    const usual = this.spent / (this.tries || 1);
     this.tries++;
     let left: Value = NaN;
     let right: Value = NaN;
@@ -115,6 +122,8 @@ export class Trial {
       if (!(e instanceof MathError) && !(e instanceof RangeError)) throw e;
       this.problem ??= e instanceof MathError ? e.message : 'This is too much to work out.';
       return { at, left, right, gap: NaN, size: 0 };
+    } finally {
+      this.spent += Math.min(performance.now() - before, LONGER * usual + 0.1);
     }
   }
 
