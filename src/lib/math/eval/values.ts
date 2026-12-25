@@ -1,5 +1,5 @@
 import { flatName, type Node } from '../ast';
-import { derivative, integral, zeros } from '../num/calculus';
+import { derivative, integral, Routine, timesDoubted, zeros } from '../num/calculus';
 import { lower } from '../num/complex';
 import { truthy } from '../num/ops';
 import {
@@ -111,7 +111,10 @@ const MOST_KNOWN = 20_000;
 
 function remembering(f: (x: number) => Value): (x: number) => Value {
   const known = new Map<number, Value>();
+  let doubted = timesDoubted();
   return (x) => {
+    if (doubted !== timesDoubted()) known.clear();
+    doubted = timesDoubted();
     let y = known.get(x);
     if (y !== undefined) return y;
     y = f(x);
@@ -152,8 +155,10 @@ function slopesOf(f: (x: Value) => Value, at: Vector | Matrix, order: number): V
   return matrix(n, slopes.length, rows.flat());
 }
 
-export function integralOf(f: (x: number) => Value, a: number, b: number): Value {
-  return eachEntry(f(somewhereIn(a, b)), f, (g) => integral(g, a, b));
+/** `routines`: what is remembered about it from one time to the next, for every entry by itself. */
+export function integralOf(f: (x: number) => Value, a: number, b: number, routines: Routine[]): Value {
+  let k = 0;
+  return eachEntry(f(somewhereIn(a, b)), f, (g) => integral(g, a, b, (routines[k++] ??= new Routine())));
 }
 
 export function limitOf(

@@ -1,6 +1,6 @@
 import type { Node } from '../ast';
 import { tick } from '../clock';
-import { series as endless } from '../num/calculus';
+import { alone, series as endless } from '../num/calculus';
 import { Total } from '../num/total';
 import { TooMany, type Value } from '../value';
 import { MOST_PIECES } from './axis';
@@ -154,14 +154,18 @@ class KeptPartial implements Kept {
     if (Number.isNaN(n)) return NaN;
     if (n === 0) return this.op === 'sum' ? 0 : 1;
     if (n === Infinity) return toInfinity(this.op, (k) => numberAt(this.at(k), 0), this.from, to);
+    if (this.totals.length < n) alone(() => this.addUpTo(n));
+    return this.totals[n - 1];
+  }
+
+  private addUpTo(n: number): void {
     const { totals, pile } = this;
-    if (totals.length < n) this.c.host.spend(n - totals.length);
+    this.c.host.spend(n - totals.length);
     while (totals.length < n) {
       tick();
       pile.add(this.at(this.from + totals.length));
       totals.push(pile.total);
     }
-    return totals[n - 1];
   }
 
   numberUpTo(to: number): number {

@@ -10,7 +10,12 @@ import {
   type Node
 } from '../ast';
 import { builtin } from '../names';
-import { integral as area, limit as limitAt, limitOfTerms as limitWhenCounting } from '../num/calculus';
+import {
+  integral as area,
+  limit as limitAt,
+  limitOfTerms as limitWhenCounting,
+  Routine
+} from '../num/calculus';
 import { entry as entryOf } from '../num/ops';
 import { isMatrix, isVector, MathError, vector, type Value } from '../value';
 import { arithmetic } from './arithmetic';
@@ -328,21 +333,25 @@ export function integral(c: Compiler, node: Integral, env: Env): Code {
   const slot = env.frame.slot();
   const inside = withName(env, v, slot);
   const body = c.code(c.applied(node.body, inside), inside);
+  const along = c.along(body, slot);
+  const routines = [new Routine()];
   const run: Run = (w) => {
     const a = plainNumber(from.run(w));
     const b = plainNumber(to.run(w));
+    const quick = along(w);
+    if (quick) return area(quick, a, b, routines[0]);
     const f = (u: number) => {
       w[slot] = u;
       return body.run(w);
     };
-    return integralOf(f, a, b);
+    return integralOf(f, a, b, routines);
   };
   let js: Js | undefined;
   if (numeric(from, to, body)) {
     const f = `(v${slot})=>{${body.js!.pre}return ${body.js!.out}}`;
     js = {
       pre: from.js!.pre + to.js!.pre,
-      out: `${c.w.hold(area)}(${f},${from.js!.out},${to.js!.out})`
+      out: `${c.w.hold(area)}(${f},${from.js!.out},${to.js!.out},${c.w.hold(routines[0])})`
     };
   }
   return c.keep(mix([from, to, c.without([slot], body)], run, js), env.frame);

@@ -22,14 +22,16 @@ const better = (a: Guess, b: Guess): Guess => (b.error < a.error ? b : a);
  * The best guess for the limit of `s`, whose entries come from steps that halve every time. Works
  * for a remainder like c h + d h² + …, for one like h^a (c + d h + …) with any a > 0, and for
  * mixtures. Early entries may be useless, late ones may be noisy: every stretch is considered.
+ * `upToLast`: only those that go up to the last entry, because nothing is wrong with that one. When
+ * it does not go on as before, then something new has begun.
  */
-export function heading(s: readonly number[]): Guess {
+export function heading(s: readonly number[], upToLast = false): Guess {
   if (s.length < 3) return LOST;
-  let best = better(eliminate(s, 0.5, 0.5), eliminate(s, 0.25, 0.25));
-  best = better(best, wynn(s));
+  let best = better(eliminate(s, 0.5, 0.5, upToLast), eliminate(s, 0.25, 0.25, upToLast));
+  best = better(best, wynn(s, upToLast));
   const first = firstFactor(s);
   if (first > 0 && first < 0.9999 && Math.abs(first - 0.5) > 1e-6) {
-    best = better(best, eliminate(s, first, 0.5));
+    best = better(best, eliminate(s, first, 0.5, upToLast));
   }
   return best;
 }
@@ -58,7 +60,7 @@ function rounding(s: readonly number[], m: number, value: number): number {
  * Richardson: takes out a remainder that shrinks by `factor`, then one that shrinks by `next`
  * times that, and so on.
  */
-function eliminate(s: readonly number[], factor: number, next: number): Guess {
+function eliminate(s: readonly number[], factor: number, next: number, upToLast = false): Guess {
   let best = LOST;
   let before = s;
   let r = factor;
@@ -67,7 +69,7 @@ function eliminate(s: readonly number[], factor: number, next: number): Guess {
     for (let n = 1; n < before.length; n++) {
       now[n - 1] = before[n] + ((before[n] - before[n - 1]) * r) / (1 - r);
     }
-    for (let n = 2; n < now.length; n++) {
+    for (let n = upToLast ? now.length - 1 : 2; n < now.length; n++) {
       const apart = spread(now, n, before[n + 1]);
       if (!(apart < best.error)) continue;
       const error = Math.max(apart, rounding(s, n + j, now[n]));
@@ -79,7 +81,7 @@ function eliminate(s: readonly number[], factor: number, next: number): Guess {
 }
 
 /** Wynn's epsilon algorithm: any mix of remainders that shrink by constant factors. */
-export function wynn(s: readonly number[]): Guess {
+export function wynn(s: readonly number[], upToLast = false): Guess {
   let best = LOST;
   let older: readonly number[] = new Array<number>(s.length + 1).fill(0);
   let old = s;
@@ -88,7 +90,7 @@ export function wynn(s: readonly number[]): Guess {
     const now = new Array<number>(old.length - 1);
     for (let n = 0; n + 1 < old.length; n++) now[n] = older[n + 1] + 1 / (old[n + 1] - old[n]);
     if (k % 2 === 0) {
-      for (let n = 2; n < now.length; n++) {
+      for (let n = Math.max(2, upToLast ? now.length - 1 : 2); n < now.length; n++) {
         const apart = spread(now, n, guesses[n + 2]);
         if (!(apart < best.error)) continue;
         const error = Math.max(apart, rounding(s, n + k, now[n]));

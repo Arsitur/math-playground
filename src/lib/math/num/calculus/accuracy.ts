@@ -10,33 +10,73 @@ const ROUGH = 1e-10;
 /** An area inside another one has to be better than that, or it looks like noise from there. */
 const INSIDE = 1 / 64;
 
-let room = FINE;
-/** How many areas are being worked out inside each other. */
-let depth = 0;
+/** The one that all the others are inside of. */
+export interface Outermost {
+  /** Short cuts that do not do for what is inside of it. */
+  readonly unfit: Set<unknown>;
+}
 
-function using<T>(next: number, run: () => T, deeper = 0): T {
-  const before = room;
-  room = next;
-  depth += deeper;
+interface Work {
+  room: number;
+  /** How many areas are being worked out inside each other. */
+  depth: number;
+  outermost?: Outermost;
+}
+
+let now: Work = { room: FINE, depth: 0 };
+
+function using<T>(next: Work, run: () => T): T {
+  const before = now;
+  now = next;
   try {
     return run();
   } finally {
-    room = before;
-    depth -= deeper;
+    now = before;
   }
 }
 
 /** For everything that is only looked at. */
-export const roughly = <T>(run: () => T): T => using(ROUGH, run);
+export const roughly = <T>(run: () => T): T => using({ ...now, room: ROUGH }, run);
 
-/** For what is kept, and for whoever compares numbers that are nearly the same, like slopes and limits. */
-export const precisely = <T>(run: () => T): T => (room === FINE ? run() : using(FINE, run));
+/** For whoever compares numbers that are nearly the same, like slopes and limits. */
+export const precisely = <T>(run: () => T): T => (now.room === FINE ? run() : using({ ...now, room: FINE }, run));
+
+/** For what is kept. It has nothing to do with whoever happens to be the first to ask for it. */
+export const alone = <T>(run: () => T): T => using({ room: FINE, depth: 0 }, run);
 
 /** Works out an area, and says how far off it may be. */
 export const measuring = <T>(run: (room: number) => T): T => {
-  const own = room;
-  return using(Math.max(FINE, own * INSIDE), () => run(own), 1);
+  const { room, depth } = now;
+  return using({ ...now, room: Math.max(FINE, room * INSIDE), depth: depth + 1 }, () => run(room));
 };
 
 /** Whether the area that is being worked out is a value of another one's function. */
-export const isInside = (): boolean => depth > 1;
+export const isInside = (): boolean => now.depth > 1;
+
+export const outermost = (): Outermost | undefined => now.outermost;
+
+/** A short cut was wrong, and so may be everything that was worked out with it. */
+class Unfit extends Error {}
+
+let doubts = 0;
+/** Goes up when values that were worked out before may be wrong. */
+export const timesDoubted = (): number => doubts;
+
+/** Does without this short cut from now on, and begins again with the outermost area. */
+export function doubt(cut: unknown): never {
+  now.outermost?.unfit.add(cut);
+  doubts++;
+  throw new Unfit();
+}
+
+/** Works out an area that is not inside of any other. */
+export function begin<T>(run: () => T): T {
+  const outermost: Outermost = { unfit: new Set() };
+  for (;;) {
+    try {
+      return using({ ...now, outermost }, run);
+    } catch (e) {
+      if (!(e instanceof Unfit)) throw e;
+    }
+  }
+}

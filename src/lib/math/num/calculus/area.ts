@@ -7,7 +7,7 @@
  */
 
 import { beat } from '../../clock';
-import { closeBy, jitter } from './digits';
+import { closeBy, jitter, stairs } from './digits';
 
 type Fn = (x: number) => number;
 
@@ -48,6 +48,8 @@ export interface Work {
   /** Not defined somewhere on the way, or without an end. */
   lost: boolean;
   jumps: number;
+  /** Where some of them are. */
+  places: number[];
   /** How many stretches were taken as they are, because the digits of f have run out there. */
   noise: number;
   /** The part of the error that comes from that, and that no closer look would make any smaller. */
@@ -70,8 +72,18 @@ export const DOWN = 2;
 export const LEFT = 1;
 export const RIGHT = 2;
 
-/** From a singular point to `width` further, to the right for sign 1. Null without an area. */
-export type Singular = (f: Fn, at: number, sign: number, width: number, w: Work) => Part | null;
+/**
+ * From a singular point to `width` further, to the right for sign 1. Null without an area. `reach`:
+ * how far away from the point f may still be looked at.
+ */
+export type Singular = (
+  f: Fn,
+  at: number,
+  sign: number,
+  width: number,
+  w: Work,
+  reach: number
+) => Part | null;
 
 interface Stretch extends Part {
   l: number;
@@ -91,6 +103,8 @@ export class Area implements Part {
   far = 0;
   /** How far off a single value may be, as a part of itself, because its place had to be rounded. */
   grain = 0;
+  /** So close to 0 that wide stairs are nothing but rounding, as in (e^x - 1 - x)/x². */
+  isNearZero = false;
   private sum = 0;
   private rest = 0;
   private readonly ys = new Float64Array(COUNT);
@@ -104,7 +118,9 @@ export class Area implements Part {
   constructor(
     private readonly f: Fn,
     private readonly work: Work,
-    private readonly singular: Singular
+    private readonly singular: Singular,
+    /** All of where f is asked for, when that is known. */
+    private readonly range?: readonly [number, number]
   ) {}
 
   get value(): number {
@@ -219,8 +235,8 @@ export class Area implements Part {
     const apart = spread > 0 ? (200 * Math.abs(fine - rough)) / spread : 0;
     const inside = spread * Math.min(1, apart * Math.sqrt(apart));
     // a jump between an end and the first place is seen by neither of them
-    let left = Math.abs(f(l + h * 1e-10) - first);
-    let right = Math.abs(f(r - h * 1e-10) - last);
+    let left = Math.abs(f(within(l, h)) - first);
+    let right = Math.abs(f(within(r, -h)) - last);
     if (!(left <= 1e-12 * abs)) left = this.edge(l, h, first, abs, left);
     if (!(right <= 1e-12 * abs)) right = this.edge(r, -h, last, abs, right);
     this.value1 = fine * h;
@@ -233,13 +249,34 @@ export class Area implements Part {
 
   /**
    * How much the value at an end really differs from the expected one. Next to a place like 0 in
-   * (1 - cos x)/x² the digits run out, which looks like a jump and is none.
+   * (1 - cos x)/x² the digits run out, which looks like a jump and is none. And at the place itself
+   * there is no value, or one that somebody has filled in.
    */
   private edge(end: number, h: number, expected: number, abs: number, off: number): number {
-    this.work.left -= 2;
-    if (Number.isFinite(this.f(end))) return off;
-    const nearby = Math.abs(this.f(end + h * 1e-3) - expected);
-    return nearby > 1e-3 * abs ? Math.min(nearby, abs) : 0;
+    const { f, work } = this;
+    work.left -= 2;
+    const nearby = Math.abs(f(end + h * 1e-3) - expected);
+    if (off !== off || !Number.isFinite(f(end))) return nearby > 1e-3 * abs ? Math.min(nearby, abs) : 0;
+    if (nearby > off / 2) return off;
+    // something smooth changes evenly on the way there, and next to a pole it never stops to do so
+    const isSudden = [5e-4, 1e-9].every((d) => {
+      const part = Math.abs(f(end + h * d) - expected) / off;
+      return part < 0.1 || part > 0.9;
+    });
+    if (!isSudden) return off;
+    // so it changes at some place, and that may only be where the last digits begin to do so
+    let l = within(end, h);
+    let r = end + h * 1e-3;
+    for (let k = 0; k < 60; k++) {
+      const m = l + (r - l) / (k < 8 ? 8 : 2);
+      if (m === l || m === r) break;
+      if (Math.abs(f(m) - expected) > off / 2) l = m;
+      else r = m;
+      work.left--;
+    }
+    if (!(Math.abs(f(r) - f(l)) > 0.3 * off)) return off;
+    const isLast = h > 0 ? this.isLast(l, r, [end, end + 2 * h]) : this.isLast(r, l, [end + 2 * h, end]);
+    return isLast ? 0 : off;
   }
 
   /** The value at a single point where there is none, from its neighbours. */
@@ -268,14 +305,14 @@ export class Area implements Part {
     const { ys, f } = this;
     const c = (l + r) / 2;
     const h = (r - l) / 2;
-    let before = f(l + h * 1e-10);
+    let before = f(within(l, h));
     let place = l;
     let all = 0;
     let most = 0;
     let gap: readonly [number, number] | null = null;
     for (let i = 0; i <= COUNT; i++) {
       const x = i < COUNT ? c + h * NODE[i] : r;
-      const y = i < COUNT ? ys[i] : f(r - h * 1e-10);
+      const y = i < COUNT ? ys[i] : f(within(r, -h));
       const change = Math.abs(y - before);
       if (change < Infinity) all += change;
       if (change > most) [most, gap] = [change, [place, x]];
@@ -293,11 +330,23 @@ export class Area implements Part {
     const first = ys[sign > 0 ? 0 : LAST];
     let span = 0;
     for (let i = 0; i < COUNT; i++) span = Math.max(span, Math.abs(ys[i] - first));
-    work.left -= 4;
     let most = 0;
-    for (let d = width / 2 ** 10; d > width / 2 ** 45; d /= 2 ** 10) {
-      const off = Math.abs(f(end + sign * d) - first);
-      if (off > 2 * span) most = Math.max(most, off * d);
+    const little = 1e-9 * Math.max(work.scale, this.abs1);
+    // not at 2⁻¹⁵ or the like, where 1 - cos x - x²/2 happens to be exactly 0
+    for (let d = width / 61.7; d > width / 2 ** 50; d /= 2 ** 6) {
+      const x = end + sign * d;
+      // the end itself says nothing: 1/√x is infinite there
+      if (x === end) break;
+      work.left--;
+      const y = f(x);
+      const off = Math.abs(y - first);
+      if (!(off > 2 * span && off * d > little)) continue;
+      work.left -= 15;
+      // where the digits have run out nearby values have nothing to do with each other, and then
+      // nothing closer to the end can be trusted either
+      const isFar = [0.99, 1.01].some((k) => !(Math.abs(f(end + k * sign * d) - y) < off / 2));
+      if (isFar || stairs(f, x, 0.0071 * sign * d) > off / 10) break;
+      most = Math.max(most, off * d);
     }
     return most;
   }
@@ -329,6 +378,8 @@ export class Area implements Part {
     }
     // something that small is a jump of one digit rather than a singular point: halving gets there
     if (alone >= 5 && error > 1e-6 * abs) {
+      const end = this.runsOut(l, r, 1) ? LEFT : this.runsOut(l, r, -1) ? RIGHT : 0;
+      if (end) return this.ending({ ...part, open: open | end });
       this.instead(abs, 0);
       this.beside(this.culprit(l, r), l, r);
       return;
@@ -429,15 +480,20 @@ export class Area implements Part {
       return noise;
     }
     if (!again) return 0;
-    let most = 0;
-    for (const place of WITHIN) {
-      const here = jitter(f, l + width * place, 1e-6 * width) * width;
-      work.left -= 7;
-      // infinite when one of the places is just where a pole is
-      if (!(here > 1e-3 * error && here < Infinity)) return 0;
-      most = Math.max(most, here);
+    const steps = this.isNearZero ? [1e-6, 1e-4, 1e-2] : [1e-6];
+    for (const step of steps) {
+      let most = 0;
+      const isEverywhere = WITHIN.every((place) => {
+        const look = step > 1e-6 ? stairs : jitter;
+        const here = look(f, l + width * place, step * width) * width;
+        work.left -= 8;
+        most = Math.max(most, here);
+        // infinite when one of the places is just where a pole is
+        return here > 1e-3 * error && here < Infinity;
+      });
+      if (isEverywhere && isReason(most)) return Math.min(error, most);
     }
-    return isReason(most) ? Math.min(error, most) : 0;
+    return 0;
   }
 
   /** The place with the largest value, of those that `measure` looks at. */
@@ -459,13 +515,18 @@ export class Area implements Part {
     const inside = (r - l) * 1e-9;
     let [yl, yr] = [f(l + inside), f(r - inside)];
     const all = Math.abs(yr - yl);
+    const around = [l, r] as const;
     const likely = simplest(l, r);
     if (likely > l && likely < r) {
       const near = Math.min(likely - l, r - likely) * 1e-7;
-      work.left -= 2;
-      if (Math.abs(f(likely + near) - f(likely - near)) > 0.9 * all) {
-        work.jumps++;
-        return likely;
+      const isWithin = (d: number) => Math.abs(f(likely + d) - f(likely - d)) > 0.9 * all;
+      work.left -= 4;
+      if (isWithin(near)) {
+        const next = 2 * EPS * Math.abs(likely);
+        if (!(near > next) || isWithin(next)) return this.isPole(likely) ? NaN : this.jumpAt(likely);
+        // not quite there: seen from 1, 1 - 1/50 is a little further away than 1/50
+        [l, r] = [likely - near, likely + near];
+        [yl, yr] = [f(l), f(r)];
       }
     }
     for (let i = 0; i < 80; i++) {
@@ -478,20 +539,54 @@ export class Area implements Part {
       else [l, yl] = [m, y];
       if (i === 5 && !(Math.abs(yr - yl) > 0.6 * all)) return NaN;
     }
-    if (!(Math.abs(yr - yl) > 0.3 * all) || this.isPole(r) || this.flickers(l, r)) return NaN;
-    work.jumps++;
-    return r;
+    const isJump = Math.abs(yr - yl) > 0.3 * all && !this.isLast(l, r, around) && !this.isPole(r);
+    return isJump && !this.flickers(l, r, around) ? this.jumpAt(r) : NaN;
   }
 
-  /** Whether f goes back and forth next to a jump, so that it is only the last digit that changes. */
-  private flickers(l: number, r: number): boolean {
+  /**
+   * Whether a jump is so close to an end that it is only where the last digit changes. 1/(1 - x) - 1
+   * is 0 up to 5 · 10⁻¹⁷, and (1 - cos x)/x² up to 10⁻⁸, where the first one of many stairs is.
+   */
+  private isLast(l: number, r: number, around: readonly [number, number]): boolean {
+    const { f, work } = this;
+    const [before, after] = [r - around[0], around[1] - l];
+    const all = around[1] - around[0];
+    const close = Math.min(before, after);
+    if (close < 1e-10 * all) return true;
+    if (close > 0.01 * all) return false;
+    work.left -= 60;
+    const much = Math.abs(f(r) - f(l)) / 10;
+    const [end, sign] = before < after ? [around[0], close] : [around[1], -close];
+    return [1.3, 1.6, 1.9, 2.2, 2.5, 2.8].some((k) => {
+      const d = k * sign;
+      // never the same steps, because they could be just as wide as the stairs are
+      return stairs(f, end + d, 0.031 * d) > much || jitter(f, end + d, 0.0071 * d) > much;
+    });
+  }
+
+  private jumpAt(x: number): number {
+    const { work } = this;
+    work.jumps++;
+    if (work.places.length < MOST_PLACES) work.places.push(x);
+    return x;
+  }
+
+  /**
+   * Whether f goes back and forth next to a jump, so that it is only the last digit that changes.
+   * `around`: where the jump was looked for. Next to 0 the stairs in (e^x - 1 - x)/x² are as wide as
+   * they are far away from it.
+   */
+  private flickers(l: number, r: number, around: readonly [number, number]): boolean {
     const { f, work } = this;
     const step = Math.max(r - l, 2 * EPS * Math.abs(r));
     const [yl, yr] = [f(l), f(r)];
-    work.left -= 8;
-    return [1, 32, 1024].some(
-      (k) => Math.abs(f(l - k * step) - yl) + Math.abs(f(r + k * step) - yr) > Math.abs(yr - yl) / 2
+    const height = Math.abs(yr - yl);
+    work.left -= 22;
+    const isNear = [1, 32, 1024].some(
+      (k) => Math.abs(f(l - k * step) - yl) + Math.abs(f(r + k * step) - yr) > height / 2
     );
+    const wide = 0.07 * Math.min(l - around[0], around[1] - r);
+    return isNear || (wide > step && !(jitter(f, l, -wide) + jitter(f, r, wide) < height / 10));
   }
 
   /**
@@ -568,15 +663,23 @@ export class Area implements Part {
 
   /** A stretch with one or two open ends, which do not matter when it has a pole of its own. */
   private ending({ l, r, abs, open }: Stretch): void {
+    const { work } = this;
     this.instead(abs, 0);
     const at = this.culprit(l, r);
-    const isEnd = isNext(at, l) || isNext(at, r);
-    if (!isEnd && this.isSharp(at, at - l > r - at ? l - at : r - at)) {
+    // there is no end to the numbers next to 0, and 1/√(x² + 10⁻⁴⁰) stops growing only down there
+    const isZero = (l === 0 || r === 0) && Math.abs(at) < 1e-9 * (r - l) && !this.isPole(at);
+    const isEnd = isZero || isNext(at, l) || isNext(at, r) || this.isRounding(at, l, r, open);
+    // only a jump a little before the end. When there are many, it is the end that they come from
+    const step = isEnd || work.jumps > 3 ? NaN : this.step(at, l, r);
+    if (step > l && step < r) {
+      this.settle(this.look(l, step, (open & LEFT) | RIGHT), 0, 0);
+      this.settle(this.look(step, r, LEFT | (open & RIGHT)), 0, 0);
+    } else if (!isEnd && this.isSharp(at, at - l > r - at ? l - at : r - at)) {
       const before = open & LEFT ? (l + at) / 2 : l;
       const after = open & RIGHT ? (at + r) / 2 : r;
       if (before > l) this.settle(this.look(l, before, LEFT), 0, 0);
-      this.towards(before, at, RIGHT);
-      this.towards(at, after, LEFT);
+      this.towards(before, at, RIGHT, r - l);
+      this.towards(at, after, LEFT, r - l);
       if (after < r) this.settle(this.look(after, r, RIGHT), 0, 0);
     } else if (open !== (LEFT | RIGHT)) this.towards(l, r, open);
     else {
@@ -586,14 +689,46 @@ export class Area implements Part {
     }
   }
 
+  /** Whether there are ever fewer digits towards l (`sign` 1), or towards r. */
+  private runsOut(l: number, r: number, sign: number): boolean {
+    const { f, work, grain } = this;
+    const width = r - l;
+    work.left -= 21;
+    const [far, near, close] = [0.4, 0.02, 0.001].map((part) => {
+      const x = sign > 0 ? l + part * width : r - part * width;
+      return jitter(f, x, closeBy(x, grain, 1e-4 * part * width)) / Math.abs(f(x));
+    });
+    return close > 1e-9 && close > 10 * near && near > 10 * far;
+  }
+
+  /** Whether it is only the last digits that change at a place, shortly before an open end. */
+  private isRounding(at: number, l: number, r: number, open: number): boolean {
+    const isOpen = at - l < r - at ? open & LEFT : open & RIGHT;
+    const near = 8 * EPS * Math.abs(at);
+    const [before, after] = [at - near, at + near];
+    if (!isOpen || !near || before <= l || after >= r || this.isPole(at)) return false;
+    const [yl, yr] = [this.f(before), this.f(after)];
+    const isJump = Math.abs(yr - yl) > 1e-9 * Math.max(Math.abs(yl), Math.abs(yr));
+    return isJump && this.isLast(before, after, [l, r]);
+  }
+
   /**
    * On both sides of a singular point between l and r. When it is next to one of them, then it is
    * there: whoever comes from the other side of that end cannot tell the difference either, and has
    * already counted what is in between.
    */
   private beside(at: number, l: number, r: number): void {
-    if (!isNext(at, l)) this.towards(l, isNext(at, r) ? r : at, RIGHT);
-    if (!isNext(at, r)) this.towards(isNext(at, l) ? l : at, r, LEFT);
+    if (!isNext(at, l)) this.towards(l, isNext(at, r) ? r : at, RIGHT, r - l);
+    if (!isNext(at, r)) this.towards(isNext(at, l) ? l : at, r, LEFT, r - l);
+  }
+
+  /** Where f jumps next to x, and is calm on both sides of that. NaN when it is something else. */
+  private step(x: number, l: number, r: number): number {
+    const near = 8 * EPS * Math.abs(x) || 1e-300;
+    const [a, b, c, d] = [-16, -1, 1, 16].map((k) => this.f(x + k * near));
+    const most = Math.abs(c - b) / 1000;
+    const isCalm = most > 0 && Math.abs(b - a) <= most && Math.abs(d - c) <= most;
+    return isCalm ? this.jump(Math.max(l, x - near), Math.min(r, x + near)) : NaN;
   }
 
   /** Whether f still changes when it is already very close to x, on the side of x + width. */
@@ -607,20 +742,37 @@ export class Area implements Part {
     const step = 8 * EPS * Math.abs(x) || 1e-300;
     return [step, -step].some((d) => {
       const [a, b, c] = [16, 4, 1].map((k) => this.f(x + k * d));
+      // also when it is infinite there, as x/(e^x - 1) is where e^x is still 1
+      if (a === b && b === c) return false;
       const change = Math.abs(c - b);
       return !(change <= 0.9 * Math.abs(b - a) || change <= 1e-6 * Math.abs(c));
     });
   }
 
-  /** From one end of a stretch to its other end, which is a singular point. */
-  private towards(l: number, r: number, open: number): void {
+  /**
+   * From one end of a stretch to its other end, which is a singular point. `all`: how wide the
+   * stretch was that this is only a part of.
+   */
+  private towards(l: number, r: number, open: number, all = r - l): void {
     const { f, work } = this;
     if (work.lost || !(r > l)) return;
     const [at, sign] = open & LEFT ? [l, 1] : [r, -1];
-    const found = this.singular(f, at, sign, r - l, work);
-    if (found) this.add(found.value, found.abs, found.error, found.far);
-    else work.lost = true;
+    const [first, last] = this.range ?? [l, r];
+    const found = this.singular(f, at, sign, r - l, work, sign > 0 ? last - at : at - first);
+    // on the last hair before a pole f may be infinite only because of rounding, as |x + 0.7 - 0.7|
+    // is 0 up to 10⁻¹⁷. If there is no area, then that shows on its other side as well
+    const isHair = r - l <= 8 * EPS * all;
+    if (found && !(isHair && found.far)) this.add(found.value, found.abs, found.error, found.far);
+    else work.lost = !isHair;
   }
+}
+
+const MOST_PLACES = 8;
+
+/** Right next to an end, but not the end itself: that may already be on the other side of a jump. */
+function within(end: number, h: number): number {
+  const x = end + h * 1e-10;
+  return x === end ? end + Math.sign(h) * EPS * Math.abs(end) : x;
 }
 
 /** The last few numbers before π/2 are as good as π/2 itself. */

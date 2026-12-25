@@ -1,6 +1,6 @@
 import { children, flatName, walk, type Index, type Node, type Statement } from '../ast';
 import { tick } from '../clock';
-import { precisely } from '../num/calculus';
+import { alone } from '../num/calculus';
 import { MathError, type Value } from '../value';
 import type { Line } from '../world-types';
 import { placeIn, type RunningAxis } from './axis';
@@ -415,7 +415,7 @@ function stepByStep(c: Compiler, members: readonly Member[], env: Env, slot: num
     if (k - first < sofar.known[0].length) return sofar.known[0][k - first];
     v[memo] = sofar as unknown as Value;
     try {
-      return precisely(() => reach[0](sofar, k));
+      return alone(() => reach[0](sofar, k));
     } catch (e) {
       sofar.busy.fill(false);
       throw e;

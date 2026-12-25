@@ -1,6 +1,7 @@
 import { children, COUNTING, flatName, sym, walk, type CmpOp, type Node } from '../ast';
 import { tick } from '../clock';
 import { builtin } from '../names';
+import { alone } from '../num/calculus';
 import { truthy } from '../num/ops';
 import { Total } from '../num/total';
 import { isList, isMatrix, isVector, MathError, type Value } from '../value';
@@ -493,7 +494,7 @@ class KeptTotals implements Kept {
   constructor(private readonly work: () => Float64Array | Value[]) {}
 
   between(lo: number, hi: number): Value {
-    this.pieces ??= this.work();
+    this.pieces ??= alone(this.work);
     if (this.pieces instanceof Float64Array) return this.over([lo, hi]);
     const pile = newPile('sum');
     for (let k = lo; k < hi; k++) pile.add(this.pieces[k]);
@@ -506,7 +507,7 @@ class KeptTotals implements Kept {
   }
 
   private addUp(): Float64Array {
-    const pieces = (this.pieces ??= this.work()) as Float64Array;
+    const pieces = (this.pieces ??= alone(this.work)) as Float64Array;
     const all = new Float64Array(pieces.length + 1);
     const sum = new Total();
     pieces.forEach((x, k) => {

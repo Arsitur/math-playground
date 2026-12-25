@@ -1,5 +1,6 @@
 import type { Node } from '../ast';
 import { call as callBuiltin } from '../num/builtins';
+import { alone } from '../num/calculus';
 import { isList, isVector, MathError, type Value } from '../value';
 import { arithmetic } from './arithmetic';
 import { everyMember, type RunningAxis } from './axis';
@@ -67,16 +68,11 @@ class KeptScan implements Kept {
     this.last = body.reads.map((slot) => v[slot]);
     this.c.host.spend(axis.n);
     const pile = newPile('sum');
-    this.values = spread(
-      [axis],
-      (w) => {
-        pile.add(body.run(w));
-        return pile.total;
-      },
-      v,
-      undefined,
-      everyMember
-    );
+    const run = (w: Locals) => {
+      pile.add(body.run(w));
+      return pile.total;
+    };
+    this.values = alone(() => spread([axis], run, v, undefined, everyMember));
     return this.values;
   }
 

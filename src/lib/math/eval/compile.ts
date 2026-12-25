@@ -11,7 +11,7 @@ import {
 } from '../ast';
 import { builtin, isNudge } from '../names';
 import type { Ctx } from '../num/builtins';
-import { precisely } from '../num/calculus';
+import { alone } from '../num/calculus';
 import { factorial, length, size } from '../num/ops';
 import { complex, list, MathError, vector, type FnValue, type Value } from '../value';
 import { arithmetic, binary, cases, compare, dots, logic, mat, negative, side, vec } from './arithmetic';
@@ -19,7 +19,7 @@ import { everyMember, isBorrowed, pinned, placeIn } from './axis';
 import { derivative, integral, limit, prime } from './calculus';
 import { change } from './change';
 import { builtinValue, call, hanging, lambda } from './calls';
-import { constant, mix, speed, spread, Writer, type Code, type Js } from './code';
+import { constant, mix, speed, spread, Writer, type Code, type Js, type NumberFn } from './code';
 import type { Bound, Entry, Kept, Locals, Proc, Run } from './entry';
 import {
   atRest,
@@ -56,12 +56,12 @@ class KeptValue implements Kept {
 
   constructor({ axes, run }: Code, frame: Frame, filler: () => Filler | undefined) {
     if (!axes.length) {
-      this.read = () => (this.value ??= precisely(() => run(new Array(frame.size))));
+      this.read = () => (this.value ??= alone(() => run(new Array(frame.size))));
       return;
     }
     const place = placeIn(axes);
     this.read = () => {
-      this.data ??= precisely(() => spread(axes, run, new Array(frame.size), filler(), everyMember));
+      this.data ??= alone(() => spread(axes, run, new Array(frame.size), filler(), everyMember));
       return this.data[place()];
     };
   }
@@ -484,6 +484,23 @@ export class Compiler {
   /** The compiled text only holds while `ok` does. */
   guard(ok: () => boolean): void {
     this.guards.push(ok);
+  }
+
+  /**
+   * The same as a compiled function of what is in `slot`, for whoever asks for it thousands of times.
+   * Undefined where something in it is not a plain number.
+   */
+  along(code: Code, slot: number): (w: Locals) => ((x: number) => number) | undefined {
+    const { js } = code;
+    if (!js || js.bool) return () => undefined;
+    const others = code.reads.filter((other) => other !== slot);
+    let go: NumberFn | undefined;
+    return (w) => {
+      const given = others.map((other) => w[other]);
+      if (!this.w.numeric.ok || !given.every((x) => typeof x === 'number')) return undefined;
+      const f = (go ??= this.w.build([slot, ...others], code.axes, js));
+      return given.length ? (x) => f(x, ...given) : f;
+    };
   }
 
   /** A function of one value, with a short cut for numbers. */

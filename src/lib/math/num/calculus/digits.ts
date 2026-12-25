@@ -22,10 +22,14 @@ export function closeBy(x: number, grain: number, most: number): number {
 
 /** By how much f jumps about, in some steps from x on. */
 export function jitter(f: Fn, x: number, step: number): number {
-  const y = Array.from({ length: 7 }, (_, k) => f(x + k * step));
+  let [p, q, r, s] = [f(x), f(x + step), f(x + 2 * step), f(x + 3 * step)];
   let off = 0;
-  // of anything smooth nothing is left in the fourth difference
-  for (let k = 4; k < 7; k++) off += Math.abs(y[k - 4] - 4 * y[k - 3] + 6 * y[k - 2] - 4 * y[k - 1] + y[k]);
+  for (let k = 4; k < 7; k++) {
+    const t = f(x + k * step);
+    // of anything smooth nothing is left in the fourth difference
+    off += Math.abs(p - 4 * q + 6 * r - 4 * s + t);
+    [p, q, r, s] = [q, r, s, t];
+  }
   // when every value is off by about 1, it is about 6.7
   return off / 20;
 }
@@ -41,41 +45,124 @@ const PART = 0.1;
  *
  * Where the digits have run out once, nothing smaller than that can be trusted any more:
  * ln(1 + x) - ln x becomes exactly 0 in the end, and with it ln(1 + x) - ln x - 1/x becomes -1/x.
- * And nothing at all once x + 1 is the same as x.
+ * And nothing at all once x + 1 is the same as x, or as 1. Before that (e^x - 1 - x)/x² goes up and
+ * down in ever larger stairs, and most places are between two of them.
  */
 export function doubter(g: Fn, grain: number, isAway: boolean): Doubt {
   let least = 0;
+  let latest = 0;
   return (u) => {
     const step = closeBy(u, 2 * u * grain, 1e-4 * u);
     const y = Array.from({ length: 7 }, (_, k) => g(u + k * step));
     const size = Math.max(...y.map(Math.abs));
     // rounded to the singular point itself
     if (size === Infinity) return !isAway;
+    if (size < NOTHING) return least > 0 || ranOut(g, u);
     const height = isAway ? size : size * u * u;
     // next to a singular point it is the place itself that has only a few digits left
     const much = (PART + 16 * u * grain) * size;
-    if (y.some((value, k) => k > 0 && Math.abs(value - y[k - 1]) >= much) || isStair(g, u, much)) {
+    if (isUneven(y, much) || isStair(g, u, much)) {
       least = Math.max(least, height);
+      latest = u;
       return true;
     }
-    return height <= 2 * least || (isAway && least > 0 && u > 2 ** 50);
+    return height <= 2 * least || (least > 0 && u > 2 ** 50) || (!isAway && u < 16 * latest);
   };
 }
 
 /**
- * Whether g goes up and down in stairs next to u, like 1 + 1/u - 1 does: between two numbers that
- * are next to each other, at a place that nobody would have typed. `much`: smaller ones do not count.
+ * Whether some values change by `much` from one to the next, and not as something does that comes
+ * from 0 or goes there, like x - ⌊x⌋ does at every whole number.
  */
-function isStair(g: Fn, u: number, much: number): boolean {
+function isUneven(y: readonly number[], much: number): boolean {
+  let [most, off] = [0, 0];
+  for (let k = 1; k < y.length; k++) most = Math.max(most, Math.abs(y[k] - y[k - 1]));
+  if (most < much) return false;
+  for (let k = 4; k < y.length; k++) off += Math.abs(y[k - 4] - 4 * y[k - 3] + 6 * y[k - 2] - 4 * y[k - 1] + y[k]);
+  return off > 0.1 * most;
+}
+
+/** Smaller numbers than this have only a few digits, or none at all. */
+const NOTHING = 1e-290;
+/** Further out than that, most powers are too large for the computer. */
+export const FARTHEST = 2 ** 100;
+
+/** The last place before u where there is something, and the first one where there is not. */
+function endBefore(g: Fn, u: number): readonly [some: number, none: number] {
+  const isSome = (x: number) => Math.abs(g(x)) >= NOTHING;
+  let some = u / 2;
+  while (some > 0 && !isSome(some)) some /= 2;
+  let none = 2 * some;
+  for (let k = 0; k < 60; k++) {
+    const m = some + (none - some) / 2;
+    if (m <= some || m >= none) break;
+    if (isSome(m)) some = m;
+    else none = m;
+  }
+  return [some, none];
+}
+
+/**
+ * Whether there is nothing at u only because something in g has become too large for the computer
+ * on the way, like the powers in x³/(1 + x⁴).
+ */
+export function isCutOff(g: Fn, u: number): boolean {
+  if (Math.abs(g(u)) >= NOTHING) return false;
+  const [some, none] = endBefore(g, u);
+  const left = Math.abs(g(some) / g(some / 2));
+  // 1/x becomes too small bit by bit, although every octave has as much in it as the one before
+  if (Math.abs(g(none)) > NOTHING / 2) return left > 0.45 && some > FARTHEST;
+  return left > 1e-3 && isTooFar(some, none);
+}
+
+/** Parts of the way to where nothing is left, at which there would already be hardly a digit left. */
+const SHORTLY = [0.9, 0.7, 0.5, 0.3, 0.1];
+
+/**
+ * Whether there is nothing at u only because the digits have run out, and then g jumps about shortly
+ * before that, or because it is cut off. Otherwise there really is nothing any more, as for e^(-x²).
+ */
+export function ranOut(g: Fn, u: number): boolean {
+  if (isCutOff(g, u)) return true;
+  const [some] = endBefore(g, u);
+  const isLast = SHORTLY.some((part) => {
+    const x = part * some;
+    const size = Math.abs(g(x));
+    return size >= NOTHING && size < Infinity && jitter(g, x, closeBy(x, 0, 1e-4 * x)) > 1e-7 * size;
+  });
+  return isLast || (some > 0 && isStair(g, some / 10, NOTHING, 1.1));
+}
+
+/** Whether e^x or a power of x is still a number at `some`, but not any more at `none`. */
+function isTooFar(some: number, none: number): boolean {
+  // that is what somebody has typed: 1 where x < 10000
+  if ([some, none].some((x) => Number(x.toPrecision(6)) === x)) return false;
+  if (some > FARTHEST) return true;
+  const most = Math.log(Number.MAX_VALUE);
+  const x = Math.log(some);
+  // e^(3x), e^(x²/2), 10^x, x^50 and (1 + x)^50
+  const times = [most / some, most / some ** 2, most / some / Math.LN10, most / x, most / Math.log1p(some)];
+  return times.some((c) => [1, 2, 3, 4, 5].some((k) => Math.abs(c * k - Math.round(c * k)) < 1e-9 * c * k));
+}
+
+/** Whether g goes up and down in stairs next to u. `much`: smaller ones do not count. */
+const isStair = (g: Fn, u: number, much: number, part = 0.0071): boolean => stairs(g, u, part * u) >= much;
+
+/**
+ * How much g changes at most in one of a few steps from u on when it goes up and down in stairs, like
+ * 1 + 1/u - 1 does: between two numbers that are next to each other, at a place that nobody would
+ * have typed. 0 when it is something else.
+ */
+export function stairs(g: Fn, u: number, step: number): number {
   let [l, r, most] = [u, u, 0];
   let [x, y] = [u, g(u)];
   for (let k = 1; k < 9; k++) {
-    const next = u * (1 + 0.0071 * k);
+    const next = u + step * k;
     const value = g(next);
     if (Math.abs(value - y) > most) [l, r, most] = [x, next, Math.abs(value - y)];
     [x, y] = [next, value];
   }
-  if (!(most >= much) || most === Infinity) return false;
+  if (!(most > 0 && most < Infinity)) return 0;
   let [yl, yr] = [g(l), g(r)];
   for (let k = 0; k < 60; k++) {
     const m = l + (r - l) / 2;
@@ -83,9 +170,44 @@ function isStair(g: Fn, u: number, much: number): boolean {
     const value = g(m);
     if (Math.abs(value - yl) > Math.abs(yr - value)) [r, yr] = [m, value];
     else [l, yl] = [m, value];
+    // it is smooth. Between two stairs it can look so for a moment
+    if (Math.abs(yr - yl) < most / 1000) return 0;
   }
-  return Math.abs(yr - yl) >= most / 5 && !(r < 2 ** 50 && isSimple(r));
+  return Math.abs(yr - yl) >= most / 5 && !isSimple(r) ? most : 0;
 }
 
-/** Where ⌊x⌋ or ⌊3x⌋ could jump. */
-const isSimple = (x: number): boolean => [1, 3, 4, 5, 7, 9, 11].some((k) => Number.isInteger(k * x));
+/**
+ * Whether g really has steps, as ⌊u⌋ and ⌊u²⌋ do. Further out those are as close together as here, or
+ * closer, compared with u. The steps that rounding makes become wider and wider: 1 + 1/u stays the
+ * same number for longer with every octave, and in the end for ever.
+ */
+export function hasSteps(g: Fn, u: number): boolean {
+  const [here, there] = [widestFor(g, u), widestFor(g, 256 * u)];
+  return here > 2 ** -36 && there < WIDEST && there <= 2 * here;
+}
+
+const WIDEST = 2 ** -5;
+
+/** How far apart values from u on can be, as a part of u, without a jump in between. About. */
+function widestFor(g: Fn, u: number): number {
+  const places = [1, 1.13, 1.29, 1.47, 1.71].map((part) => part * u);
+  const size = Math.max(...places.map((x) => Math.abs(g(x))));
+  const all = places.map((x) => {
+    let [jumps, none] = [4, 45];
+    while (none - jumps > 1) {
+      const k = (jumps + none) >> 1;
+      if (jitter(g, x, x * 2 ** -k) < size / 300) none = k;
+      else jumps = k;
+    }
+    return none;
+  });
+  return 2 ** -all.sort((s, t) => s - t)[2];
+}
+
+/** Where ⌊x⌋ or ⌊3x⌋ could jump, and ⌊√x⌋ or ⌊x²⌋. */
+function isSimple(x: number): boolean {
+  // the last digits may be off, because x is often 1/(1/x). Of large numbers nobody can tell
+  const isWhole = (y: number) => y > 0.5 && y < 2 ** 39 && Math.abs(y - Math.round(y)) <= 8 * EPS * y;
+  const isExact = (y: number) => x < 2 ** 50 && Number.isInteger(y);
+  return [1, 3, 4, 5, 7, 9, 11].some((k) => isWhole(k * x) || isExact(k * x)) || isWhole(x * x);
+}

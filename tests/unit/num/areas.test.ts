@@ -69,6 +69,128 @@ suite('singular points', () => {
   });
 });
 
+/** Something that is a little different for every distance d, from 0 up to b. */
+type Making = (d: number) => readonly [Fn, area: (b: number) => number];
+
+const distances = (from: number, to: number, count: number): number[] =>
+  Array.from({ length: count }, (_, k) => 10 ** (from + ((to - from) * k) / (count - 1)));
+
+suite('something close to an end', () => {
+  const jumps: Record<string, Making> = {
+    'twice as much': (d) => [(x) => (x < d ? 2 : 1), (b) => b + d],
+    'a little more': (d) => [(x) => (x < d ? 1.01 : 1), (b) => b + 0.01 * d],
+    'a lot more': (d) => [(x) => (x < d ? 100 : 1), (b) => b + 99 * d],
+    'nothing at first': (d) => [(x) => (x < d ? 0 : 1), (b) => b - d],
+    'on top of a root': (d) => [(x) => 1 / sqrt(x) + (x < d ? 5 : 0), (b) => 2 * sqrt(b) + 5 * d],
+    'in a root': (d) => [(x) => (x < d ? 3 : 1) / sqrt(x), (b) => 2 * sqrt(b) + 4 * sqrt(d)]
+  };
+
+  test.each(Object.entries(jumps))('a jump: %s', (name, make) => {
+    for (const d of distances(-1, -8, 40)) {
+      const [f, up] = make(d);
+      for (const b of [1, 3]) {
+        near(integral(f, 0, b), up(b), 3e-9, `${name}, up to ${d}`);
+        // and the same at the other end
+        near(integral((x) => f(b - x), 0, b), up(b), 3e-9, `${name}, from ${b} - ${d} on`);
+      }
+    }
+  });
+
+  const changes: Record<string, Making> = {
+    '1/√(x + d)': (d) => [(x) => 1 / sqrt(x + d), (b) => 2 * sqrt(b + d) - 2 * sqrt(d)],
+    '(x + d)^-0.2': (d) => [(x) => (x + d) ** -0.2, (b) => ((b + d) ** 0.8 - d ** 0.8) / 0.8],
+    '1/(x + d)': (d) => [(x) => 1 / (x + d), (b) => Math.log1p(b / d)],
+    'd/(x² + d²)': (d) => [(x) => d / (x * x + d * d), (b) => atan(b / d)],
+    '1/√(x² + d²)': (d) => [(x) => 1 / sqrt(x * x + d * d), (b) => Math.asinh(b / d)],
+    '√d/(√x (x + d))': (d) => [(x) => sqrt(d) / sqrt(x) / (x + d), (b) => 2 * atan(sqrt(b / d))]
+  };
+
+  test.each(Object.entries(changes))('%s changes only there', (name, make) => {
+    for (const d of [...distances(-1, -15, 50), 1e-20, 1e-28, 1e-40]) {
+      const [f, up] = make(d);
+      for (const b of [1, 0.7]) near(integral(f, 0, b), up(b), 1e-9, `${name} with d = ${d}`);
+    }
+    // at an end that is not 0 there are not as many numbers to look at
+    for (const d of distances(-1, -7, 25)) {
+      const [f, up] = make(d);
+      for (const [a, b] of [[0, 3], [5, 7]]) {
+        near(integral((x) => f(b - x), a, b), up(b - a), 1e-7, `${name} before ${b} with d = ${d}`);
+      }
+    }
+  });
+
+  test('a jump on top of a strong pole at the other end', () => {
+    for (const d of distances(-1, -8, 60)) {
+      const f: Fn = (x) => x ** -0.75 + (x < d ? 5 : 0);
+      for (const b of [3, 0.7]) near(integral((x) => f(b - x), 0, b), 4 * b ** 0.25 + 5 * d, 3e-8, `up to ${d}`);
+    }
+  });
+
+  test('a pole at an end that is far away from 0', () => {
+    for (const at of [92500, 1e6 + 0.5, 1e9]) {
+      // there are only so many numbers close to it
+      for (const [power, tolerance] of [[0.1, 1e-8], [0.5, 1e-6]]) {
+        const f: Fn = (x) => abs(x - at) ** -power;
+        near(integral(f, at, at + 1), 1 / (1 - power), tolerance, `|x - ${at}|^-${power}`);
+        near(integral(f, at - 3, at), 3 ** (1 - power) / (1 - power), tolerance, `|x - ${at}|^-${power}`);
+      }
+    }
+  });
+
+  test('a pole right behind an end', () => {
+    for (const d of distances(-9, -16, 15)) {
+      const want = 2 * sqrt(d) + 2 * sqrt(1 - d);
+      near(integral((x) => 1 / sqrt(abs(x - d)), 0, 1), want, 1e-12, `1/√|x - ${d}|`);
+    }
+  });
+
+  test('a pole that is as strong as it gets', () => {
+    const at = 7.630047424524115;
+    for (const q of [0.05, 0.1, 0.25]) {
+      const want = ((at + 3) ** q + (10 - at) ** q) / q;
+      near(integral((x) => abs(x - at) ** (q - 1), -3, 10), want, 5e-9, `|x - ${at}|^${q - 1}`);
+    }
+  });
+});
+
+suite('sizes', () => {
+  // the same shape s times as wide has s times the area
+  const shapes: [string, Fn, from: number, area: number][] = [
+    ['e^-x', (x) => exp(-x), 0, 1],
+    ['e^-x² on both sides', (x) => exp(-x * x), -oo, sqrt(PI)],
+    ['1/(1 + x²)', (x) => 1 / (1 + x * x), 0, PI / 2],
+    ['1/(1 + x)²', (x) => 1 / (1 + x) ** 2, 0, 1],
+    ['x³/(e^x - 1)', (x) => (x * x * x) / Math.expm1(x), 0, PI ** 4 / 15],
+    ['e^-x/√x', (x) => exp(-x) / sqrt(x), 0, sqrt(PI)],
+    ['sin x/x', (x) => (x ? sin(x) / x : 1), 0, PI / 2],
+    ['1 where x < 1', (x) => (x < 1 ? 1 : 0), 0, 1],
+    ['e^-(x - 3)² on both sides', (x) => exp(-((x - 3) ** 2)), -oo, sqrt(PI)],
+    ['1/(1 + x)', (x) => 1 / (1 + x), 0, oo],
+    ['1/√(1 + x)', (x) => 1 / sqrt(1 + x), 0, oo]
+  ];
+
+  test.each(shapes)('%s', (_, f, from, want) => {
+    for (const s of [1e-60, 1e-34, 1e-15, 1e-6, 1e-3, 1e3, 1e6, 1e12, 1e30, 1e60]) {
+      near(integral((x) => f(x / s), from, oo) / s, want, 1e-9, `${s} times as wide`);
+    }
+  });
+
+  test('of what light a warm body gives off', () => {
+    const [h, c, k] = [6.62607015e-34, 299792458, 1.380649e-23];
+    for (const T of [2.725, 300, 5778]) {
+      const planck: Fn = (v) => (2 * PI * h * v ** 3) / c ** 2 / Math.expm1((h * v) / (k * T));
+      const want = (2 * PI ** 5 * (k * T) ** 4) / (15 * h ** 3 * c ** 2);
+      near(integral(planck, 0, oo), want, 1e-9, `${T} K`);
+    }
+  });
+
+  test('numbers that are too large are not taken for an end', () => {
+    near(integral((x) => (x < 10000 ? 1 : 0), 0, oo), 10000, 1e-9);
+    // x⁴ is too large for the computer long before 1/x adds up to anything
+    near(integral((x) => x ** 3 / (1 + x ** 4), 0, oo), oo);
+  });
+});
+
 suite('narrow things', () => {
   test('are found', () => {
     near(integral((x) => 2 * exp(-1000 * (x + 64)), -64, -9), 0.002, 1e-12, 'a quick decay');
@@ -126,6 +248,31 @@ suite('waves', () => {
   });
 });
 
+suite('steps', () => {
+  const { floor, log2 } = Math;
+  const euler = 0.5772156649015329;
+
+  test('at every whole number, up to infinity', () => {
+    near(integral((x) => (x - floor(x)) / x ** 2, 1, oo), 1 - euler, 1e-13);
+    near(integral((x) => 1 / floor(x) - 1 / x, 1, oo), euler, 1e-13);
+    near(integral((x) => 1 / floor(x) ** 2, 1, oo), PI ** 2 / 6, 1e-14);
+    near(integral((x) => (x - floor(x) - 0.5) / x, 1, oo), ln(sqrt(2 * PI)) - 1, 1e-13);
+    near(integral((x) => (-1) ** floor(x) / floor(x), 1, oo), -Math.LN2, 1e-10);
+    near(integral((x) => 2 ** -floor(x), 0, oo), 2, 1e-15);
+  });
+
+  test('ever closer together towards a point', () => {
+    near(integral((x) => 1 / x - floor(1 / x), 0, 1), 1 - euler, 1e-13);
+    near(integral((x) => x * floor(1 / x), 0, 1), PI ** 2 / 12, 1e-12);
+    // at every square number, seen from 0
+    near(integral((x) => 1 / sqrt(x) - floor(1 / sqrt(x)), 0, 1), 2 - PI ** 2 / 6, 1e-13);
+    // the same next to 1, where the steps are not quite at whole numbers any more
+    near(integral((x) => (1 - x) * floor(1 / (1 - x)), 0, 1), PI ** 2 / 12, 1e-12);
+    near(integral((x) => sign(sin(1 / x)), 0, 1), 1 - (2 * Math.LN2) / PI, 1e-11);
+    near(integral((x) => floor(log2(x)), 0, 1), -2, 1e-13);
+  });
+});
+
 suite('where digits get lost', () => {
   test('two ways to write the same have no area in between', () => {
     const same: [string, Fn, number, number][] = [
@@ -171,6 +318,72 @@ suite('where digits get lost', () => {
     }
   });
 
+  // what is left of a function without the first terms of its series, divided by a power of x
+  const factorial = (n: number): number => (n < 2 ? 1 : n * factorial(n - 1));
+  const series: Record<string, [Fn, term: (k: number) => number]> = {
+    'e^x': [exp, (k) => 1 / factorial(k)],
+    'sin x': [sin, (k) => (k % 2 ? (k % 4 === 1 ? 1 : -1) / factorial(k) : 0)],
+    'cos x': [cos, (k) => (k % 2 ? 0 : (k % 4 ? -1 : 1) / factorial(k))],
+    'ln(1 + x)': [(x) => ln(1 + x), (k) => (k ? (k % 2 ? 1 : -1) / k : 0)],
+    '1/(1 - x)': [(x) => 1 / (1 - x), () => 1]
+  };
+
+  test.each(Object.entries(series))('%s without its first terms', (name, [f, term]) => {
+    let lost = 0;
+    for (const n of [1, 2, 3, 4]) {
+      for (const power of [n - 0.5, n]) {
+        for (const b of [0.9, 0.7, 0.3]) {
+          const g: Fn = (x) => {
+            let y = f(x);
+            for (let k = 0; k < n; k++) y -= term(k) * x ** k;
+            return y / x ** power;
+          };
+          let want = 0;
+          for (let k = n; k < 170; k++) want += (term(k) * b ** (k - power + 1)) / (k - power + 1);
+          const value = integral(g, 0, b);
+          if (value !== value) lost++;
+          // the digits that are left are not worth more than that
+          else near(value, want, 1e-5, `${name} without ${n} terms, over x^${power}, up to ${b}`);
+        }
+      }
+    }
+    expect(lost).toBeLessThan(4);
+  });
+
+  test('around a place that is not 0', () => {
+    for (const c of [0, 1, 0.3, -0.7, 1 / 3]) {
+      for (const [a, b] of [[c, c + 0.9], [c - 0.8, c], [c - 0.6, c + 0.9]]) {
+        const cosine: Fn = (x) => (1 - cos(x - c)) / (x - c) ** 2;
+        const exact: Fn = (x) => (x === c ? 0.5 : 2 * (sin((x - c) / 2) / (x - c)) ** 2);
+        near(integral(cosine, a, b), integral(exact, a, b), 1e-7, `around ${c}, from ${a} to ${b}`);
+        const slope: Fn = (x) => (exp(x - c) - 1) / (x - c);
+        const better: Fn = (x) => (x === c ? 1 : Math.expm1(x - c) / (x - c));
+        near(integral(slope, a, b), integral(better, a, b), 1e-7, `around ${c}, from ${a} to ${b}`);
+      }
+    }
+  });
+
+  test('around a hole that somebody has filled in', () => {
+    const holes: [string, Fn, better: Fn][] = [
+      ['(1 - cos t)/t²', (t) => (1 - cos(t)) / t / t, (t) => 2 * (sin(t / 2) / t) ** 2],
+      ['(e^t - 1)/t', (t) => (exp(t) - 1) / t, (t) => Math.expm1(t) / t],
+      ['(√(1 + t) - 1)/t', (t) => (sqrt(1 + t) - 1) / t, (t) => 1 / (sqrt(1 + t) + 1)]
+    ];
+    for (const [name, f, better] of holes) {
+      // with what belongs there, or with anything else
+      for (const filling of [better(1e-9), 0, 7]) {
+        for (const c of [0, 1, 1 / 3, 100]) {
+          for (const [from, to] of [[0, 0.9], [-0.8, 0], [-0.7, 0.9], [0, 0.03]]) {
+            const [a, b] = [c + from, c + to];
+            const value = integral((x) => (x === c ? filling : f(x - c)), a, b);
+            const want = integral((t) => (t ? better(t) : better(1e-9)), a - c, b - c);
+            near(value, want, 1e-7, `${name}, ${filling} at 0, moved by ${c}, from ${from} to ${to}`);
+          }
+        }
+      }
+    }
+  });
+
   test('is not what fast waves do', () => {
     // no answer is fine, but not that there is nothing
     for (const w of [1e6, 1e11]) expect(integral((x) => abs(sin(w * x)), 0, 1)).not.toBe(0);
@@ -181,6 +394,7 @@ suite('where digits get lost', () => {
 suite('inside each other', () => {
   const square = (f: (x: number, y: number) => number) =>
     integral((y) => integral((x) => f(x, y), 0, 1), 0, 1);
+  // when it is always the careful way, as opposed to what there is in inside.test.ts
 
   test('with a singular point in every slice', () => {
     near(square((x, y) => 1 / (1 - x * y)), PI ** 2 / 6, 1e-11, '1/(1 - xy)');

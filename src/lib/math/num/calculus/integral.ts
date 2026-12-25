@@ -6,10 +6,12 @@
  */
 
 import { erfc } from '../special';
-import { isInside, measuring, precisely } from './accuracy';
+import { begin, isInside, measuring, outermost, precisely } from './accuracy';
 import { Area, DOWN, peak, UP, type Part, type Singular, type Work } from './area';
-import { doubter, type Doubt } from './digits';
+import { doubter, FARTHEST, hasSteps, isCutOff, type Doubt } from './digits';
 import { heading, LOST, neat, type Guess } from './heading';
+import type { Routine } from './routine';
+import { stretches } from './scale';
 import { fades, swinging, wavesBeyond } from './waves';
 
 type Fn = (x: number) => number;
@@ -23,11 +25,14 @@ const TINY = 1e-290;
 const NEAR = 2;
 const FAR = 2 ** 1000;
 
-/** The area under f from a to b, also when it is infinite. NaN when there is none. */
-export function integral(f: Fn, a: number, b: number): number {
+/**
+ * The area under f from a to b, also when it is infinite. NaN when there is none. `routine`: what is
+ * remembered about areas that are asked for by the function of another one, again and again.
+ */
+export function integral(f: Fn, a: number, b: number, routine?: Routine): number {
   if (a !== a || b !== b) return NaN;
   if (a === b) return 0;
-  if (a > b) return 0 - integral(f, b, a);
+  if (a > b) return 0 - integral(f, b, a, routine);
   const width = b - a;
   const ends = a > -Infinity && b < Infinity;
   // the largest numbers are too far apart for a difference
@@ -38,21 +43,63 @@ export function integral(f: Fn, a: number, b: number): number {
   // only a hair beyond 0: each side by itself, because their sizes have nothing in common
   const hair = 1e-250 * Math.max(1, Math.min(width, 1e200));
   if (a < 0 && b > 0 && Math.min(-a, b) < hair) return integral(f, a, 0) + integral(f, 0, b);
+  // there is nothing to remember about an area that is only asked for once
+  const known = outermost() && routine;
+  const work = () => measuring((room) => whole(f, a, b, room, known));
   // where it never ends, leaving out digits saves nothing
-  return ends ? measuring((room) => whole(f, a, b, room)) : precisely(() => measuring((room) => whole(f, a, b, room)));
+  const careful = ends ? work : () => precisely(work);
+  if (!outermost()) return begin(careful).value;
+  return known ? known.area(f, a, b, careful) : careful().value;
 }
 
-function whole(f: Fn, a: number, b: number, room: number): number {
-  const work: Work = { room, scale: TINY, left: 500_000, lost: false, jumps: 0, noise: 0, fuzz: 0 };
-  // things tend to happen around 0, or at the end that is closest to it
-  const o = Math.min(Math.max(0, a), b);
+/** An area, how far off it may be, and how much there would be if nothing of it were taken away. */
+interface Whole extends Guess {
+  abs: number;
+}
+
+const UNDEFINED: Whole = { value: NaN, error: Infinity, abs: NaN };
+
+/** Things tend to happen around 0, or at the end that is closest to it. */
+const middleOf = (a: number, b: number): number => Math.min(Math.max(0, a), b);
+
+function whole(f: Fn, a: number, b: number, room: number, routine?: Routine): Whole {
+  const found = ordinary(f, a, b, room, routine);
+  const { value, abs } = found;
+  const o = middleOf(a, b);
+  // nothing at all is suspicious, but there is no doubt about too much
+  const isAnswer = Number.isFinite(value) && value !== 0;
+  if ((isAnswer && o) || Math.abs(value) === Infinity) return found;
+  const ways = [-1, 1].map((sign) => {
+    const g = (u: number) => f(o + sign * u);
+    const end = sign < 0 ? o - a : b - o;
+    return { g, end, parts: end ? stretches(g, o, end, isAnswer ? abs : undefined) : [] };
+  });
+  if (!ways.some(({ parts }) => parts?.length)) return found;
+  const all: Whole = { value: 0, error: 0, abs: 0 };
+  for (const { g, end, parts } of ways) {
+    for (const { from, to, size } of parts ?? [{ from: 0, to: end, size: 1 }]) {
+      const part = ordinary((u) => size * g(size * u), from / size, to / size, room);
+      all.value += part.value;
+      all.error += part.error;
+      all.abs += part.abs;
+    }
+  }
+  return { ...all, value: neat(all, all.abs) };
+}
+
+/** The same, for whatever is about as large as 1. */
+function ordinary(f: Fn, a: number, b: number, room: number, routine?: Routine): Whole {
+  const places: number[] = [];
+  const work: Work = { room, scale: TINY, left: 500_000, lost: false, jumps: 0, places, noise: 0, fuzz: 0 };
+  const o = middleOf(a, b);
   const l = a === -Infinity ? o - NEAR : a;
   const r = b === Infinity ? o + NEAR : b;
   const least = l < o && o < r ? 4 : 8;
   const stops = l < o ? stopsFrom(o, l, least).reverse() : [o];
   if (o < r) stops.push(...stopsFrom(o, r, least).slice(1));
 
-  let area = new Area(f, work, towards).over(stops, (x) => x === a || x === b || x === o);
+  let area = new Area(f, work, towards, [l, r]).over(cutAt(stops, routine), (x) => x === a || x === b || x === o);
+  if (routine && places.length) routine.jumps = places;
   if (a === -Infinity) add(area, tail((u) => f(o - u), NEAR, FAR, work, true), work);
   if (b === Infinity) add(area, tail((u) => f(o + u), NEAR, FAR, work, true), work);
   if (!area.far && !work.lost && work.scale < 1e-99 * Math.min(1, b - a) && !isInside()) {
@@ -60,13 +107,16 @@ function whole(f: Fn, a: number, b: number, room: number): number {
     const found = search(f, a, b, again);
     if (found && !again.lost && found.abs > 2 * area.abs) [area, work.scale] = [found, again.scale];
   }
-  if (work.lost || !(area.error < Infinity)) return NaN;
-  if (area.far) return area.far === UP ? Infinity : area.far === DOWN ? -Infinity : NaN;
-  const { fuzz, scale } = work;
+  if (work.lost || !(area.error < Infinity)) return UNDEFINED;
+  const { error, abs } = area;
+  if (area.far) return { value: area.far === UP ? Infinity : area.far === DOWN ? -Infinity : NaN, error: 0, abs };
+  const { fuzz } = work;
+  const scale = Math.max(TINY, abs);
   // where nothing is left but the last digits, exact numbers would be 0 everywhere
-  if (fuzz > 0.05 * area.abs) return areCrumbs(f, l, r, area.abs / (r - l)) ? 0 : NaN;
+  if (fuzz > 0.05 * abs) return areCrumbs(f, l, r, abs / (r - l)) ? { value: 0, error, abs } : UNDEFINED;
   // otherwise an area is as good as the values of its function
-  return area.error - fuzz <= PASSABLE * scale && fuzz <= 1e-3 * scale ? neat(area, scale) : NaN;
+  const isKnown = error - fuzz <= PASSABLE * scale && fuzz <= 1e-3 * scale;
+  return isKnown ? { value: neat(area, scale), error, abs } : UNDEFINED;
 }
 
 /**
@@ -81,6 +131,21 @@ function areCrumbs(f: Fn, l: number, r: number, height: number): boolean {
     const times = value / least;
     return times < 1e6 && Math.abs(times - Math.round(times)) < 1e-9 * times + 1e-12;
   });
+}
+
+/**
+ * The function was only a little different the last time. Where it had jumped it may do so again, and
+ * what was narrow between two of them may be narrower now: easy to miss for who does not know that.
+ */
+function cutAt(stops: number[], routine: Routine | undefined): number[] {
+  if (!routine?.jumps.length) return stops;
+  const jumps = [...routine.jumps].sort((s, t) => s - t);
+  const between = jumps.slice(1).map((x, i) => x / 2 + jumps[i] / 2);
+  const [l, r] = [stops[0], stops[stops.length - 1]];
+  const all = [...stops, ...[...jumps, ...between].filter((x) => x > l && x < r)].sort((s, t) => s - t);
+  // the first and the last one stay what they are
+  const least = 1e-9 * (r - l);
+  return all.filter((x, i) => stops.includes(x) || !all.some((y, j) => j !== i && Math.abs(y - x) < least && (stops.includes(y) || j < i)));
 }
 
 function add(area: Area, part: Part | null, work: Work): void {
@@ -137,12 +202,13 @@ function search(f: Fn, a: number, b: number, work: Work): Area | undefined {
 }
 
 /** With u = 1/distance a singular point moves to infinity. */
-const towards: Singular = (f, at, sign, width, work) => {
+const towards: Singular = (f, at, sign, width, work, reach) => {
   const g = (u: number) => f(at + sign / u) / u / u;
   const from = 1 / width;
   const last = at === 0 ? FAR : 2 ** 46 / Math.abs(at);
   const grain = (EPS / 2) * Math.abs(at);
-  return last > 2 ** 8 * from ? tail(g, from, last, work, false, grain) : rest(g, from, last, work, grain);
+  if (last <= 2 ** 8 * from) return rest(g, from, last, work, grain);
+  return tail(g, from, last, work, false, grain, 1 / reach);
 };
 
 /**
@@ -197,14 +263,26 @@ const NOTHING: Found = { guess: LOST, off: 0, from: 0, octaves: 0, most: 0 };
 /**
  * From `from` to infinity, one octave after the other. Null when there is no such area.
  * `keen`: small steps at the beginning, not to miss a bell curve. `grain`: what the places close to
- * a singular point are rounded to; next to 1 no two numbers are closer together than 10⁻¹⁶.
+ * a singular point are rounded to; next to 1 no two numbers are closer together than 10⁻¹⁶. `first`:
+ * from there on g may be looked at.
  */
-function tail(g: Fn, from: number, last: number, work: Work, keen: boolean, grain = 0): Part | null {
+function tail(
+  g: Fn,
+  from: number,
+  last: number,
+  work: Work,
+  keen: boolean,
+  grain = 0,
+  first = from
+): Part | null {
   const area = new Area(g, work, towards);
   const s: number[] = [];
   const marks: number[][] = [];
   const parts: number[] = [];
+  const errors: number[] = [];
   const costs: number[] = [];
+  /** Which octaves have a pole or a jump in them. */
+  const broken: boolean[] = [];
   const done = (guess: Guess, error = area.error): Part => ({
     value: guess.value,
     abs: area.abs,
@@ -215,10 +293,22 @@ function tail(g: Fn, from: number, last: number, work: Work, keen: boolean, grai
     ...done({ value: 0, error: 0 }),
     far: area.far | (sign > 0 ? UP : DOWN)
   });
+  /** The same as a guess from fewer octaves, or from more of them, when that is better. */
+  const clearer = (guess: Guess, off: number): [Guess, number] => {
+    const { scale } = work;
+    // after a crawl there are too many of them, and they do not get any clearer
+    if (guess.error + off <= 1e-10 * scale || s.length > errors.length) return [guess, off];
+    const few = clearest(s.slice(fresh), marks.slice(fresh), errors.slice(fresh), scale);
+    const [other, error] = few[0].error + few[1] < guess.error + off ? few : [guess, off];
+    if (other.error + error <= 1e-10 * scale || fresh || !(first < from)) return [other, error];
+    const all = withEarlier(g, first, from, s, marks, errors, work);
+    return all[0].error + all[1] < other.error + error ? all : [other, error];
+  };
   // what goes round in circles looks as if it had an end as well: sin(ln x)/x
   const likely = ({ guess, off, from }: Found) => {
     const waves = ahead();
-    return fades(g, waves ? u : from || u, last, waves, doubts()) ? done(guess, off) : null;
+    if (!fades(g, waves ? u : from || u, last, waves, doubts())) return null;
+    return done(...clearer(guess, off));
   };
   const doubts = () => doubter(g, grain, keen);
   let best = NOTHING;
@@ -226,22 +316,44 @@ function tail(g: Fn, from: number, last: number, work: Work, keen: boolean, grai
   let waves = false;
   /** The octave from which on there is a new pattern: 1/√(x + 10⁻⁹) only looks like 1/√x at first. */
   let begin = 0;
+  /** The first octave after the last one that is broken. */
+  let fresh = 0;
+  let most = 48;
   /** How often to look for waves that come and go at regular distances. */
   let looks = 3;
   // a wave takes a few dozen values
   const ahead = (from = u) => wavesBeyond(g, from, (8 * from) / costs[costs.length - 1]);
-  for (; u < last && s.length < 48 && !waves; u *= 2) {
-    const before = area.abs;
+  for (; u < last && s.length < most && !waves; u *= 2) {
+    const { abs: before, error: sure } = area;
     const { left, jumps, noise, fuzz, scale } = work;
     const step = !keen || u >= 128 ? Infinity : u >= 32 ? 8 : 2;
     const mark: number[] = [];
     area.grain = 2 * u * grain;
+    area.isNearZero = !keen && !grain && u > 2 ** 12;
     let l = u;
     for (const k of INSIDE) {
       const r = u * k;
       area.over(between(l, r, step));
       mark.push(area.value);
       l = r;
+    }
+    // where the digits have run out nothing helps, it takes long, or there is more and more
+    const isFuzzy = work.fuzz - fuzz > 0.05 * (area.abs - before);
+    const isMore = area.abs - before > 1.5 * parts[parts.length - 1];
+    const isHard = work.lost || left - work.left > 100 || isMore;
+    const isStepping = () => 512 * u < last && hasSteps(g, u);
+    if ((isFuzzy || (isHard && isOut(u, doubts()) && !isStepping())) && isRounding(2 * u, last, doubts())) {
+      const part = area.abs - before;
+      Object.assign(work, { lost: false, scale, fuzz });
+      Object.assign(area, { abs: before, error: sure });
+      const [guess, off] = clearer(best.guess, best.off);
+      // what is missing is somewhere below the last digits
+      const late = Math.max(part, parts[parts.length - 1] ?? Infinity);
+      const isGone = late <= 1e-9 * scale;
+      const more = isGone ? late : s.length > 1 ? Math.abs(missing(s, scale)) : 0;
+      if (guess.error < part + more) return done(guess, off);
+      work.fuzz += part;
+      return done({ value: s[s.length - 1] ?? 0, error: part + more });
     }
     if (work.lost) {
       // too large for the computer: fine when there was nothing left already
@@ -258,28 +370,27 @@ function tail(g: Fn, from: number, last: number, work: Work, keen: boolean, grai
     marks.push(mark);
     s.push(area.value);
     parts.push(area.abs - before);
+    errors.push(area.error);
     costs.push(left - work.left);
+    broken.push(work.jumps > jumps || left - work.left > 500);
     const n = s.length;
     const late = Math.max(parts[n - 1], n > 1 ? parts[n - 2] : Infinity);
     if (late <= nothing) {
-      if (calm(g, 2 * u, last, 2 * nothing, doubts())) return done({ value: area.value, error: late });
-      continue;
+      if (!calm(g, 2 * u, last, 2 * nothing, doubts())) continue;
+      // it was not on its way to nothing: perhaps e^x has become too large, and there would be more
+      const isSudden = parts.findLast((part) => part > nothing)! > 1e-12 * work.scale;
+      if (!isSudden || !isCutOff(g, 2 * u)) return done({ value: area.value, error: late });
+      return best.guess.error <= PASSABLE * work.scale ? likely(best) : null;
     }
-    const isFuzzy = work.fuzz - fuzz > 0.05 * parts[n - 1];
-    if (isFuzzy && isRounding(2 * u, last, doubts())) {
-      // what is missing is somewhere below the last digits
-      work.fuzz += parts[n - 1];
-      const known = s.slice(0, -1);
-      const value = known.at(-1) ?? 0;
-      const isGone = late <= 1e-9 * work.scale;
-      const more = isGone ? late : n > 2 ? Math.abs(missing(known, work.scale)) : 0;
-      const guess = { value, error: parts[n - 1] + more };
-      return best.guess.error < guess.error ? done(best.guess, best.off) : done(guess);
+    // what came before a pole or a jump says nothing about what comes now
+    if (broken[n - 2] && costs[n - 1] < 100) {
+      begin = fresh = n - 1;
+      best = NOTHING;
     }
     // the pattern begins where the octaves add the most
     const length = n - Math.max(begin, parts.indexOf(Math.max(...parts)));
     if (length > 5 && (length < 12 || length % 3 === 0)) {
-      const guess = heading(s.slice(-length));
+      const guess = heading(s.slice(-length), true);
       const { value, error } = best.guess;
       const other = Math.abs(guess.value - value) > 4 * error;
       const isBetter = guess.error < error && follows(s, marks, guess.value, work.scale);
@@ -290,7 +401,7 @@ function tail(g: Fn, from: number, last: number, work: Work, keen: boolean, grai
       // or more octaves would not make it any better
       if (isLast || now.guess.error <= Math.max((work.room / 2) * work.scale, area.error)) {
         const found = isLast ? best : now;
-        if (goesOn(g, found, last, work.scale, doubts())) return likely(found);
+        if (goesOn(g, found, last, work.scale, grain, doubts())) return likely(found);
         best = NOTHING;
         begin = n - 1;
       } else best = now;
@@ -300,7 +411,9 @@ function tail(g: Fn, from: number, last: number, work: Work, keen: boolean, grai
     if (looks && costs[n - 1] > MANY && costs[n - 1] > 1.5 * (costs[n - 2] ?? 0)) {
       looks--;
       const found = ahead(2 * u);
-      if (found) {
+      // the last digits of 1 - cos x go up and down like a wave, soon there is nothing else
+      const isRounded = [2, 16].some((k) => isRounding(k * u, last, doubts()));
+      if (found && !isRounded) {
         looks = 0;
         if (!fades(g, 2 * u, last, found, doubts())) return null;
         const guess = found.isRegular ? swinging(g, 2 * u, found, area.value, work, towards) : LOST;
@@ -310,20 +423,32 @@ function tail(g: Fn, from: number, last: number, work: Work, keen: boolean, grai
     // steps are often at whole numbers, and there the octaves still show a pattern
     const much = work.jumps - jumps > 4 || work.noise - noise > 4 ? 60_000 : 3000;
     waves = costs[n - 1] > much && (n > 1 ? costs[n - 2] > much / 4 : costs[0] > 4 * much);
+    // a new pattern shortly before the end gets its chance as well: 1/√|x - 10⁻¹³|
+    if (n === most && n < 90 && parts[n - 1] < 0.9 * parts[n - 2]) {
+      most = n + 16;
+      if (best === NOTHING || goesOn(g, best, last, work.scale, grain, doubts())) continue;
+      best = NOTHING;
+      begin = n - 1;
+    }
   }
   work.lost = false;
   const up = waves && last === FAR ? pilesUp(g, from) : 0;
   if (up) return without(up);
-  if (best !== NOTHING && !goesOn(g, best, last, work.scale, doubts())) best = NOTHING;
+  if (best !== NOTHING && !goesOn(g, best, last, work.scale, grain, doubts())) best = NOTHING;
   const enough = Math.max(1e-12, work.room) * work.scale;
   if (best.guess.error <= enough) return likely(best);
   if (!waves && last === FAR) {
     const slow = crawl(area, s, from, work);
+    // 1/√(x² + 10⁻⁴⁰) has come to an end by now
+    u = from * 2 ** s.length;
     if (slow.error < best.guess.error) best = { ...NOTHING, guess: slow, off: area.error };
   }
   if (waves && best.guess.error > enough) {
+    const { fuzz } = work;
     const soft = faded(g, from, work);
     if (soft.error < best.guess.error) best = { ...NOTHING, guess: soft, off: area.error };
+    // what was tried in vain does not make anything worse
+    else work.fuzz = fuzz;
   }
   if (best.guess.error <= PASSABLE * work.scale) return likely(best);
   // so close to a point that what is missing does not count
@@ -333,10 +458,73 @@ function tail(g: Fn, from: number, last: number, work: Work, keen: boolean, grai
   return isLittle ? done({ value: s[s.length - 1] + more, error: Math.abs(more) }) : null;
 }
 
-/** Whether there is nothing but rounding from `from` on. */
+/** Whether most of what there is in the octave from u on is rounding. */
+const isOut = (u: number, isRounded: Doubt): boolean => INSIDE.filter((k) => isRounded(u * k)).length > 1;
+
+/**
+ * Where some of the first octaves are heading, and how far off they are themselves: the last ones
+ * may be good for a few digits only. These have to fit all the same.
+ */
+function clearest(
+  s: readonly number[],
+  marks: readonly (readonly number[])[],
+  errors: readonly number[],
+  scale: number
+): [Guess, number] {
+  let best: [Guess, number] = [LOST, 0];
+  if (s.length < 5) return best;
+  const left = 4 * Math.abs(missing(s, scale)) + 4 * errors[errors.length - 1] + 1e-12 * scale;
+  for (let n = s.length; n > 4; n--) {
+    const some = s.slice(0, n);
+    const guess = heading(some, true);
+    if (!(guess.error + errors[n - 1] < best[0].error + best[1])) continue;
+    const isFit = Math.abs(guess.value - s[s.length - 1]) <= left;
+    if (isFit && follows(some, marks.slice(0, n), guess.value, scale)) best = [guess, errors[n - 1]];
+  }
+  return best;
+}
+
+/**
+ * The same together with octaves from `first` on, before `from`. Those have been counted already, but
+ * they show better what is going on: of (e^x - 1 - x - x²/2)/x³ not much is left closer to 0.
+ */
+function withEarlier(
+  g: Fn,
+  first: number,
+  from: number,
+  s: readonly number[],
+  marks: readonly (readonly number[])[],
+  errors: readonly number[],
+  work: Work
+): [Guess, number] {
+  const own: Work = { ...work, left: 10_000 };
+  const area = new Area(g, own, towards);
+  const sums: number[] = [];
+  const inside: number[][] = [];
+  const off: number[] = [];
+  const octaves = Math.min(8, Math.floor(Math.log2(from / first) + 1e-9));
+  for (let u = from / 2 ** octaves; u < 0.75 * from; u *= 2) {
+    const mark = INSIDE.map((k, i) => area.over([u * (INSIDE[i - 1] ?? 1), u * k]).value);
+    if (own.lost || own.left <= 0) return [LOST, 0];
+    sums.push(area.value);
+    inside.push(mark);
+    off.push(area.error);
+  }
+  const { value: all, error: sure } = area;
+  sums.push(...s.map((y) => all + y));
+  inside.push(...marks.map((mark) => mark.map((y) => all + y)));
+  off.push(...errors.map((error) => sure + error));
+  const [{ value, error }, wrong] = clearest(sums, inside, off, work.scale);
+  return [{ value: value - all, error }, wrong];
+}
+
+/**
+ * Whether there is nothing but rounding from `from` on. For a while is enough: in the end x + 1 is
+ * the same as x, and all that is left of ln(1 + x) - ln x - 1/x is -1/x.
+ */
 function isRounding(from: number, last: number, isRounded: Doubt): boolean {
-  const octaves = Math.log2(last / from);
-  for (let k = 0; k < octaves; k = k < 50 ? k + 1 : 1.3 * k) {
+  const octaves = Math.min(Math.log2(last / from), 8);
+  for (let k = 0; k < octaves; k++) {
     if (!INSIDE.some((place) => isRounded(from * 2 ** k * place))) return false;
   }
   return true;
@@ -354,19 +542,22 @@ function follows(
   const [far, near] = [off(s[n - 4]), off(s[n - 1])];
   const room = 1e-12 * scale;
   if (near > Math.max(0.9999 * far, room)) return false;
+  // 1/√(x + 10⁻⁷) looks like 1/√x for a long time. Then there is more missing than still comes
+  const left = [n - 1, n].map((k) => Math.abs(missing(s.slice(0, k), scale)));
+  if (near > 4 * Math.max(...left) + room) return false;
   return marks[n - 1].every((y) => off(y) <= 4 * Math.max(near, off(s[n - 2])) + room);
 }
 
 /** No octave from here on looks like it adds more than `most`, apart from the last digits of g. */
 function calm(g: Fn, from: number, last: number, most: number, isRounded: Doubt): boolean {
-  for (let k = 0; k < 40; k++) {
-    for (const j of INSIDE) {
+  // what comes that far out takes many octaves to do so
+  for (let k = 0; ; k = k < 40 ? k + 1 : Math.min(Math.ceil(1.08 * k), k + 16)) {
+    for (const j of k < 40 ? INSIDE : [1]) {
       const u = from * 2 ** k * j;
       if (u >= last) return true;
       if (Math.abs(g(u)) * u > most && !isRounded(u)) return false;
     }
   }
-  return true;
 }
 
 /**
@@ -374,7 +565,14 @@ function calm(g: Fn, from: number, last: number, most: number, isRounded: Doubt)
  * pole just before the end is easy to miss: ∫ (1 when x² + 0.002 < 1, else 0) from 0 to 1. So f is
  * looked at once per octave, also in those that nobody has been to.
  */
-function goesOn(g: Fn, { from, octaves, most }: Found, last: number, scale: number, isRounded: Doubt): boolean {
+function goesOn(
+  g: Fn,
+  { from, octaves, most }: Found,
+  last: number,
+  scale: number,
+  grain: number,
+  isRounded: Doubt
+): boolean {
   const at = from * INSIDE[0];
   const values: number[] = [];
   let quiet = 0;
@@ -385,26 +583,50 @@ function goesOn(g: Fn, { from, octaves, most }: Found, last: number, scale: numb
     quiet = Math.abs(value) < 1e-17 * scale ? quiet + 1 : 0;
   }
   if (!calm(g, from * 2 ** octaves, last, 2 * most, isRounded)) return false;
-  return isPower(g, at, values, octaves) || addsUp(values, octaves, scale);
+  return isPower(g, at, values, octaves, grain) ?? addsUp(values, octaves, scale);
 }
 
 /**
  * Every value follows from the two before, as it does for any power of u. At first there is more in
  * it than that, 1/u for example, which halves every time. So from the last of the first `n` values
- * on it has to get better and better. Later the digits can run out.
+ * on it has to get better and better. Later the digits can run out. Undefined when it never was one,
+ * and false when it was one until something else came.
  */
-function isPower(g: Fn, at: number, values: readonly number[], n: number): boolean {
+function isPower(
+  g: Fn,
+  at: number,
+  values: readonly number[],
+  n: number,
+  grain: number
+): boolean | undefined {
   let before = Infinity;
+  let isRounded = false;
   for (let k = Math.max(2, n - 3); k < values.length; k++) {
     const [a, b, c] = values.slice(k - 2, k + 1);
     const off = Math.abs((a * c) / b / b - 1);
-    if (!(off <= before) && !(off < 1e-7)) return jumpsAbout(g, at * 2 ** k, off);
-    before = Math.max(off, 1e-7);
+    if (!(off <= before) && !(off < 1e-7)) {
+      const u = at * 2 ** k;
+      if (!jumpsAbout(g, u, isRounded ? off / 8 : off, grain)) {
+        return isRounded || before <= 1e-7 ? false : undefined;
+      }
+      // when it is f that has no digits left, then nothing that comes after that says anything
+      if (off > 100 * u * grain) return true;
+      // but when it is the place, then there are only fewer of them with every octave
+      isRounded = true;
+    }
+    before = isRounded ? 4 * off : Math.max(off, 1e-7);
   }
   return true;
 }
 
-/** Places close to 1, and steps to take there: with equal ones rounding can look smooth as well. */
+/**
+ * Where to look next to a place, in steps, and how much each value counts so that nothing is left of
+ * anything smooth. Unevenly, because with equal steps rounding can look smooth as well.
+ */
+const BESIDE = [0, 0.93, 2.17, 3.06, 4];
+const COUNTS = BESIDE.map((x) => 24 / BESIDE.reduce((all, y) => (y === x ? all : all * (x - y)), 1));
+
+/** Places close to 1, and the steps to take there. */
 const STEPS = [
   [0.51, 1.7e-3],
   [0.59, 0.9e-3],
@@ -415,26 +637,28 @@ const STEPS = [
 ];
 
 /** Whether the values close to u differ by about as much as `off` says, as a part of themselves. */
-function jumpsAbout(g: Fn, u: number, off: number): boolean {
-  let most = 0;
-  for (const [place, step] of STEPS) {
-    // of anything smooth nothing is left in the fourth difference
-    const [a, b, c, d, e] = [0, 1, 2, 3, 4].map((k) => g(u * (place + k * step)));
-    most = Math.max(most, Math.abs((a - 4 * b + 6 * c - 4 * d + e) / c));
-  }
-  return most > off / 4;
+function jumpsAbout(g: Fn, u: number, off: number, grain: number): boolean {
+  const seen = STEPS.map(([place, least]) => {
+    // very close to a singular point the next number is a large step away
+    const step = Math.max(least, 6 * u * grain);
+    const y = BESIDE.map((k) => g(u * (place + k * step)));
+    const left = y.reduce((sum, value, k) => sum + COUNTS[k] * value, 0);
+    return Math.abs(left / y[0]) || 0;
+  });
+  // at a single place it is a jump, and those come only once
+  return seen.sort((s, t) => t - s)[1] > off / 4;
 }
 
 /**
  * The same for any pattern: what the first `n` values are heading for when they are added up has
- * to be what comes out when all of them are.
+ * to be what comes out when all of them are. That says something only when it is clear enough.
  */
 function addsUp(values: readonly number[], n: number, scale: number): boolean {
   let sum = 0;
   const sums = values.map((value) => (sum += value));
   const { value, error } = heading(sums.slice(0, n));
   const left = Math.max(...values.slice(-3).map(Math.abs));
-  return Math.abs(value - sum) <= 4 * error + 8 * left + 1e-13 * scale;
+  return error <= 1e-9 * scale && Math.abs(value - sum) <= 4 * error + 8 * left + 1e-13 * scale;
 }
 
 /** Too large for the computer from `from` on. The sign of that, 0 when it is not so. */
@@ -472,20 +696,37 @@ function endless(
   // e^(-1000/u)/u² grows for quite a while, and then it does not any more
   let highest = parts[n - 1];
   const sign = Math.sign(s[n - 1] - s[n - 2]);
-  // nearly up to the point itself: 1/(1 - x + 10⁻¹⁴) stops growing in the end
-  const octaves = Math.floor(Math.log2(last / from)) + 4;
-  for (let k = 1; k < octaves; k = Math.max(k + 1, Math.min(Math.ceil(1.3 * k), octaves - 8))) {
+  const adds = (k: number): boolean => {
     let most = 0;
-    let isAgainst = false;
     // enough places not to meet sin² only where it is next to nothing, and never evenly spaced
     for (let j = 0; j < 12; j++) {
       const u = from * 2 ** (k + j / 12);
       const y = g(u) * sign;
-      if (y < 0) isAgainst = true;
-      if (!(y * u <= most)) most = y * u;
+      if (!(y >= 0)) return false;
+      most = Math.max(most, y * u);
     }
-    if (!isAgainst && most >= highest / 2.5) highest = Math.max(highest, most);
-    else if (!INSIDE.some((place) => isRounded(from * 2 ** k * place))) return false;
+    if (most < highest / 2.5) return false;
+    highest = Math.max(highest, most);
+    return true;
+  };
+  // nearly up to the point itself: 1/(1 - x + 10⁻¹⁴) stops growing in the end
+  const octaves = Math.floor(Math.log2(last / from)) + 4;
+  let good = 0;
+  for (let k = 1; k < octaves; k = Math.max(k + 1, Math.min(Math.ceil(1.3 * k), octaves - 8))) {
+    if (adds(k)) {
+      good = k;
+      continue;
+    }
+    // either the digits have run out, or it is over. That can only be told where it begins: from
+    // further out waves look like rounding as well
+    let bad = k;
+    while (bad - good > 1) {
+      const m = Math.floor((good + bad) / 2);
+      if (adds(m)) good = m;
+      else bad = m;
+    }
+    const isUnknown = from * 2 ** bad > FARTHEST && !Number.isFinite(g(from * 2 ** (bad + 1)));
+    return isUnknown || INSIDE.some((place) => isRounded(from * 2 ** bad * place));
   }
   return highest > 0;
 }
@@ -517,7 +758,7 @@ function pilesUp(g: Fn, from: number): number {
 
 /** For tails like 1/(x ln² x), which only change when x is squared. */
 function crawl(area: Area, s: number[], from: number, work: Work): Guess {
-  for (let u = from * 2 ** s.length; s.length < 511 && u < FAR && !work.lost; u *= 2) {
+  for (let u = from * 2 ** s.length; u < FAR && !work.lost; u *= 2) {
     area.over([u, 2 * u]);
     s.push(area.value);
   }
@@ -544,12 +785,16 @@ function crawl(area: Area, s: number[], from: number, work: Work): Guess {
 function faded(g: Fn, from: number, work: Work): Guess {
   const v: number[] = [];
   let best = LOST;
+  const { fuzz: before } = work;
+  let fuzz = before;
   for (let x = 2.5 * from; work.left > 0 && v.length < 24; x *= 2) {
     // 1 for u far below x, 0 far above it, and always the same shape when u is measured in x
     const soft = (u: number) => (g(u) * erfc(3 * (u / x - x / u))) / 2;
     const { left } = work;
+    work.fuzz = before;
     const area = new Area(soft, work, towards).over(between(from, 2.4 * x, x / 4));
     if (work.lost || work.left <= 0) break;
+    fuzz = work.fuzz;
     v.push(area.value);
     const n = v.length;
     if (n < 2) continue;
@@ -567,5 +812,6 @@ function faded(g: Fn, from: number, work: Work): Guess {
     if (n > 3 && apart <= area.error) break;
   }
   work.lost = false;
+  work.fuzz = fuzz;
   return best;
 }

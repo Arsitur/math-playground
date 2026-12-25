@@ -112,7 +112,7 @@ function dwindles(g: Fn, from: number, last: number, isRounded: Doubt): boolean 
   const octaves = Math.min(900, Math.log2(last / from) - 1);
   const first = Math.abs(g(from));
   const sizes: number[] = [];
-  let middle = 0;
+  const places: number[] = [];
   let isFalling = true;
   for (let k = 1; k < octaves; k = 1.05 * k + 0.31) {
     const u = from * 2 ** k;
@@ -121,16 +121,18 @@ function dwindles(g: Fn, from: number, last: number, isRounded: Doubt): boolean 
     if (!(size < Infinity)) continue;
     const before = sizes.length ? sizes[sizes.length - 1] : first;
     if (size > before * (1 + 1e-9 + u / last / 16)) {
-      if (isRounded(u)) continue;
+      // what comes after the last digits says nothing any more
+      if (isRounded(u)) break;
       isFalling = false;
     }
-    if (k < 0.6 * octaves) middle = sizes.length;
     sizes.push(size);
+    places.push(k);
   }
   if (!sizes.length) return true;
+  const middle = places.findLastIndex((k) => k < 0.6 * places[places.length - 1]);
   // sin(ln x)/x comes back again and again, and only seems to be gone every now and then
-  const most = Math.max(height(g, from), ...sizes.slice(0, middle));
-  if (sizes.slice(middle).every((size) => size <= LESS * most)) return true;
+  const most = Math.max(height(g, from), ...sizes.slice(0, Math.max(0, middle)));
+  if (sizes.slice(Math.max(0, middle)).every((size) => size <= LESS * most)) return true;
   // hardly less, but always: x^-1.001
   return isFalling && sizes[sizes.length - 1] < 0.98 * first;
 }
