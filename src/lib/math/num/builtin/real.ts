@@ -5,6 +5,7 @@
  * Undefined is NaN.
  */
 
+import { turnedBy } from '../angle';
 import { nthRoot } from '../power';
 import {
   binom,
@@ -19,26 +20,20 @@ import {
   poisson
 } from '../special';
 
-/**
- * How far an angle is off, relative to its size, after π has been rounded and multiplied by
- * something. A sine smaller than that is 0: sin(π) is 0 and not 1.2 · 10⁻¹⁶.
- */
-const OFF = 4.5e-16;
-
-function sin(x: number): number {
+/** Of an angle that may be `off` by so much. */
+function sin(x: number, off: number): number {
   const y = Math.sin(x);
-  return Math.abs(y) <= OFF * Math.abs(x) ? 0 : y;
+  return Math.abs(y) <= off ? 0 : y;
 }
 
-function cos(x: number): number {
+function cos(x: number, off: number): number {
   const y = Math.cos(x);
-  return Math.abs(y) <= OFF * Math.abs(x) ? 0 : y;
+  return Math.abs(y) <= off ? 0 : y;
 }
 
 /** Infinite at the poles, the way 1/0 is. */
-function tan(x: number): number {
+function tan(x: number, off: number): number {
   const y = Math.tan(x);
-  const off = OFF * Math.abs(x);
   if (Math.abs(y) <= off) return 0;
   return Math.abs(y) * off >= 1 ? Math.sign(y) * Infinity : y;
 }
@@ -89,6 +84,26 @@ const sigmoid = (x: number): number => {
   return y / (1 + y);
 };
 
+type Angular = (angle: number, off: number) => number;
+
+const angular = (of: (f: Angular) => (x: number) => number): Record<string, (x: number) => number> => ({
+  sin: of(sin),
+  cos: of(cos),
+  tan: of(tan),
+  cot: of((x, off) => over(tan(x, off))),
+  sec: of((x, off) => over(cos(x, off))),
+  csc: of((x, off) => over(sin(x, off)))
+});
+
+/**
+ * The same of an angle in half turns: sin(π r). Whole turns come off first, where that is exact, so
+ * that sin(π n) is 0 for the largest n as well.
+ */
+export const ofHalfTurns = angular((f) => (r) => {
+  const rest = r - 2 * Math.round(r / 2);
+  return f(Math.PI * rest, turnedBy(Math.PI * (Number.isInteger(r) ? rest : r)));
+});
+
 export const real: Record<string, (...xs: number[]) => number> = {
   sqrt: Math.sqrt,
   cbrt: Math.cbrt,
@@ -108,12 +123,7 @@ export const real: Record<string, (...xs: number[]) => number> = {
   gamma,
   erf,
 
-  sin,
-  cos,
-  tan,
-  cot: (x) => over(tan(x)),
-  sec: (x) => over(cos(x)),
-  csc: (x) => over(sin(x)),
+  ...angular((f) => (x) => f(x, turnedBy(x))),
   arcsin: (x) => Math.asin(cosine(x)),
   arccos: (x) => Math.acos(cosine(x)),
   arctan: (y, x) => (x === undefined ? Math.atan(y) : Math.atan2(y, x)),

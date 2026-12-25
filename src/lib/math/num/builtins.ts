@@ -8,12 +8,12 @@ import { each } from './builtin/each';
 import { families } from './builtin/families';
 import { learning } from './builtin/learning';
 import { numbers } from './builtin/numbers';
-import { real } from './builtin/real';
+import { ofHalfTurns, real } from './builtin/real';
 import { shapes } from './builtin/shapes';
 import { vectors } from './builtin/vectors';
 
 export { seeded } from './builtin/chance';
-export { real };
+export { ofHalfTurns, real };
 export type { Ctx };
 
 /** Those that take their arguments as they are. The others are in `real`. */

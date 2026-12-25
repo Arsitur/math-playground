@@ -76,21 +76,17 @@ export class Scopes {
     const ideas = this.names.get(name);
     if (!ideas) return undefined;
     for (const idea of this.outwards(from.idea)) {
-      let best: Entry | undefined;
-      let bestWay = Infinity;
-      for (const entry of ideas.get(idea) ?? []) {
-        if (entry.rival) continue;
-        const { owner, at } = entry.line;
-        if (owner === from.owner) return entry;
-        // only to compare, so the square will do
-        const way = (at.x - from.at.x) ** 2 + (at.y - from.at.y) ** 2;
-        if (best && (way > bestWay || (way === bestWay && best.id < entry.id))) continue;
-        best = entry;
-        bestWay = way;
-      }
+      const best = closest(ideas.get(idea) ?? [], from);
       if (best) return best;
     }
     return undefined;
+  }
+
+  /** What gives a name a meaning where it cannot be seen from here: in another idea. */
+  elsewhere(name: string, from: Line): Entry | undefined {
+    const seen = this.outwards(from.idea);
+    const all = [...(this.names.get(name) ?? [])].filter(([idea]) => !seen.includes(idea));
+    return closest(all.flatMap(([, entries]) => [...entries]), from);
   }
 
   wordsFor(idea: string | null): ReadonlySet<string> {
@@ -117,4 +113,21 @@ export class Scopes {
     if (changed.length) this.visible.clear();
     return changed;
   }
+}
+
+/** The closest on the board of some definitions of one name, and before all others one in the same note. */
+function closest(entries: Iterable<Entry>, from: Line): Entry | undefined {
+  let best: Entry | undefined;
+  let bestWay = Infinity;
+  for (const entry of entries) {
+    if (entry.rival) continue;
+    const { owner, at } = entry.line;
+    if (owner === from.owner) return entry;
+    // only to compare, so the square will do
+    const way = (at.x - from.at.x) ** 2 + (at.y - from.at.y) ** 2;
+    if (best && (way > bestWay || (way === bestWay && best.id < entry.id))) continue;
+    best = entry;
+    bestWay = way;
+  }
+  return best;
 }

@@ -1,5 +1,6 @@
 import {
   children,
+  COUNTING,
   flatName,
   sym,
   type Deriv,
@@ -9,7 +10,7 @@ import {
   type Node
 } from '../ast';
 import { builtin } from '../names';
-import { integral as area, limit as limitAt } from '../num/calculus';
+import { integral as area, limit as limitAt, limitOfTerms as limitWhenCounting } from '../num/calculus';
 import { entry as entryOf } from '../num/ops';
 import { isMatrix, isVector, MathError, vector, type Value } from '../value';
 import { arithmetic } from './arithmetic';
@@ -347,13 +348,23 @@ export function integral(c: Compiler, node: Integral, env: Env): Code {
   return c.keep(mix([from, to, c.without([slot], body)], run, js), env.frame);
 }
 
+/** The largest power of two that still has a reciprocal. */
+const FARTHEST = 2 ** 1022;
+
 export function limit(c: Compiler, node: Limit, env: Env): Code {
+  const endless = withoutEnd(node);
+  if (endless) return c.code(endless, env);
   const to = c.code(node.to, env);
   const slot = env.frame.slot();
   const inside = withName(env, node.v, slot);
   const body = c.code(c.applied(node.body, inside), inside);
-  // x_n exists only for whole n, so it has to be followed term by term
-  const stepwise = usesTerms(node.body, node.v);
+  // x_n exists only for whole n, so it has to be followed term by term. A formula can jump ahead, but
+  // for something that counts it does not matter either what happens in between: sin(π n) is 0
+  const stepwise = usesTerms(node.body, node.v)
+    ? limitOfTerms
+    : COUNTING.has(node.v)
+      ? (g: (n: number) => number) => limitWhenCounting(g, FARTHEST)
+      : undefined;
   const run: Run = (w) => {
     const at = plainNumber(to.run(w));
     const f = (u: number) => {
@@ -361,10 +372,18 @@ export function limit(c: Compiler, node: Limit, env: Env): Code {
       return body.run(w);
     };
     return limitOf(f, at, node.side ?? 1, (g) =>
-      stepwise && at === Infinity ? limitOfTerms(g) : limitAt(g, at, node.side)
+      stepwise && at === Infinity ? stepwise(g) : limitAt(g, at, node.side)
     );
   };
   return c.keep(mix([to, c.without([slot], body)], run), env.frame);
+}
+
+/** The limit of the sums, or of the areas, up to ever larger `n`: that is what one without an end means. */
+function withoutEnd({ v, to, body }: Limit): Node | undefined {
+  if (to.k !== 'sym' || to.name !== 'infinity' || (body.k !== 'big' && body.k !== 'int')) return undefined;
+  const { from, to: end } = body;
+  if (!from || end?.k !== 'sym' || end.name !== v || mentions(from, v)) return undefined;
+  return body.v === v || mentions(body.body, v) ? undefined : { ...body, to };
 }
 
 /** Whether `v` is used to count terms: `x_v`. */

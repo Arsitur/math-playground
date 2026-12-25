@@ -159,6 +159,8 @@ and pulled longer along one of its axes.
     tracer = null;
     explorer.lift(e.pointerId);
     taken = explorer.busy;
+    // a mouse is somewhere else now, also when it was a point that it has dragged there
+    if (e.pointerType !== 'touch' && !taken && over) pointer = place(e);
   }
 
   function wheel(e: WheelEvent) {

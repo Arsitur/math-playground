@@ -19,6 +19,33 @@ describe('too large to count', () => {
   });
 });
 
+describe('sines of large numbers', () => {
+  test.each([
+    // rounded, both are next to a multiple of π, and only one of them is one
+    [r`\sin(10^{16})`, '0.779688'],
+    [r`\sin(10^{16}\pi)`, '0'],
+    [r`\cos(10^{20}\pi)`, '1'],
+    [r`n=10^{17}@\sin n`, '−0.4645301'],
+    [r`\lim_{n\to\infty}\sin(\pi n)`, '0']
+  ])('%s', (lines, answer) => {
+    expect(answerTo(lines)).toBe(answer);
+  });
+});
+
+describe('numbers too large on the way to a limit', () => {
+  test.each([
+    [r`\lim_{x\to\infty}\frac{e^x}{x^{100}}`, '∞'],
+    [r`\lim_{n\to\infty}\frac{n!}{n^n}`, '0'],
+    [r`\lim_{x\to\infty}\max(0,x-200)`, '∞'],
+    [r`\lim_{x\to\infty}(\frac1x+\frac{x}{10^{12}})`, '∞'],
+    [r`\lim_{n\to\infty}\prod_{k=2}^n(1-\frac{1}{k^2})`, '0.5'],
+    [r`\lim_{n\to\infty}\frac1n\sum_{k=1}^n\frac{1}{1+\frac kn}`, '0.6931472'],
+    [r`\lim_{b\to\infty}\int_0^b\frac{\sin x}{x}dx`, '1.570796']
+  ])('%s', (lines, answer) => {
+    expect(answerTo(lines)).toBe(answer);
+  });
+});
+
 describe('not defined', () => {
   test.each([
     [r`\frac{1}{0}`, 'undefined'],
@@ -36,7 +63,9 @@ describe('without end', () => {
   test.each([
     [r`\lim_{x\to0}\frac{1}{x^2}`, '∞'],
     [r`\sum_{n=1}^\infty\frac{1}{n}`, '∞'],
-    [r`\int_1^\infty\frac{1}{x}dx`, 'undefined'],
+    [r`\int_1^\infty\frac{1}{x}dx`, '∞'],
+    [r`\int_0^\infty-e^xdx`, '−∞'],
+    [r`\int_0^\infty\sin xdx`, 'undefined'],
     [r`\int_1^\infty\frac{1}{x^2}dx`, '1'],
     [r`\infty`, '∞']
   ])('%s', (lines, answer) => {

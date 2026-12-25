@@ -80,6 +80,32 @@ describe('1. Naming things', () => {
     expect(sheet.part('g(5)', { owner: 'open' }).value).toBe(50);
   });
 
+  test('what only another idea defines has no value here, and the line knows where it has one', () => {
+    const sheet = new Sheet();
+    sheet.world.setIdeas([
+      { id: 'one', parent: null },
+      { id: 'two', parent: null }
+    ]);
+    sheet.write('f(x) = x^2', { owner: 'a', idea: 'one' });
+    sheet.write('dx = 0.5, c = 3', { owner: 'a', idea: 'one' });
+    sheet.write('c = 4', { owner: 'b', idea: 'two', at: { x: 1000, y: 0 } });
+    const from = (idea: string | null) => sheet.write('f(2) + c dx + z', { owner: `in ${idea}`, idea });
+    const [open, two] = [from(null), from('two')];
+    expect(sheet.read(open).problem?.missing).toEqual(['f', 'c', 'dx', 'z']);
+    expect(sheet.read(two).problem?.missing).toEqual(['f', 'dx', 'z']);
+    for (const line of [open, two]) {
+      expect(sheet.world.elsewhere(line, 'f')).toEqual({ line: 'line0', idea: 'one', latex: 'f\\left(x\\right)=x^{2}' });
+      expect(sheet.world.elsewhere(line, 'dx')).toMatchObject({ idea: 'one', latex: 'dx=0.5' });
+      expect(sheet.world.elsewhere(line, 'z')).toBeUndefined();
+    }
+    // the closest of several
+    expect(sheet.world.elsewhere(open, 'c')).toMatchObject({ idea: 'one', latex: 'c=3' });
+    // written here as well, it is the same thing here
+    sheet.write('f(x) = x^2', { owner: 'in two', idea: 'two' });
+    expect(sheet.read(two).problem?.missing).toEqual(['dx', 'z']);
+    expect(sheet.read(open).problem?.missing).toEqual(['f', 'c', 'dx', 'z']);
+  });
+
   test('letters next to each other are a product, or a name on the left of =', () => {
     expect(new Sheet('ab = 5').number('ab')).toBe(5);
     const sheet = new Sheet('a = 2', 'b = 3');
@@ -329,6 +355,33 @@ describe('4. Nudges are real', () => {
     expect(sheet.ask('int x^2 dx').parts[0].exact).toBe('\\frac{x^{3}}{3}+C');
     near(sheet.number('lim_{h->0} ((2+h)^3 - 2^3)/h'), 12);
     near(sheet.number('lim_{x->1} sin(pi x)/(x^2 - 1)'), -Math.PI / 2);
+  });
+
+  test('where something is heading, said exactly when it can be shown', () => {
+    const exact = (line: string) => new Sheet().ask(line).parts[0].exact;
+    expect(exact('lim_{h->0} (sin(x+h) - sin x)/h')).toBe('\\cos\\left(x\\right)');
+    expect(exact('lim_{n->oo} (1 + a/n)^n')).toBe('e^{a}');
+    expect(exact('sum_{n=0}^oo x^n/n!')).toBe('e^{x}');
+    expect(exact('lim_{x->0} a/x')).toBeUndefined();
+    const limit = new Sheet('a = 1').part('lim_{n->oo} (1 + a/n)^n');
+    near(limit.value, Math.E);
+    expect(limit.exact).toBe('e');
+  });
+
+  test.each([
+    ['lim_{n->oo} sin(pi n)', 0],
+    ['lim_{x->oo} sin(pi x)', NaN],
+    ['lim_{n->oo} (-1)^n', NaN],
+    ['lim_{n->oo} sum_{k=1}^n 1/k^2', Math.PI ** 2 / 6],
+    ['int_1^oo 1/x dx', Infinity],
+    ['int_0^oo (sin x)^2 dx', Infinity],
+    ['int_0^oo sin x dx', NaN],
+    ['int_{-1}^1 1/x dx', NaN],
+    ['int_0^oo (sin x)/x dx', Math.PI / 2]
+  ])('%s', (line, expected) => {
+    const value = new Sheet().number(line);
+    if (Number.isFinite(expected)) near(value, expected);
+    else expect(value).toBe(expected);
   });
 
   test('gradients', () => {

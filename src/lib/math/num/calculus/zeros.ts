@@ -6,7 +6,9 @@
  * function only comes close to 0, its lowest point decides: x² touches, x² + 1 does not.
  */
 
+import { beat } from '../../clock';
 import { derivative } from './derivative';
+import { precisely } from './accuracy';
 import { neat } from './heading';
 import { limit } from './limit';
 
@@ -25,7 +27,11 @@ const GOLDEN = (3 - Math.sqrt(5)) / 2;
  */
 export function zeros(f: Fn, lo: number, hi: number, max = 200): number[] {
   if (lo === hi) return f(lo) === 0 ? [lo] : [];
-  if (!(lo < hi)) return [];
+  return lo < hi ? precisely(() => zerosIn(f, lo, hi, max)) : [];
+}
+
+function zerosIn(f: Fn, lo: number, hi: number, max: number): number[] {
+  beat();
   const from = lo < -ENDLESS ? Math.min(-FAR, hi - FAR) : lo;
   const to = hi > ENDLESS ? Math.max(FAR, lo + FAR) : hi;
   const xs = places(from, to);

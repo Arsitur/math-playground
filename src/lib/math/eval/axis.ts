@@ -1,5 +1,5 @@
 import { COUNTING } from '../ast';
-import { MathError } from '../value';
+import { MathError, TooMany } from '../value';
 import type { Axis } from '../world-types';
 import type { Entry } from './entry';
 
@@ -117,7 +117,7 @@ function edges(from: number, to: number, { n, rest, step, stride }: RunningAxis)
 
 function limited(n: number, name: string): number {
   if (n <= MOST_PIECES) return n;
-  throw new MathError(
+  throw new TooMany(
     `That cuts the interval of ${name} into ${n.toLocaleString('en-US').replaceAll(',', ' ')} ` +
       `pieces, which is too many. Try a larger d${name}.`
   );
@@ -158,7 +158,7 @@ export function placeIn(axes: readonly RunningAxis[]): () => number {
 export function everyMember(axes: readonly RunningAxis[], visit: (at: number) => void): void {
   const before = axes.map((ax) => ax.i);
   const total = sizeOf(axes);
-  if (total > MOST_PIECES) throw new MathError(tooMany(axes, total));
+  if (total > MOST_PIECES) throw new TooMany(tooMany(axes, total));
   try {
     if (axes.length === 1) {
       const [ax] = axes;

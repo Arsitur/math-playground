@@ -9,7 +9,7 @@
   import Unknown from '@lucide/svelte/icons/circle-question-mark';
   import { untrack } from 'svelte';
   import type { Reading } from '../../math/world-types';
-  import { answersOf, lateIn, type Mood } from './answer';
+  import { answersOf, lateIn, type How, type Mood } from './answer';
   import { ruler } from './measure.svelte';
   import { markup } from './render';
   import { sentence } from './sentence';
@@ -27,10 +27,12 @@
     src?: string;
     /** How wide it can be, in letters of the line. As wide as it needs when left out. */
     room?: number;
+    /** What a name without a value means somewhere else on the board. */
+    elsewhere?: How['elsewhere'];
     /** Adds a line above this one. Without it nothing is offered. */
     onadd?: (latex: string) => void;
   }
-  let { reading, typing = false, compact = false, asked = false, src, room, onadd }: Props = $props();
+  let { reading, typing = false, compact = false, asked = false, src, room, elsewhere, onadd }: Props = $props();
 
   /**
    * How long something has to stay the same before it is said (ms). Longer than the time between
@@ -50,7 +52,7 @@
   const fits = (latex: string) =>
     room === undefined || (ruler.sizeOf(latex, 20).w / 20 + 1.1) * SIZE <= room;
   const bits = $derived(
-    answersOf(reading, { typing, compact, asked, calm, src }).flatMap((bit) => {
+    answersOf(reading, { typing, compact, asked, calm, src, elsewhere }).flatMap((bit) => {
       const { shorter = [] } = bit.k === 'math' ? bit : {};
       if (bit.k !== 'math' || !(bit.spare || shorter.length) || fits(bit.latex)) return [bit];
       const latex = shorter.find(fits) ?? shorter.at(-1);

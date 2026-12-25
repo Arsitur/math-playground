@@ -11,6 +11,7 @@ import {
 } from '../ast';
 import { builtin, isNudge } from '../names';
 import type { Ctx } from '../num/builtins';
+import { precisely } from '../num/calculus';
 import { factorial, length, size } from '../num/ops';
 import { complex, list, MathError, vector, type FnValue, type Value } from '../value';
 import { arithmetic, binary, cases, compare, dots, logic, mat, negative, side, vec } from './arithmetic';
@@ -55,12 +56,12 @@ class KeptValue implements Kept {
 
   constructor({ axes, run }: Code, frame: Frame, filler: () => Filler | undefined) {
     if (!axes.length) {
-      this.read = () => (this.value ??= run(new Array(frame.size)));
+      this.read = () => (this.value ??= precisely(() => run(new Array(frame.size))));
       return;
     }
     const place = placeIn(axes);
     this.read = () => {
-      this.data ??= spread(axes, run, new Array(frame.size), filler(), everyMember);
+      this.data ??= precisely(() => spread(axes, run, new Array(frame.size), filler(), everyMember));
       return this.data[place()];
     };
   }

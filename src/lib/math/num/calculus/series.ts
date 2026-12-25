@@ -7,7 +7,9 @@
  * sums of the first 1, 2, 4, 8 … terms.
  */
 
+import { beat } from '../../clock';
 import { Total } from '../total';
+import { precisely } from './accuracy';
 import { heading, LOST, measured, neat, wynn, type Guess } from './heading';
 
 type Term = (n: number) => number;
@@ -26,10 +28,13 @@ const AHEAD = [1.3, 2, 3.1, 4, 7.3, 16, 33];
  */
 export function series(term: Term, from: number, to: number): number {
   if (from !== from || to !== to) return NaN;
-  if (to === Infinity) return new Endless(term, from).total();
+  if (to === Infinity) return precisely(() => new Endless(term, from).total());
   const count = Math.floor(to - from + 1e-9) + 1;
   const total = new Total();
-  for (let k = 0; k < count; k++) total.add(term(from + k));
+  for (let k = 0; k < count; k++) {
+    if (k % 256 === 0) beat();
+    total.add(term(from + k));
+  }
   return total.value;
 }
 
@@ -55,6 +60,7 @@ class Endless {
     let look = 24;
     let best = LOST;
     while (terms.length < MOST) {
+      if (terms.length % 256 === 0) beat();
       const x = this.at(terms.length);
       if (!Number.isFinite(x)) return this.burst(x);
       total.add(x);

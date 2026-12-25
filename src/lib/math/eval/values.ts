@@ -87,6 +87,8 @@ export function eachEntry(
   f: (x: number) => Value,
   work: (g: (x: number) => number) => number
 ): Value {
+  // each of them asks about the same places
+  if (typeof sample !== 'number') f = remembering(f);
   const entry = (k: number) => work((u) => numberAt(f(u), k));
   if (isVector(sample)) return vector(sample.v.map((_, k) => entry(k)), sample.col);
   if (isMatrix(sample)) return matrix(sample.rows, sample.cols, sample.d.map((_, k) => entry(k)));
@@ -102,6 +104,20 @@ export function eachEntry(
     return partOf(x, 're');
   });
   return isTurned ? lower(complex(re, work((u) => partOf(f(u), 'im')))) : re;
+}
+
+/** As many places as an ordinary integral looks at, and then some. */
+const MOST_KNOWN = 20_000;
+
+function remembering(f: (x: number) => Value): (x: number) => Value {
+  const known = new Map<number, Value>();
+  return (x) => {
+    let y = known.get(x);
+    if (y !== undefined) return y;
+    y = f(x);
+    if (known.size < MOST_KNOWN) known.set(x, y);
+    return y;
+  };
 }
 
 const partOf = (x: Value, which: 're' | 'im'): number =>

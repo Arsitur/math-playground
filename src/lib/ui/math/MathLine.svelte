@@ -432,6 +432,12 @@
   // ——— what else can be done with it ———
 
   const says = $derived(answersOf(said, { src }).length > 0);
+  /** What a name that has no value here means in an idea that cannot be seen from here. */
+  function elsewhere(name: string) {
+    const found = live.elsewhere(id, name);
+    const idea = found && board.get(found.idea);
+    return found && { latex: found.latex, idea: idea?.type === 'idea' ? idea.title : '' };
+  }
   const nudge = $derived(near && said.state === 'ok' ? nudgeOf(said) : undefined);
   /** One can look at what `x^2` is for every `x` before anybody has said what `x` is. */
   const makesSense = $derived(said.state === 'ok' || said.state === 'open');
@@ -481,6 +487,7 @@
     room={narrow ? width : rest}
     {asked}
     {src}
+    {elsewhere}
     {onadd}
   />
 {/snippet}
@@ -599,7 +606,7 @@
     <!-- a sentence stays a sentence; what the board says about its formulas waits underneath -->
     <span class="peek" data-grab>
       <span class="floating">
-        {#if reading && !asked}<ReadingView reading={said} {src} {onadd} />{/if}
+        {#if reading && !asked}<ReadingView reading={said} {src} {elsewhere} {onadd} />{/if}
         {#if slides}{@render slider()}{:else if acts}{@render actions()}{/if}
       </span>
     </span>

@@ -1,5 +1,6 @@
 import { call, COUNTING, flatName, walk, type Node, type Span } from '../ast';
 import { decimal, freeNames, same } from '../cas';
+import { afresh, ifQuick, TooLong } from '../clock';
 import { isMet, pattern, recognize } from '../discover';
 import { formatNumber, isNowhere, nameOf } from '../format';
 import { builtin, isNudge, spelled } from '../names';
@@ -25,7 +26,7 @@ import {
 import { Trouble } from './frame';
 import { asFunction } from './functions';
 import { isAboutArrows, kindOf } from './kinds';
-import { isAboutArrays, tryMatrices } from './matrices';
+import { isAboutArrays, TRYING, tryMatrices } from './matrices';
 import { hasFactor } from './place';
 import { mistakeIn } from './mistake';
 import { plotted } from './plot';
@@ -46,10 +47,16 @@ export function readingOf(world: World, info: Info, quick: boolean): Reading {
   const failed = entries.find((e) => e.error);
   if (failed) return { id, rev, state: 'error', problem: problemOf(failed), parts: [] };
 
-  const parts = entries.map((entry) => {
-    const part = partFor(world, entry, quick);
-    return entry.bound?.chancy ? { ...part, random: true as const } : part;
-  });
+  const parts: Part[] = [];
+  for (const entry of entries) {
+    try {
+      const part = partInTime(world, entry, quick);
+      parts.push(entry.bound?.chancy ? { ...part, random: true } : part);
+    } catch (e) {
+      if (!(e instanceof TooLong)) throw e;
+      return { id, rev, state: 'error', problem: { message: e.message }, parts: [] };
+    }
+  }
   const open = entries.flatMap((entry, k) => (parts[k].verdict ? [] : missingIn(entry)));
   const missing = [...new Set(open.map(spelled))];
   if (!missing.length) {
@@ -104,6 +111,20 @@ function notesOnNorm({ st, rival }: Entry, verdict?: Verdict): string[] | undefi
   const used = new Set([...freeNames(st.body)].map((name) => name.split('_', 1)[0]));
   const isOther = st.params!.every((param) => used.has(param));
   return isOther ? ['norm is the length, so another norm needs a name of its own'] : undefined;
+}
+
+/** Milliseconds for what a line has to say. */
+const LONGEST = 2000;
+
+/** What takes too long is left out, and only when that is what somebody asked for it is a problem. */
+function partInTime(world: World, entry: Entry, quick: boolean): Part {
+  const part = (quick: boolean) => afresh(LONGEST, () => partFor(world, entry, quick));
+  try {
+    return part(quick);
+  } catch (e) {
+    if (quick || !(e instanceof TooLong)) throw e;
+    return part(true);
+  }
 }
 
 function partFor(world: World, entry: Entry, quick: boolean): Part {
@@ -340,8 +361,8 @@ function clearerTree(world: World, entry: Entry, free: readonly string[] = []): 
   const names = [...free, ...entry.missing];
   if (isAboutArrows(body, line, world, names)) return undefined;
   // AB - BA is nothing for numbers, and a lot for matrices
-  const tries = tryMatrices(world, entry, names, [body, tree], (a, b) => isMet('=', a, b), false);
-  return tries?.wrong ? undefined : tree;
+  const isSame = () => !tryMatrices(world, entry, names, [body, tree], (a, b) => isMet('=', a, b), false)?.wrong;
+  return ifQuick(TRYING, isSame, () => false) ? tree : undefined;
 }
 
 function clearer(world: World, entry: Entry, free?: readonly string[]): string | undefined {

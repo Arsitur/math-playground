@@ -191,6 +191,23 @@ describe('names without a value', () => {
     );
   });
 
+  it('may have one in another idea, and then that is what is offered', () => {
+    const board: Record<string, { latex: string; idea: string }> = {
+      f: { latex: 'f\\left(x\\right)=x^{2}', idea: 'Area as a sum' },
+      dx: { latex: 'dx=0.5', idea: 'Area as a sum' },
+      c: { latex: 'c=3', idea: '' },
+      k: { latex: 'k=1\\to4', idea: 'The derivative of the area is what we began with' }
+    };
+    const ask = (...names: string[]) => said(open(names), { elsewhere: (name) => board[name] });
+    expect(ask('f')).toBe('f has a value only in “Area as a sum” [f\\left(x\\right)=x^{2}]');
+    expect(ask('f', 'dx')).toBe('f and dx have a value only in “Area as a sum” [f\\left(x\\right)=x^{2}][dx=0.5]');
+    expect(ask('c')).toBe('c has a value only in another idea [c=3]');
+    expect(ask('c', 'f')).toBe('c and f have a value only in other ideas [c=3][f\\left(x\\right)=x^{2}]');
+    expect(ask('k')).toBe('k has a value only in “The derivative of the area is…” [k=1\\to4]');
+    expect(ask('z', 'dx')).toBe('z and dx have no value here [dx=0.5]');
+    expect(ask('z')).toBe('z has no value yet [z=1][z=0\\to3]');
+  });
+
   it('are fine when there is a formula, or a guess at one', () => {
     expect(said(open(['x'], { exact: '3x^{2}' }))).toBe('= $3x^{2}$');
     const hint = { latex: '\\frac{n(n+1)}{2}', text: 'n(n+1)/2' };

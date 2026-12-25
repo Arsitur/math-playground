@@ -27,11 +27,12 @@ export function formulaOf(
   if (!body) return undefined;
   try {
     const { moving } = entry.bound ?? {};
-    const full = settled(unfold(body, entry.line, world, { ...how, moving }));
+    const asked = unfold(body, entry.line, world, { ...how, moving });
+    const full = settled(asked, !!how.numbers);
     // 2x dx + dx^2 shows the pieces of a change, dx(2x + dx) hides them
     const pieces = moving?.size ? expand(full) : undefined;
     const tree = pieces && isSumOfPieces(pieces) ? pieces : simplify(full);
-    return isWorthSaying(tree, full, how) ? tree : undefined;
+    return isWorthSaying(tree, asked, how) ? tree : undefined;
   } catch (e) {
     if (e instanceof NoFormula || e instanceof MathError) return undefined;
     throw e;
@@ -69,7 +70,7 @@ export function sizeOf(tree: Node): number {
  * Shapes and measurements have no formula to show. With numbers put in, `cos 1` is only `cos x`
  * over again, and a form with decimals in it is not exact.
  */
-function isWorthSaying(tree: Node, full: Node, { numbers }: How): boolean {
+function isWorthSaying(tree: Node, asked: Node, { numbers }: How): boolean {
   let hasCall = false;
   let isFine = true;
   walk(tree, (n) => {
@@ -83,33 +84,43 @@ function isWorthSaying(tree: Node, full: Node, { numbers }: How): boolean {
     if (numbers && n.k === 'num' && !Number.isInteger(n.v)) isFine = false;
     return isFine;
   });
-  return isFine && !(numbers && hasCall && toLatex(tree) === toLatex(full));
+  return isFine && !(numbers && hasCall && toLatex(tree) === toLatex(asked));
 }
 
-/** Integrals and limits replaced by what they come to. */
-function settled(tree: Node): Node {
-  let changed = tree;
+/**
+ * Integrals, limits and sums replaced by what they come to. `isChecked`: what comes out is compared
+ * with a value afterwards, so a guess is fine where nothing can be shown.
+ */
+function settled(tree: Node, isChecked: boolean): Node {
+  const inside = (node: Node): Node => settled(node, isChecked);
+  if ((tree.k === 'int' && tree.from) || tree.k === 'lim' || tree.k === 'big') {
+    const found = simplify(tree);
+    return isUnsettled(found) ? guessed(tree, isChecked) : found;
+  }
+  if (tree.k === 'bin') return { ...tree, a: inside(tree.a), b: inside(tree.b) };
+  if (tree.k === 'neg') return { ...tree, a: inside(tree.a) };
+  if (tree.k === 'call') return { ...tree, args: tree.args.map(inside) };
+  if (tree.k === 'vec') return { ...tree, items: tree.items.map(inside) };
+  if (children(tree).some(isUnsettled)) throw new NoFormula('inside');
+  return tree;
+}
+
+/** As if there were no gaps on the way from one end to the other, and none at the limit. */
+function guessed(tree: Node, isChecked: boolean): Node {
+  if (!isChecked) throw new NoFormula('not shown');
+  const inside = (node: Node): Node => settled(node, isChecked);
   if (tree.k === 'int' && tree.from && tree.to) {
-    const body = settled(tree.body);
-    const whole = antiderivative(body, tree.v);
-    const ends = [settled(tree.from), settled(tree.to)];
+    const whole = antiderivative(inside(tree.body), tree.v);
+    const ends = [inside(tree.from), inside(tree.to)];
     if (!whole || ends.some(isEndless)) throw new NoFormula('integral');
     return sub(substitute(whole, tree.v, ends[1]), substitute(whole, tree.v, ends[0]));
   }
   if (tree.k === 'lim') {
-    // the values nearby are compared with the numeric limit afterwards, so a wrong guess is caught
-    const body = simplify(settled(tree.body));
-    const to = settled(tree.to);
+    const to = inside(tree.to);
     if (isEndless(to)) throw new NoFormula('limit');
-    return substitute(body, tree.v, to);
+    return substitute(simplify(inside(tree.body)), tree.v, to);
   }
-  if (tree.k === 'big') throw new NoFormula('sum');
-  if (tree.k === 'bin') changed = { ...tree, a: settled(tree.a), b: settled(tree.b) };
-  else if (tree.k === 'neg') changed = { ...tree, a: settled(tree.a) };
-  else if (tree.k === 'call') changed = { ...tree, args: tree.args.map(settled) };
-  else if (tree.k === 'vec') changed = { ...tree, items: tree.items.map(settled) };
-  else if (children(tree).some(isUnsettled)) throw new NoFormula('inside');
-  return changed;
+  throw new NoFormula('sum');
 }
 
 const isUnsettled = (node: Node): boolean =>

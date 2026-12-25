@@ -1,7 +1,7 @@
 import type { Node } from '../ast';
 import { series as endless } from '../num/calculus';
 import { Total } from '../num/total';
-import { MathError, type Value } from '../value';
+import { TooMany, type Value } from '../value';
 import { MOST_PIECES } from './axis';
 import { mix, type Code } from './code';
 import type { Compiler } from './compile';
@@ -74,7 +74,7 @@ function howMany(a: number, b: number): number {
   if (a === b && !Number.isFinite(a)) return 0;
   const n = Math.max(0, Math.floor(b - a + 1e-9) + 1);
   if (Number.isFinite(n) && n > MOST_PIECES) {
-    throw new MathError(`That is ${n} terms, which is too many to add one by one.`);
+    throw new TooMany(`That is ${n} terms, which is too many to add one by one.`);
   }
   return n;
 }

@@ -50,6 +50,8 @@ export interface How {
   calm?: ReadonlySet<string>;
   /** The line as it is written. What only repeats it is not said. */
   src?: string;
+  /** What a name without a value means in an idea that cannot be seen from this line. */
+  elsewhere?: (name: string) => { latex: string; idea: string } | undefined;
 }
 
 /** What to say about a line, from what the world knows about it. */
@@ -101,8 +103,27 @@ function openBits({ parts, problem }: Reading, how: How): Bit[] {
   if (how.typing || how.compact || !isCalm(missingIn(problem), how)) return [];
   const names = problem?.missing ?? [];
   if (names.length === 0) return problem ? [{ k: 'aside', text: problem.message }] : [];
-  const say = names.length === 1 ? 'has no value yet' : 'have no value yet';
-  return [{ k: 'missing', say, names: names.map(nameLatex), offers: offersFor(names[0], how) }];
+  const has = names.length === 1 ? 'has' : 'have';
+  const found = names.flatMap((name) => how.elsewhere?.(name) ?? []);
+  const missing = { k: 'missing', names: names.map(nameLatex) } as const;
+  if (!found.length) return [{ ...missing, say: `${has} no value yet`, offers: offersFor(names[0], how) }];
+  // it is on the board all the same, so nobody should have to guess why it does not count here
+  const isAll = found.length === names.length;
+  const say = isAll ? `${has} a value only in ${whereIn(found.map(({ idea }) => idea))}` : `${has} no value here`;
+  return [{ ...missing, say, offers: [...new Set(found.map(({ latex }) => latex))] }];
+}
+
+const LONG_TITLE = 32;
+
+/** Some ideas by their titles, as short as they can be told apart. */
+function whereIn(titles: readonly string[]): string {
+  const [first, ...others] = new Set(titles.map((title) => title.trim()));
+  if (others.length) return 'other ideas';
+  if (!first) return 'another idea';
+  if (first.length <= LONG_TITLE) return `“${first}”`;
+  const start = first.slice(0, LONG_TITLE);
+  // not in the middle of a word, unless it is a very long one
+  return `“${start.replace(/(?<=.{8})\s+\S*$/, '')}…”`;
 }
 
 /** Two ways to give a name something to be: one value or many, or a rule where it is used like one. */

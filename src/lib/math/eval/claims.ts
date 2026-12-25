@@ -1,5 +1,6 @@
 import { COUNTING, flatName, num, sub, sym, walk, type CmpOp, type Node } from '../ast';
 import { certain, substitute } from '../cas';
+import { afresh, ifQuick } from '../clock';
 import { isMet, judge, shrink } from '../discover';
 import { formatNumber, nameOf, valueText } from '../format';
 import { isNudge, spelled } from '../names';
@@ -8,7 +9,7 @@ import { MathError, type Value } from '../value';
 import type { Verdict } from '../world-types';
 import { everyMember, sizeOf } from './axis';
 import type { Bound, Entry, Locals, Sides } from './entry';
-import { besides, countingIn, isIdentity, tryMatrices } from './matrices';
+import { besides, countingIn, isIdentity, TRYING, tryMatrices } from './matrices';
 import { fitting, nudgesOf, piecesAt } from './nudges';
 import { literal } from './roles';
 import { forSomeFunctions } from './samples';
@@ -89,12 +90,15 @@ function overOpenNames(
   const all = inOrder(bound.needs.keys(), two);
   const counted = overPlaces(bound, k, all, two);
   if (counted) return counted;
-  const solved = ops[k] === '=' ? solveArrays(world, entry, all, two) : undefined;
+  const solved = ops[k] === '=' ? afresh(SOLVING, () => solveArrays(world, entry, all, two)) : undefined;
   if (solved) return solved;
 
   // (A + B)^2 = A^2 + 2AB + B^2 is only true because AB and BA are the same number
   const agree = (a: Value, b: Value) => isMet(ops[k], a, b);
-  const tries = quick ? undefined : tryMatrices(world, entry, all, two, agree, ops[k] === '=');
+  const tried = quick
+    ? undefined
+    : ifQuick(TRYING, () => tryMatrices(world, entry, all, two, agree, ops[k] === '='), () => 'unknown' as const);
+  const tries = tried === 'unknown' ? undefined : tried;
   if (!quick) entry.hasIdentity = all.includes('I') && isIdentity(tries);
   const names = entry.hasIdentity ? all.filter((name) => name !== 'I') : all;
   const frame: Locals = new Array(bound.size);
@@ -116,8 +120,13 @@ function overOpenNames(
     digits: decimals(nodes[r]) || undefined,
     whole: names.filter((name) => COUNTING.has(spelled(name)))
   });
-  return quick ? verdict : besides(verdict, ops[k], tries);
+  if (tried !== 'unknown') return quick ? verdict : besides(verdict, ops[k], tries);
+  // the values that were tried speak for themselves, and a proof is about numbers
+  return verdict.by === 'proof' ? { ...verdict, say: `${verdict.say}, for numbers` } : verdict;
 }
+
+/** Milliseconds for finding vectors and matrices that solve an equation. */
+const SOLVING = 1500;
 
 const FARTHEST = 12;
 

@@ -180,6 +180,12 @@ export interface Tries {
   hasDot: boolean;
 }
 
+/**
+ * Milliseconds for all of them together, which is plenty. Only slopes of slopes, worked out for
+ * every entry of every entry, would go on for hours.
+ */
+export const TRYING = 400;
+
 /** Undefined when the two sides make no sense for anything but numbers. */
 export function tryMatrices(
   world: World,

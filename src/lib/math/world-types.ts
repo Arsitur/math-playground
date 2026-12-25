@@ -74,6 +74,15 @@ export interface Reading {
   parts: Part[];
 }
 
+/** What a name means in an idea that cannot be seen from where it is used. */
+export interface Elsewhere {
+  /** The line that says so, and the idea it is in. */
+  line: string;
+  idea: string;
+  /** The definition, as it could be written here as well. */
+  latex: string;
+}
+
 export interface Problem {
   /** For the person who wrote the line. A sentence, no jargon. */
   message: string;

@@ -10,7 +10,7 @@ import {
   zeros
 } from '../../../src/lib/math/num/calculus';
 import { erf, factorial, gamma, isPrime, zeta } from '../../../src/lib/math/num/special';
-import type { P } from '../../../src/lib/math/value';
+import { TooMany, type P } from '../../../src/lib/math/value';
 import { dice, near, nearPoint } from './helpers';
 
 type Fn = (x: number) => number;
@@ -228,21 +228,63 @@ suite('integral', () => {
       ['sin x²', (x) => sin(x * x), 0, oo, sqrt(PI / 8), 1e-12],
       ['cos x/√x', (x) => cos(x) / sqrt(x), 0, oo, sqrt(PI / 2), 1e-12],
       ['sin(1/x)', (x) => sin(1 / x), 0, 1, 0.504067061906928, 1e-12],
-      ['cos x/(1+x²)', (x) => cos(x) / (1 + x * x), -oo, oo, PI / E, 1e-11]
+      ['cos x/(1+x²)', (x) => cos(x) / (1 + x * x), -oo, oo, PI / E, 1e-11],
+      ['cos 100x/(1+x²)', (x) => cos(100 * x) / (1 + x * x), 0, oo, 0],
+      ['√x cos x²', (x) => sqrt(x) * cos(x * x), 0, oo, (gamma(0.75) * cos((3 * PI) / 8)) / 2, 1e-11],
+      ['sin x³', (x) => sin(x ** 3), 0, oo, gamma(1 / 3) / 6, 1e-12],
+      ['sin(√x)/x', (x) => sin(sqrt(x)) / x, 1, oo, PI - 2 * 0.946083070367183, 1e-11],
+      ['x sin x/(1+x²)', (x) => (x * sin(x)) / (1 + x * x), 0, oo, PI / 2 / E, 1e-12],
+      ['sin²x/x²', (x) => (sin(x) / x) ** 2, 0, oo, PI / 2, 1e-12],
+      // two of them on top of each other
+      ['sin x cos(0.9x)/x', (x) => (sin(x) * cos(0.9 * x)) / x, 0, oo, PI / 2, 1e-12],
+      ['sin x cos(√2x)/x', (x) => (sin(x) * cos(sqrt(2) * x)) / x, 0, oo, 0, 1e-12]
     ]);
+  });
+
+  test('waves take few values', () => {
+    for (const k of [0.01, 0.3, 1, 2.95, 10, 100]) {
+      let asked = 0;
+      const wave = (x: number) => (asked++, cos(k * x) / (1 + x * x));
+      expect(abs(integral(wave, 0, oo) - (PI / 2) * exp(-k)), `k = ${k}`).toBeLessThan(1e-15);
+      expect(asked, `k = ${k}`).toBeLessThan(10_000);
+    }
   });
 
   test('none', () => {
     check([
       ['1/x across 0', (x) => 1 / x, -1, 1, NaN],
-      ['1/x from 0', (x) => 1 / x, 0, 1, NaN],
-      ['1/x to infinity', (x) => 1 / x, 1, oo, NaN],
-      ['1/x² across 0', (x) => 1 / x ** 2, -1, 1, NaN],
       ['tan across a pole', tan, 0, PI, NaN],
       ['cos to infinity', cos, 0, oo, NaN],
       ['x over the whole line', (x) => x, -oo, oo, NaN],
       ['√x below 0', sqrt, -1, 1, NaN],
       ['no beginning', sin, NaN, 2, NaN]
+    ]);
+  });
+
+  test('waves that get smaller, but not small', () => {
+    check([
+      ['(1 + 1/x) sin x', (x) => (1 + 1 / x) * sin(x), 0, oo, NaN],
+      ['(1 + 10/x) sin x', (x) => (1 + 10 / x) * sin(x), 0, oo, NaN],
+      ['sin x + 1/x²', (x) => sin(x) + 1 / x ** 2, 1, oo, NaN],
+      ['sin(ln x)/x, which goes round in circles', (x) => sin(ln(x)) / x, 1, oo, NaN],
+      ['x cos x²', (x) => x * cos(x * x), 0, oo, NaN],
+      ['eˣ cos x', (x) => exp(x) * cos(x), 0, oo, NaN]
+    ]);
+  });
+
+  test('infinite', () => {
+    check([
+      ['1/x from 0', (x) => 1 / x, 0, 1, oo],
+      ['1/x to infinity', (x) => 1 / x, 1, oo, oo],
+      ['1/x² across 0', (x) => 1 / x ** 2, -1, 1, oo],
+      ['1/x + 1/(2-x)', (x) => 1 / x + 1 / (2 - x), 0, 2, oo],
+      ['1/x + 1/(x-2)', (x) => 1 / x + 1 / (x - 2), 0, 2, NaN],
+      ['x² over the whole line', (x) => x * x, -oo, oo, oo],
+      ['-eˣ', (x) => -exp(x), 0, oo, -oo],
+      ['e^x²', (x) => exp(x * x), 0, oo, oo],
+      ['sin²', (x) => sin(x) ** 2, 0, oo, oo],
+      ['tan up to its pole', tan, 0, PI / 2, oo],
+      ['1/x^1.001, which only looks like that', (x) => x ** -1.001, 1, oo, 1000, 1e-8]
     ]);
   });
 
@@ -325,6 +367,16 @@ suite('limit', () => {
     ]);
   });
 
+  test('where the digits run out before it settles', () => {
+    check([
+      ['(x - sin x)/(x - tan x)', (x) => (x - sin(x)) / (x - Math.tan(x)), 0, -0.5],
+      ['(eˣ - e⁻ˣ - 2x)/(x - sin x)', (x) => (exp(x) - exp(-x) - 2 * x) / (x - sin(x)), 0, 2],
+      ['x²(1 - cos(1/x))', (x) => x * x * (1 - cos(1 / x)), oo, 0.5]
+    ]);
+    // the last digits of what heads for 0 are as large as anything
+    near(limit((x) => sin(sqrt(x + 1) - sqrt(x)), oo), 0, 1e-12);
+  });
+
   test('from one side', () => {
     check([
       ['|x|/x', (x) => abs(x) / x, 0, NaN],
@@ -367,6 +419,38 @@ suite('limit', () => {
     ]);
   });
 
+  test('what looks the same at every power of two', () => {
+    check([
+      ['cos 2πx', (x) => cos(2 * PI * x), oo, NaN],
+      ['cos(2π/x)', (x) => cos((2 * PI) / x), 0, NaN],
+      ['(-1)ˣ for whole x', (x) => (Number.isInteger(x) ? (x % 2 ? -1 : 1) : NaN), oo, NaN]
+    ]);
+  });
+
+  test('what comes later counts', () => {
+    check([
+      ['max(0, x - 200)', (x) => Math.max(0, x - 200), oo, oo],
+      ['floor(x/1000)', (x) => floor(x / 1000), oo, oo],
+      ['min(x, 1000)', (x) => Math.min(x, 1000), oo, 1000],
+      ['1/x + x/10¹²', (x) => 1 / x + x / 1e12, oo, oo],
+      ['eˣ/x³⁰', (x) => exp(x) / x ** 30, oo, oo]
+    ]);
+  });
+
+  test('numbers that get too large on the way', () => {
+    check([
+      ['eˣ/(eˣ+1)', (x) => exp(x) / (exp(x) + 1), oo, 1],
+      ['(2ˣ+3ˣ)^(1/x)', (x) => (2 ** x + 3 ** x) ** (1 / x), oo, 3],
+      ['x¹⁰⁰/eˣ', (x) => x ** 100 / exp(x), oo, 0],
+      ['eˣ/x¹⁰⁰', (x) => exp(x) / x ** 100, oo, oo],
+      ['e^e^x', (x) => exp(exp(x)), oo, oo]
+    ]);
+    near(limitOfTerms((n) => factorial(n) / n ** n), 0);
+    near(limitOfTerms((n) => n ** n / factorial(n)), oo);
+    // 1/e, but it is still far from that when n! is too large
+    expect(() => limitOfTerms((n) => factorial(n) ** (1 / n) / n)).toThrow('far enough out');
+  });
+
   test('of terms that only exist for whole n', () => {
     const golden = (n: number) => {
       let x = 1;
@@ -379,6 +463,18 @@ suite('limit', () => {
     near(limitOfTerms((n) => (-1) ** n), NaN);
     near(limitOfTerms((n) => n % 3), NaN);
     near(limitOfTerms((n) => n), oo);
+    near(limitOfTerms((n) => sin(PI * n) + 1 / n), 0);
+  });
+
+  test('of sums of ever more terms', () => {
+    const upTo = (term: Fn) => (n: number) => {
+      if (n > 1e5) throw new TooMany('Too many.');
+      return series(term, 1, n);
+    };
+    near(limitOfTerms(upTo((k) => 1 / k ** 2)), PI ** 2 / 6, 1e-12);
+    near(limitOfTerms((n) => upTo((k) => sin(k / n))(n) / n), 1 - cos(1));
+    near(limitOfTerms(upTo((k) => 1 / k)), oo);
+    expect(() => limitOfTerms(upTo((k) => 1 / (k * ln(k + 1))))).toThrow('Too many.');
   });
 });
 

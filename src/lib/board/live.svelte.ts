@@ -1,7 +1,7 @@
 import { SvelteMap } from 'svelte/reactivity';
 import { World } from '../math';
 import type { Value } from '../math/value';
-import type { Handle, Reading, Sweep, Token, Tune, View } from '../math/world-types';
+import type { Elsewhere, Handle, Reading, Sweep, Token, Tune, View } from '../math/world-types';
 import { findKind } from '../objects/registry';
 import { gripAt, retune, type Grip } from '../ui/math/grip';
 import { decimalsNeeded } from '../ui/math/numbers';
@@ -53,6 +53,14 @@ export class Live {
   unseen(line: string, names: readonly string[]): string | undefined {
     this.#follow(line);
     return this.#world.unseen(line, names);
+  }
+
+  /** What gives a name a meaning in an idea that cannot be seen from a line. */
+  elsewhere(line: string, name: string): Elsewhere | undefined {
+    this.#follow(line);
+    const found = this.#world.elsewhere(line, name);
+    if (found) this.#follow(found.line);
+    return found;
   }
 
   /** Names for the axes of a drawing made for this line alone; three when it needs space. */

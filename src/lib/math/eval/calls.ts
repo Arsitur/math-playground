@@ -2,6 +2,7 @@ import {
   asProduct,
   flatName,
   isAtPlace,
+  num,
   onTheWhole,
   sym,
   type Bin,
@@ -11,7 +12,7 @@ import {
   type Node
 } from '../ast';
 import { builtin, isNudge, type Name } from '../names';
-import { call as callBuiltin, real } from '../num/builtins';
+import { call as callBuiltin, ofHalfTurns, real } from '../num/builtins';
 import { OPS } from '../num/ops';
 import { isFn, MathError, type FnValue, type Value } from '../value';
 import { arithmetic } from './arithmetic';
@@ -153,6 +154,16 @@ function isMany(c: Compiler, node: Node, env: Env): boolean {
   return kind === 'list' || kind === 'vector' || kind === 'matrix';
 }
 
+/** `2 k x` for the angle `2 π k x`. Undefined when it is not π times something. */
+function inHalfTurns(angle: Node, env: Env): Node | undefined {
+  if (angle.k === 'sym') return angle.name === 'pi' && !env.names.has('pi') ? num(1) : undefined;
+  if (angle.k !== 'neg' && !(angle.k === 'bin' && (angle.op === '*' || angle.op === '/'))) return undefined;
+  const a = inHalfTurns(angle.a, env);
+  if (a) return { ...angle, a };
+  const b = angle.k === 'bin' && angle.op === '*' ? inHalfTurns(angle.b, env) : undefined;
+  return b && ({ ...angle, b } as Node);
+}
+
 function applyBuiltin(c: Compiler, info: Name, args: readonly Node[], env: Env): Code {
   const { name, how, group } = info;
   if (how === 'fold' && args.length === 1) return fold(c, name, args[0], undefined, env);
@@ -174,6 +185,13 @@ function applyBuiltin(c: Compiler, info: Name, args: readonly Node[], env: Env):
     });
   }
 
+  // only for a single angle: a wave has to go on up and down where all numbers are whole
+  const isSingle = name in ofHalfTurns && !codes[0].reads.length && !codes[0].axes.length;
+  const turns = isSingle ? inHalfTurns(args[0], env) : undefined;
+  if (turns) {
+    const slow = (r: Value) => callBuiltin(name, [OPS['*'](Math.PI, r)], ctx);
+    return c.each1(c.code(turns, env), slow, ofHalfTurns[name]);
+  }
   const fast = real[name];
   if (runs.length === 1) return c.each1(codes[0], (x) => callBuiltin(name, [x], ctx), fast);
   const plain = codes.every((a) => a.js && !a.js.bool);

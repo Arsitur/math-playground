@@ -6,6 +6,7 @@
  */
 
 import { complex, type Complex, type Value } from '../value';
+import { turnedBy } from './angle';
 
 export const ONE = complex(1, 0);
 export const I = complex(0, 1);
@@ -57,7 +58,7 @@ export function cdiv(a: Complex, b: Complex): Complex {
  * π/2, the answer is exactly 0: what is left is the rounding of π.
  */
 export function turn(angle: number): [cos: number, sin: number] {
-  const noise = Math.abs(angle) * 4.5e-16;
+  const noise = turnedBy(angle);
   const c = Math.cos(angle);
   const s = Math.sin(angle);
   if (Math.abs(s) <= noise && angle !== 0) return [Math.sign(c), 0];

@@ -29,6 +29,26 @@ describe('what cancels is gone', () => {
   });
 });
 
+describe('areas of what cancels', () => {
+  test.each([
+    'int_0^10 ((x+1)^2 - x^2 - 2x - 1) dx',
+    'int_0^3 ((x^2 - 1)/(x - 1) - x - 1) dx',
+    'int_0^5 (sin(x) + 1 - 1 - sin(x)) dx',
+    'int_0^oo ((sin x)^2 + (cos x)^2 - 1) dx'
+  ])('%s', (line) => {
+    expect(new Sheet().value(line)).toBe(0);
+  });
+
+  test('a difference quotient with a tiny step is as good as its values', () => {
+    const sheet = new Sheet('f(x) = x^2', 'g(h) = int_0^3 (f(x+h) - f(x))/h dx');
+    // the area under 2x + h
+    for (const h of ['0.001', '10^(-6)', '10^(-9)']) {
+      expect(sheet.number(`g(${h})`)).toBeCloseTo(9 + 3 * sheet.number(h), 5);
+    }
+    expect(sheet.number('g(10^(-12))')).toBeCloseTo(9, 2);
+  });
+});
+
 test('what is small stays', () => {
   const sheet = new Sheet();
   expect(sheet.number('1 + 2^(-52) - 1')).toBe(2 ** -52);

@@ -7,6 +7,8 @@
  * its own error, and corners and vertical tangents are looked at separately.
  */
 
+import { beat } from '../../clock';
+import { precisely } from './accuracy';
 import { neat, type Guess } from './heading';
 import { limit } from './limit';
 
@@ -140,7 +142,11 @@ function hiddenNoise(f: Fn, x: number, here: number, size: number): number {
 
 /** The derivative of f at x. NaN at a corner, ±Infinity where the tangent is vertical. */
 export function derivative(f: Fn, x: number, order = 1): number {
-  if (order === 0) return f(x);
+  return order === 0 ? f(x) : precisely(() => slopeAt(f, x, order));
+}
+
+function slopeAt(f: Fn, x: number, order: number): number {
+  beat();
   const here = f(x);
   if (!Number.isFinite(x) || !Number.isFinite(here)) return NaN;
   const found = byFormula(f, x, here, order);

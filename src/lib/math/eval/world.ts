@@ -1,10 +1,11 @@
 import { flatName, sym, walk, type Node, type Parsed, type Statement } from '../ast';
 import { freeNames } from '../cas';
-import { isNudge, spelled } from '../names';
+import { afresh, beat, TooLong } from '../clock';
+import { asLetter, isNudge, spelled } from '../names';
 import { seeded } from '../num/builtins';
-import { definedNames, runsOf, parse } from '../parse';
-import { MathError, type Value } from '../value';
-import type { Handle, Idea, Line, Reading, Sweep, Token, View } from '../world-types';
+import { definedNames, runsOf, parse, statementLatex } from '../parse';
+import { MathError, TooMany, type Value } from '../value';
+import type { Elsewhere, Handle, Idea, Line, Reading, Sweep, Token, View } from '../world-types';
 import { ask, probe, sweep, type Asked } from './ask';
 import { everyMember, layAxis, newAxis } from './axis';
 import { speed, spread } from './code';
@@ -77,6 +78,10 @@ export interface Info {
 
 /** More than this at once would be felt as a frozen page. */
 const MOST_WORK = 6e7;
+/** The same in milliseconds, because some work is harder: for one line, or one question about it. */
+const LONGEST = 4000;
+/** Work done between two looks at the clock. */
+const STRETCH = 2048;
 
 /** Two or more names that cannot be worked out because each waits for the other. */
 class Circle extends Trouble {
@@ -150,7 +155,8 @@ export class World implements Host {
     const known = info.answers.get(FULL) as Reading | undefined;
     if (known) return known;
     const { quick } = this;
-    return this.answer(info, quick ? QUICK : FULL, () => readingOf(this, info, quick), blank(info));
+    // it knows by itself what to do when something takes too long
+    return this.answer(info, quick ? QUICK : FULL, () => readingOf(this, info, quick), blank(info), Infinity);
   }
 
   /** What there is to see in it, on a drawing whose axes have these names. */
@@ -165,6 +171,15 @@ export class World implements Host {
   unseen(id: string, names: readonly string[]): string | undefined {
     const info = this.shown(id);
     return info && this.answer(info, `unseen ${names}`, () => unseenOf(this, info, names), undefined);
+  }
+
+  /** What gives a name a meaning in an idea that cannot be seen from this line. */
+  elsewhere(id: string, name: string): Elsewhere | undefined {
+    const info = this.shown(id);
+    const find = (name: string) => info && this.scopes.elsewhere(name, info.line);
+    const entry = find(name) ?? find(asLetter(name));
+    if (!entry?.line.idea) return undefined;
+    return { line: entry.line.id, idea: entry.line.idea, latex: statementLatex(entry.st) };
   }
 
   /** Names for the axes of a drawing made for this line alone; three when it needs space. */
@@ -270,13 +285,13 @@ export class World implements Host {
   }
 
   /** Worked out once, until something it depends on changes. A mistake of ours is not a crash. */
-  private answer<T>(info: Info, question: string, work: () => T, otherwise: T): T {
+  private answer<T>(info: Info, question: string, work: () => T, otherwise: T, time = LONGEST): T {
     if (info.answers.has(question)) return info.answers.get(question) as T;
     let answer = otherwise;
     try {
-      answer = this.onBehalfOf(info, work);
+      answer = afresh(time, () => this.onBehalfOf(info, work));
     } catch (e) {
-      console.error(e);
+      if (!(e instanceof TooLong)) console.error(e);
     }
     info.answers.set(question, answer);
     return answer;
@@ -925,11 +940,13 @@ export class World implements Host {
   }
 
   spend(work: number): void {
+    const before = this.work;
     this.work += work;
     if (this.work > MOST_WORK) {
       this.work = 0;
-      throw new MathError('That is too much to work out at once. Try a larger step.');
+      throw new TooMany('That is too much to work out at once. Try a larger step.');
     }
+    if (Math.floor(before / STRETCH) !== Math.floor(this.work / STRETCH)) beat();
   }
 
   /** Brings an entry up to date, and everything it is built on before it. */
@@ -948,7 +965,7 @@ export class World implements Host {
     }
     if (entry.error) return;
     try {
-      this.evaluate(entry, bound);
+      afresh(LONGEST, () => this.evaluate(entry, bound));
     } catch (e) {
       const isOurs = !(e instanceof MathError) && !(e instanceof RangeError);
       if (isOurs && speed.on && bound.numeric.ok) this.settleSlowly(entry, bound, e);
@@ -963,7 +980,7 @@ export class World implements Host {
     for (const { entries } of this.lines.values()) for (const e of entries) e.bound?.check();
     for (const kept of bound.kept) kept.clear();
     try {
-      this.evaluate(entry, bound);
+      afresh(LONGEST, () => this.evaluate(entry, bound));
     } catch (e) {
       entry.error = readable(e);
     }

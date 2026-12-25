@@ -28,7 +28,7 @@ export function heading(s: readonly number[]): Guess {
   let best = better(eliminate(s, 0.5, 0.5), eliminate(s, 0.25, 0.25));
   best = better(best, wynn(s));
   const first = firstFactor(s);
-  if (first > 0 && first < 0.995 && Math.abs(first - 0.5) > 1e-6) {
+  if (first > 0 && first < 0.9999 && Math.abs(first - 0.5) > 1e-6) {
     best = better(best, eliminate(s, first, 0.5));
   }
   return best;
@@ -147,7 +147,8 @@ function firstFactor(s: readonly number[]): number {
 export function neat({ value, error }: Guess, size = Math.abs(value)): number {
   if (!Number.isFinite(value)) return value;
   const room = Math.max(2 * error, 4 * EPS * size);
-  if (Math.abs(value) <= room) return 0;
+  // -7 · 10⁻¹⁴ in the place of a 0 looks like something: more doubt here than elsewhere
+  if (Math.abs(value) <= Math.max(8 * error, room)) return 0;
   if (room > 1e-9 * Math.abs(value)) return value;
   const whole = Math.round(value);
   if (Math.abs(whole - value) <= room) return whole;

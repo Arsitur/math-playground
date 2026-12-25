@@ -1,4 +1,5 @@
 import type { Fun, Node } from '../ast';
+import { beat, TooLong } from '../clock';
 import { isFn, MathError, type FnValue, type Value } from '../value';
 import { Compiler } from './compile';
 import { Entry } from './entry';
@@ -24,7 +25,7 @@ export function withFunctions<T>(
     const [f, g] = functions;
     return f !== undefined && g !== undefined && isFn(f) && isFn(g) ? use(f, g) : undefined;
   } catch (e) {
-    if (e instanceof MathError || e instanceof RangeError) return undefined;
+    if (isSenseless(e)) return undefined;
     throw e;
   } finally {
     for (const entry of entries) for (const dep of entry.deps) dep.users.delete(entry);
@@ -33,10 +34,15 @@ export function withFunctions<T>(
 
 /** Undefined where it makes no sense, like a vector plus a number. */
 export const valueAt = (f: FnValue, at: readonly Value[]): Value | undefined => {
+  beat();
   try {
     return f.call(...at);
   } catch (e) {
-    if (e instanceof MathError || e instanceof RangeError) return undefined;
+    if (isSenseless(e)) return undefined;
     throw e;
   }
 };
+
+/** What nobody has waited for may well make sense. */
+const isSenseless = (e: unknown): boolean =>
+  !(e instanceof TooLong) && (e instanceof MathError || e instanceof RangeError);

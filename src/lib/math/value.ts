@@ -120,3 +120,6 @@ export const isShape = (v: Value): v is Shape => isObject(v) && v.t === 'shape';
 export class MathError extends Error {
   override name = 'MathError';
 }
+
+/** More pieces than anybody would wait for, one by one. With fewer of them it works. */
+export class TooMany extends MathError {}
