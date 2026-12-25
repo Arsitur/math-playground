@@ -93,8 +93,11 @@ export class Page {
   maps = (init: Init<'maps'>): string => this.#show('maps', init);
   table = (init: Init<'table', Corner>): string => this.#show('table', init);
   cells = (init: Init<'cells', Corner>): string => this.#show('cells', init);
-  /** `learns` is the function that it imitates. Without it, it tells two kinds of points apart. */
-  net({ learns, ...init }: Init<'net'> & { learns?: Row }): string {
+  /**
+   * `learns` is the function that it imitates. Without it, it tells two kinds of points apart. It
+   * needs a name, or it would get one that is free on the board that happens to be open.
+   */
+  net({ learns, ...init }: Init<'net'> & { name: string; learns?: Row }): string {
     if (learns === undefined) return this.#show('net', init);
     const row = this.#row(learns, []);
     const id = this.#show('net', { ...init, data: { kind: 'board', noise: 0, seed: 1, row } });

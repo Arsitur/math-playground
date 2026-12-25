@@ -214,6 +214,29 @@ async function mistakesOf(page: Page, desk: Desk, id: string): Promise<string[]>
   return [...mistakes, ...desk.problems.splice(0)].map((what) => `${id}: ${what}`);
 }
 
+test('examples do not depend on the board that was open before', async ({ page, desk }) => {
+  const all = () =>
+    page.evaluate(async () => {
+      const { SHELVES, drawn } = await window.playground.examples();
+      return SHELVES.flatMap(({ examples }) => examples).map((example) => {
+        // every id is another one each time, and so is what a network starts with
+        const seen = new Map<string, number>();
+        const text = JSON.stringify(drawn(example), (key, value) => (key === 'born' || key === 'params' ? 0 : value));
+        const plain = text.replace(/"[\w-]{12}"/g, (id) => {
+          if (!seen.has(id)) seen.set(id, seen.size);
+          return `"#${seen.get(id)}"`;
+        });
+        return { id: example.id, plain };
+      });
+    });
+  const before = await all();
+  const names = [...'abcdfghklmnpqrstuvwxyzABCDFGHKLMNPQRSTUVWXYZ'].map((name) => `${name}=1`);
+  await desk.note(names, 0, 0);
+  const after = await all();
+  const others = after.filter(({ plain }, i) => plain !== before[i].plain).map(({ id }) => id);
+  expect(others).toEqual([]);
+});
+
 for (const shelf of ['Calculus', 'Linear algebra', 'Waves', 'Chance', 'Learning']) {
   test(`every example works: ${shelf}`, async ({ page, desk }) => {
     const ids = await page.evaluate(async (shelf) => {

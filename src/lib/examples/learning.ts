@@ -286,7 +286,7 @@ export const learning: readonly Example[] = [
         p.math('N(2.4, 0)'),
         '[Point at a neuron to see what that one sees. Then give it other points. The spiral needs more neurons.](gray)'
       ]);
-      p.net({ box: [520, 20, 560, 350], layers: [2, 4, 1] });
+      p.net({ box: [520, 20, 560, 350], name: 'N', layers: [2, 4, 1] });
       p.space({
         box: [520, 390, 560, 400],
         names: ['x', 'y', 'z'],
