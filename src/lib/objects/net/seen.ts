@@ -1,5 +1,6 @@
 import { heatBytes, heatOf, scaleFor, type Scale } from '../../draw/colors';
 import type { Ctx } from '../../draw/picture';
+import { canvasOf } from '../../draw/pieces';
 import { Batch, type Plan, type Samples } from '../../math/net';
 import type { Colors } from '../../theme/theme.svelte';
 
@@ -113,8 +114,7 @@ export function tilesOf(
       }
     }
   });
-  const from = new OffscreenCanvas(image.width, image.height);
-  from.getContext('2d')!.putImageData(image, 0, 0);
+  const from = canvasOf(image);
   return {
     has: (l, j) => places.has(`${l} ${j}`),
     paint(ctx, l, j, x, y, size) {

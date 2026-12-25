@@ -5,7 +5,7 @@ import type { Frame } from './frame';
 import type { Spot } from './labels';
 import type { Path } from './sample';
 
-export type Ctx = CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D;
+export type Ctx = CanvasRenderingContext2D;
 
 /** What one thing is drawn with. */
 export interface Brush {

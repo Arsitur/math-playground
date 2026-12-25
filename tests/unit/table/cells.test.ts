@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { cellsOf, changesOf, noiseOf, numberCell, settled, tabbed, type Cell } from '../../../src/lib/objects/table/cells';
+import { cellsOf, changesOf, noiseOf, noisesOf, numberCell, settled, tabbed, type Cell } from '../../../src/lib/objects/table/cells';
 import type { Value } from '../../../src/lib/math/value';
 
 const text = (cell: Cell) => (cell.k === 'number' ? cell.whole + cell.rest : cell.k === 'text' ? cell.text : '—');
@@ -76,6 +76,25 @@ describe('what is only rounding', () => {
   it('is not a jump, and nothing is known where there is nothing', () => {
     expect(noiseOf((x) => (x > 2.003 ? 5 : 1), 2)).toBe(0);
     expect(noiseOf(() => NaN, 2)).toBe(0);
+  });
+
+  /** A function that takes so long (ms). */
+  const slowly = (ms: number, f: (x: number) => number) => (x: number): number => {
+    const end = performance.now() + ms;
+    while (performance.now() < end);
+    return f(x);
+  };
+
+  it('is found out although the computer was busy for a moment, and not for what is slow', () => {
+    const steps = [1, 0.1, 0.01, 0.001];
+    let calls = 0;
+    const square = (x: number): number => x * x;
+    const interrupted = (x: number): number => slowly(calls++ === 20 ? 60 : 0, square)(x);
+    expect(noisesOf(interrupted, steps)).toEqual(steps.map((x) => noiseOf(square, x)));
+
+    const started = performance.now();
+    expect(noisesOf(slowly(4, square), steps)).toEqual([0, 0, 0, 0]);
+    expect(performance.now() - started).toBeLessThan(100);
   });
 });
 

@@ -386,6 +386,15 @@ function gridOver(
   ctx.stroke();
 }
 
+/** Pixels as something that can be drawn in any size. */
+export function canvasOf(image: ImageData): HTMLCanvasElement {
+  const canvas = document.createElement('canvas');
+  canvas.width = image.width;
+  canvas.height = image.height;
+  canvas.getContext('2d')!.putImageData(image, 0, 0);
+  return canvas;
+}
+
 /** Pixels, stretched over a box. */
 export function paintImage(
   ctx: Ctx,
@@ -396,12 +405,10 @@ export function paintImage(
   h: number,
   { smooth, opacity }: { smooth: boolean; opacity: number }
 ): void {
-  const small = new OffscreenCanvas(image.width, image.height);
-  small.getContext('2d')!.putImageData(image, 0, 0);
   ctx.save();
   ctx.globalAlpha = opacity;
   ctx.imageSmoothingEnabled = smooth;
   ctx.imageSmoothingQuality = 'medium';
-  ctx.drawImage(small, x, y, w, h);
+  ctx.drawImage(canvasOf(image), x, y, w, h);
   ctx.restore();
 }

@@ -229,9 +229,8 @@ test('from an earlier moment one goes on, on another board or on this one', asyn
 
   // the other one is as it was
   await page.goto(here);
-  await desk.ready();
+  await expect.poll(() => page.evaluate(() => window.playground.board.name)).toBe('Areas');
   expect(await desk.objects()).toHaveLength(2);
-  expect(await page.evaluate(() => window.playground.board.name)).toBe('Areas');
 
   await page.keyboard.press('Shift+T');
   await page.keyboard.press('ArrowLeft');

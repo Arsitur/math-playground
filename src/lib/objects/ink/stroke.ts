@@ -101,7 +101,7 @@ const MARKER_ALPHA = 0.4;
  * is at `origin` on the board.
  */
 export function paintInk(
-  ctx: CanvasRenderingContext2D | OffscreenCanvasRenderingContext2D,
+  ctx: CanvasRenderingContext2D,
   ink: InkObject,
   color: string,
   scale: number,

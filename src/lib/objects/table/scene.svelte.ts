@@ -9,7 +9,7 @@ import { mainPart } from '../inputs';
 import type { OwnLine } from '../registry';
 import { linesOf } from '../rows/rows';
 import { shownBy, type Shown } from '../rows/shown';
-import { cellsOf, changesOf, FEWEST, noiseOf, splitText, type Cell, type Result } from './cells';
+import { cellsOf, changesOf, FEWEST, noisesOf, splitText, type Cell, type Result } from './cells';
 import { endOf, wayOf, type End } from './settle';
 import { isCounting, textOf } from './values';
 
@@ -35,8 +35,6 @@ export interface Room {
   after: number;
 }
 
-/** Working out what is only rounding may take so long for a column (ms). */
-const PATIENCE = 24;
 /** While numbers move, only what takes no longer than this (ms) is worked out again. */
 const QUICK = 4;
 
@@ -116,11 +114,8 @@ export class Scene {
     // a sequence has nothing between its members to compare them with, and a sum jumps whenever
     // there is room for one more piece
     const hasGaps = isCounting(input) || cutBy(row.id, input) !== undefined;
-    const started = performance.now();
-    const measured = results.map((value, i): Result => {
-      const isRough = moving || hasGaps || performance.now() - started > PATIENCE;
-      return { value, noise: isRough || typeof value !== 'number' ? 0 : noiseOf(f, values[i]) };
-    });
+    const noises = moving || hasGaps || !results.some((y) => typeof y === 'number') ? [] : noisesOf(f, values);
+    const measured = results.map((value, i): Result => ({ value, noise: noises[i] ?? 0 }));
     const goal = end && end !== 'later' ? end.value : undefined;
     return {
       ...about,

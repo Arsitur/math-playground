@@ -111,7 +111,7 @@ class Writer {
     return before.filter((a) => !now.some((b) => same(a, b))).map(([char, x, y]) => `${char} ${x} ${y}`);
   }
 
-  /** Where the middle of a word or a sign is, at rest or not. */
+  /** Where the middle of a word or a sign is that somebody wrote, at rest or not. */
   async find(char: string, nth = 0): Promise<{ x: number; y: number }> {
     return this.page.evaluate(
       ([char, nth]) => {
@@ -119,6 +119,7 @@ class Writer {
         const walk = document.createTreeWalker(document.querySelector('.note')!, NodeFilter.SHOW_TEXT);
         while (walk.nextNode()) {
           const text = walk.currentNode as Text;
+          if (text.parentElement!.closest('.reading')) continue;
           for (let at = text.data.indexOf(char); at >= 0; at = text.data.indexOf(char, at + 1)) {
             const range = document.createRange();
             range.setStart(text, at);

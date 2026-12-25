@@ -62,6 +62,31 @@ export function noiseOf(f: (x: number) => number, x: number): number {
   return Number.isFinite(noise) ? noise : 0;
 }
 
+/** Working out what is only rounding may take so long for a column (ms). */
+const PATIENCE = 24;
+/** A computer can be busy with something else just then, so it gets this many times longer. */
+const MORE_TIME = 6;
+
+/** `noiseOf` for a whole column. Nothing is known about any of them when that takes too long. */
+export function noisesOf(f: (x: number) => number, xs: readonly number[]): number[] {
+  const once = Math.min(...xs.slice(0, 3).map((x) => timeOf(() => f(x))));
+  // thirteen times for each of them
+  if (13 * once * xs.length > PATIENCE) return xs.map(() => 0);
+  const noises: number[] = [];
+  const started = performance.now();
+  for (const x of xs) {
+    if (performance.now() - started > MORE_TIME * PATIENCE) return xs.map(() => 0);
+    noises.push(noiseOf(f, x));
+  }
+  return noises;
+}
+
+function timeOf(work: () => void): number {
+  const started = performance.now();
+  work();
+  return performance.now() - started;
+}
+
 function roughness(values: readonly number[]): number {
   let left = values;
   let least = Infinity;

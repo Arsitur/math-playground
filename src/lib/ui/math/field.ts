@@ -84,6 +84,8 @@ function setUp(): void {
   MathfieldElement.soundsDirectory = null;
   MathfieldElement.plonkSound = null;
   MathfieldElement.keypressSound = null;
+  // without this the loudspeaker is opened for every key, only to find nothing to play
+  MathfieldElement.playSound = async () => {};
   // otherwise 1e5 turns into 1×10^5 a second after it was typed
   MathfieldElement.scientificNotationTemplate = null;
 }

@@ -344,6 +344,7 @@ export class Input {
         if (this.#trail.length > 8) this.#trail.shift();
       }
     } else if (c.role === 'pinch') {
+      if (c.moved) this.#beginPinch();
       // the two fingers are heard one after the other, but only make sense together
       this.#pinched = true;
       this.desk.ask();
@@ -556,19 +557,26 @@ export class Input {
     this.#calling = false;
   }
 
+  /**
+   * It is clear now that this is no two-finger tap. What counts is where the fingers are at this
+   * very moment: the next frame may be a long time away.
+   */
+  #beginPinch(): void {
+    const pinch = this.#pinch;
+    if (!pinch || pinch.far) return;
+    const [a, b] = pinch.ids.map((id) => this.#contacts.get(id));
+    if (!a || !b) return;
+    pinch.far = true;
+    pinch.apart = Math.max(distance(a.now, b.now), 1);
+    pinch.under = this.desk.board.camera.toBoard(between(a.now, b.now));
+  }
+
   #movePinch(): void {
     const pinch = this.#pinch;
-    if (!pinch || !this.#pinched) return;
+    if (!pinch?.far || !this.#pinched) return;
     this.#pinched = false;
     const [a, b] = pinch.ids.map((id) => this.#contacts.get(id));
     if (!a || !b) return;
-    // wait until it is clear that this is not a two-finger tap
-    if (!pinch.far) {
-      if (!a.moved && !b.moved) return;
-      pinch.far = true;
-      pinch.apart = Math.max(distance(a.now, b.now), 1);
-      pinch.under = this.desk.board.camera.toBoard(between(a.now, b.now));
-    }
     const { camera } = this.desk.board;
     const middle = between(a.now, b.now);
     const z = clamp((pinch.z * distance(a.now, b.now)) / pinch.apart, ZOOM_MIN, ZOOM_MAX);

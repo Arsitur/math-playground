@@ -246,6 +246,35 @@ test('everything can be found and done from the keyboard', async ({ page, desk }
   expect(await desk.selected()).toHaveLength(1);
 });
 
+test('the pointer has left a thing, even if the part it was on is gone', async ({ page, desk }) => {
+  await page.evaluate(() => {
+    const box = document.createElement('div');
+    box.id = 'box';
+    box.style.cssText = 'position: fixed; left: 300px; top: 300px; width: 200px; height: 100px; z-index: 99';
+    box.innerHTML = '<p style="margin: 0; height: 100px">what somebody writes</p>';
+    for (const type of ['pointerenter', 'pointerleave'] as const) {
+      box.addEventListener(type, (e) => (box.dataset.said = `${box.dataset.said ?? ''} ${e.type}`));
+    }
+    document.body.append(box);
+  });
+  const said = () => page.evaluate(() => document.getElementById('box')!.dataset.said?.trim());
+  await page.mouse.move(400, 350);
+  expect(await said()).toBe('pointerenter');
+  // a key was pressed, and all of it has been drawn again
+  await page.evaluate(() => {
+    const box = document.getElementById('box')!;
+    box.innerHTML = box.innerHTML;
+  });
+  await page.mouse.move(700, 350);
+  await page.mouse.move(705, 350);
+  expect(await said()).toBe('pointerenter pointerleave');
+
+  await page.mouse.move(400, 350);
+  await page.mouse.move(700, 350);
+  expect(await said()).toBe('pointerenter pointerleave pointerenter pointerleave');
+  expect(await desk.objects()).toEqual([]);
+});
+
 test('one thing that cannot be shown does not take the others along', async ({ page, desk }) => {
   const swap = (broken: boolean) =>
     page.evaluate((broken) => {
