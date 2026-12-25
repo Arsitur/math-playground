@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
-import { Sheet } from './eval/sheet';
+import { region } from '../../src/lib/draw/contour';
+import { Frame } from '../../src/lib/draw/frame';
+import { PLANE, Sheet } from './eval/sheet';
 
 /** Every row of `docs/LANGUAGE.md`, in its order. */
 
@@ -514,6 +516,15 @@ describe('6. Sequences', () => {
   test('a rule that says itself how it begins', () => {
     expect(new Sheet('F_n = {n < 2: n, F_{n-1} + F_{n-2}}').number('F_{10}')).toBe(55);
   });
+
+  test('without an n they are counted from where they can begin, and say where they end', () => {
+    const sheet = new Sheet('x_0 = 1', 'x_{n+1} = 1 + 1/x_n', 'P = (4, 5, 6, 7)', 'a_n = P_n');
+    const [plain, rule] = ['b_n = 1/n', 'x_n'].map((text) => sheet.view('dots', text));
+    expect([plain.x[0], plain.y[0], rule.x[0], rule.y[0]]).toEqual([1, 1, 0, 1]);
+    // as many as fit on a plane, and no last one
+    expect(rule.more!(20)).toBeCloseTo(1.618033985, 9);
+    expect(sheet.read('line3').parts[0].notes).toEqual(['undefined after a₄']);
+  });
 });
 
 describe('7. Claims', () => {
@@ -738,7 +749,74 @@ describe('9. Everything else', () => {
   });
 });
 
-describe('10. When something is missing', () => {
+describe('10. On a plane and in space', () => {
+  test.each([
+    ['f(x) = x^2', 'curve'],
+    ['y = x^2', 'curve'],
+    ['x^2', 'curve'],
+    ['x = y^2', 'curve'],
+    ['x = 3', 'curve'],
+    ['t^2 dt', 'strips'],
+    ['int_0^3 x^2 dx', 'area'],
+    ['a_n = 1/n', 'dots'],
+    ['(1, 2)', 'shapes'],
+    ['(cos t, sin t)', 'trace'],
+    ['r = 1 + cos theta', 'trace'],
+    ['F(x, y) = (-y, x)', 'field'],
+    ['dy/dx = x - y', 'slopes'],
+    ['g(x, y) = x y', 'height'],
+    ['A = [0, -1; 1, 0]', 'map']
+  ] as const)('%s is drawn as: %s', (line, kind) => {
+    const sheet = kind === 'strips' ? new Sheet('t = 0 -> 3', 'dt = 0.5') : new Sheet();
+    const views = sheet.views(line, PLANE, ['x', 'y']);
+    expect(views.filter((view) => !view.other).map(({ k }) => k)).toContain(kind);
+    if (line.startsWith('x =')) expect(views[0]).toMatchObject({ along: 'y' });
+  });
+
+  test('a function of two numbers is a surface in space, and a point can be dragged', () => {
+    const sheet = new Sheet('g(x, y) = x y', 'P = (1, 2)');
+    expect(sheet.world.view('line0', ['x', 'y', 'z']).map(({ k }) => k)).toContain('height');
+    expect(sheet.world.handles('line1')).toHaveLength(1);
+  });
+
+  test('what is typed on a plane stands on its own', () => {
+    const sheet = new Sheet('x = 5', 'w = 0.9', 'a = w^2');
+    expect(sheet.view('curve', 'x^2', PLANE).f(3)).toBe(9);
+    const [parabola] = sheet.world.view('line2', ['w', 'a']);
+    expect(parabola.k === 'curve' && [parabola.f(0.9), parabola.f(3)]).toEqual([0.9 ** 2, 9]);
+  });
+
+  /** Lines, single points and areas of an equation, on a plane of 10 by 8. */
+  const drawn = (line: string) => {
+    const { f, op, size } = new Sheet().view('implicit', line, PLANE);
+    const frame = new Frame({ x0: -5, x1: 5, y0: -4, y1: 4 }, 500, 400);
+    const { edge, points, inside } = region(f, op, frame, size);
+    const area = inside.reduce((sum, polygon) => {
+      let twice = 0;
+      for (let k = 0; k < polygon.length; k += 2) {
+        const next = (k + 2) % polygon.length;
+        twice += polygon[k] * polygon[next + 1] - polygon[next] * polygon[k + 1];
+      }
+      return sum + Math.abs(twice) / 2 / 50 ** 2;
+    }, 0);
+    return { op, lines: edge.length, points: points.length / 2, area: Math.round(10 * area) / 10 };
+  };
+
+  test.each([
+    ['x^2 + y^2 = 4', { op: '=', lines: 1, points: 0, area: 0 }],
+    ['(x - y)^2 = 0', { op: '=', lines: 1, points: 0, area: 0 }],
+    ['x^2 + y^2 = 0', { op: '=', lines: 0, points: 1, area: 0 }],
+    ['x^2 + y^2 = -1', { op: '=', lines: 0, points: 0, area: 0 }],
+    ['x^2 + y^2 < 4', { op: '<', lines: 1, points: 0, area: 12.6 }],
+    ['x^2 + y^2 <= 4', { op: '<=', lines: 1, points: 0, area: 12.6 }]
+  ])('%s', (line, expected) => expect(drawn(line)).toEqual(expected));
+
+  test('|x + y| = |x| + |y| holds in two whole quarters', () => {
+    expect(drawn('|x + y| = |x| + |y|').area).toBeCloseTo(40, 0);
+  });
+});
+
+describe('11. When something is missing', () => {
   test('the line stays open and says which name', () => {
     const { state, problem } = new Sheet().ask('2a + b');
     expect(state).toBe('open');

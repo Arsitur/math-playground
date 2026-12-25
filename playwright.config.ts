@@ -2,7 +2,9 @@ import { defineConfig } from '@playwright/test';
 
 export default defineConfig({
   testDir: 'tests/e2e',
-  timeout: 30_000,
+  globalSetup: './tests/e2e/warm.ts',
+  // some open the app three times, which takes a while when ten others do the same
+  timeout: 60_000,
   fullyParallel: true,
   workers: 4,
   reporter: [['list']],

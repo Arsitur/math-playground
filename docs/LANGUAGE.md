@@ -271,6 +271,10 @@ sum 2 pi r dr                                        27.33, and 9π as dr -> 0
 1.618033985, the golden ratio showing up on its own. When something to begin with is missing, the
 board says which line to add.
 
+**Without an `n` on the board** a sequence is counted from where it can begin: `a_n = 1/n` from 1,
+and `x_n` of the second row from 0. The line shows how it begins, and a plane as many dots as fit
+on it. What ends says where: with `P = (4, 5, 6, 7)`, `a_n = P_n` is undefined after `a_4`.
+
 ---
 
 ## 7. Claims
@@ -293,7 +297,8 @@ An equation that is not a definition is a claim, and the board checks it.
 | `d(x y) = x dy` | always true, with `x` held still |
 
 "Always true" means it held at many points chosen to break it, or that the two sides reduce to
-the same expression. The board says which of the two it was.
+the same expression. The board says which of the two it was. When every single try takes long, it
+stops sooner and says "no solution found yet, this takes long", which is not the same as never.
 
 **A capital letter without a value may be a matrix**, and `u`, `v`, `w` may be vectors. What holds
 for numbers is tried with those as well, in the plane and in space.
@@ -370,10 +375,57 @@ A function of several numbers accepts a vector: if `L(x, y)` then `L(w)` works f
 | `f^2(x)`, `sin^2 x` | `f(x)` squared, because `f` is a function |
 | `n!`, `5%`, `90°`, `a mod b`, `mod(a, b)` | |
 | `random()`, `random(100)`, `normal(100)` | stays put until you roll again |
-| `random(3, 4)`, `normal(3, 4)` | a matrix of them, 3 by 4 |
+| `random(3, 4)`, `normal(3, 4)` | a matrix of them, 3 by 4. Up to a million numbers |
 | `i` | the imaginary unit unless you define `i`. `e^(i pi) = -1` |
 
-## 10. What happens when something is missing
+Random numbers are rolled again with the dice next to them, or all at once with the key `N`.
+Everything made of them follows, and nothing else changes.
+
+---
+
+## 10. On a plane and in space
+
+Nothing is drawn until somebody puts a line on a plane or in space. Then it is drawn as what it is:
+
+| On a plane | What is drawn |
+| --- | --- |
+| `f(x) = x^2`, `y = x^2`, or only `x^2` | a curve |
+| `x = y^2`, `x = 3` | a curve as well, but along `y` |
+| `f(x) dx` with a running `x` | a strip for every piece |
+| `int_0^3 f(x) dx` | the area under the curve |
+| `a_n = 1/n` | a dot for every `n` |
+| `(1, 2)` | a point, which can be dragged |
+| `(cos t, sin t)`, `r = 1 + cos theta` | the way of a point |
+| `F(x, y) = (-y, x)` | an arrow at every place |
+| `dy/dx = x - y` | the slope at every place |
+| `g(x, y) = x y` | how high it is, as a colour. In space it is a surface |
+| `A = [0, -1; 1, 0]` | how it moves the plane |
+
+What is typed on a plane stands on its own: there, `x` and `y` are its axes, whatever they are on
+the rest of the board. When the name of an axis is a number on the board, a line is drawn for all the
+other numbers it could be. With `w = 0.9` and `a = w^2`, a plane of `w` and `a` shows the parabola.
+
+**An equation is drawn where it holds**, also where that is less than a line, or more:
+
+| You write | What is drawn |
+| --- | --- |
+| `x^2 + y^2 = 4` | a circle |
+| `(x - y)^2 = 0` | a line, although neither side is ever the smaller one |
+| `x^2 + y^2 = 0` | a single point |
+| `\|x + y\| = \|x\| + \|y\|` | two whole quarters of the plane, where `x` and `y` have the same sign |
+| `x^2 + y^2 = -1` | nothing, and the line says that no solutions were found |
+| `x^2 + y^2 < 4` | a disk. Its edge does not belong to it, so it is dashed |
+| `x^2 + y^2 <= 4` | the same disk with its edge |
+
+**What is there but cannot be seen says so.** "Out of sight." comes with a button that shows it, and
+"Seen from above" is for what has a third coordinate on a plane that has only two.
+
+**What takes long is drawn bit by bit**, roughly at first. The board goes on meanwhile, and the
+drawing says so when it stays rough.
+
+---
+
+## 11. What happens when something is missing
 
 A name that has no value is not an error. The line stays open, and if it can be simplified
 as a formula, it is (`d/dx x^3` gives `3x^2`). The board suggests giving the name a value or
@@ -392,6 +444,9 @@ three numbers on two axes, or one that gives a matrix.
 | `int_0^10 ((x+1)^2 - x^2 - 2x - 1) dx` | 0 for the same reason, wherever in it something cancels |
 | `lim_{x->0} 1/x^2`, `sum_{n=1}^oo 1/n` | ∞: it grows without end |
 | `200!` | 7.886579 × 10^374, which is only too large for a computer's numbers |
+
+**A line that takes long does not hold up the others.** It is worked out while nobody does anything.
+Until then it says `…`, or what it said before, only paler, and so does everything built on it.
 
 **What takes too long says so.** Four areas inside each other can take longer than anybody would
 wait. After a few seconds the line says "This takes too long to work out." and gives no number at
