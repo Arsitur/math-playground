@@ -4,7 +4,7 @@ outside it only answers to where the pointer is, and its points can be dragged. 
 in the hand, and the wheel or two fingers come closer.
 -->
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { onDestroy, onMount, untrack } from 'svelte';
   import { board } from '../../board/current.svelte';
   import Canvas from '../../board/Canvas.svelte';
   import { surface } from '../../board/surface';
@@ -13,7 +13,7 @@ in the hand, and the wheel or two fingers come closer.
   import Readout from '../Readout.svelte';
   import { Explorer } from './explorer';
   import Points from './Points.svelte';
-  import { Scene } from './scene.svelte';
+  import { Scene, scenes } from './scene.svelte';
   import { stage } from './stage.svelte';
 
   let { object }: { object: SpaceObject } = $props();
@@ -33,6 +33,10 @@ in the hand, and the wheel or two fingers come closer.
   });
   const explorer = new Explorer(space);
   void stage.load();
+  onMount(() => {
+    scenes.set(id, scene);
+    return () => scenes.get(id) === scene && scenes.delete(id);
+  });
 
   const place = (e: MouseEvent): Point => {
     const { x, y } = board.camera.toBoard({ x: e.clientX, y: e.clientY });

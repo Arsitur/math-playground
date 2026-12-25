@@ -86,6 +86,36 @@ test('planes that share their scale keep it, whatever is done to one of them', a
   for (const u of await unit(a)) expect(u).toBeCloseTo(first, 6);
 });
 
+test('a line that joins a plane is seen on it, and the planes tied to it follow', async ({ page, desk }) => {
+  const { lines } = await desk.note(['P=(1,2)', 'f(x)=10+\\sin(x)'], -680, -200);
+  const see = async (line: string) => {
+    await desk.line(line).hover();
+    await page.getByRole('button', { name: 'On a plane' }).click();
+  };
+  await see(lines[0]);
+  const plane = (await desk.objects()).find((o) => o.type === 'plane')!.id;
+  // a unit is as long on both of its axes: that is what a point wants
+  expect(await desk.get(plane)).toMatchObject({ even: true });
+  const other = await desk.make('plane', { x: 200, y: -200, w: 200, h: 200, rows: ['x^2+y^2=1'] });
+  await desk.select(plane, other);
+  await page.getByRole('button', { name: 'Same scale' }).click();
+  await page.keyboard.press('Escape');
+
+  await see(lines[1]);
+  expect((await desk.get<'plane'>(plane)).rows).toHaveLength(2);
+  const box = await desk.place(plane);
+  for (const [u, v] of [[0, 10], [1.57, 11], [-1.57, 9], [1, 2]] as const) {
+    const { x, y } = await desk.onPlane(plane, u, v);
+    expect(x > box.x && x < box.x + box.w && y > box.y && y < box.y + box.h, `(${u}, ${v})`).toBe(true);
+  }
+  const unit = async (id: string) => (await desk.onPlane(id, 1, 0)).x - (await desk.onPlane(id, 0, 0)).x;
+  expect(await unit(other)).toBeCloseTo(await unit(plane), 6);
+  // and all of that is one step
+  await page.keyboard.press('Control+z');
+  expect((await desk.get<'plane'>(plane)).rows).toHaveLength(1);
+  expect(await unit(other)).toBeCloseTo(await unit(plane), 6);
+});
+
 test('its panel stands where it does not cover it, and writes on it', async ({ page, desk }) => {
   const left = await desk.make('plane', { x: -600, y: -200, w: 300, h: 240, rows: [] });
   const right = await desk.make('plane', { x: 360, y: -200, w: 300, h: 240, rows: [] });
@@ -105,6 +135,26 @@ test('its panel stands where it does not cover it, and writes on it', async ({ p
   expect(rows.map((row) => row.src)).toEqual(['y=\\frac{x}{2}', 'P=\\left(1,2\\right)']);
   expect(rows[0].color).not.toBe(rows[1].color);
   await expect(page.locator(`[data-object="${left}"] .label`)).toHaveCount(2);
+});
+
+test('its panel says why something cannot be seen, and shows what is only out of sight', async ({ page, desk }) => {
+  const rows = ['x^2', '10+\\sin(x)', '\\sqrt{-1-x^2}', 'x^2+y^2=-1', '(x-y)^2=0', '(1,2,3)'];
+  const id = await desk.make('plane', { x: -200, y: -200, w: 400, h: 320, rows, view: { x0: -5, x1: 5, y0: -4, y1: 4 } });
+  await desk.select(id);
+  const panel = page.getByRole('complementary', { name: 'Plane' });
+  /** What is said about each of the rows. */
+  const said = () =>
+    panel.locator('li:has([data-line])').evaluateAll((all) => all.map((li) => li.querySelector('p')?.innerText.replace(/\s+/g, ' ').trim() ?? ''));
+  const others = ['Undefined everywhere here.', 'No solutions found.', '', 'Seen from above: its third coordinate is not shown.'];
+  await expect.poll(async () => (await said()).slice(0, 6)).toEqual(['', 'Out of sight. Show', ...others]);
+
+  const before = await desk.get<'plane'>(id);
+  await panel.getByRole('button', { name: 'Show' }).click();
+  await expect.poll(async () => (await said()).slice(0, 6)).toEqual(['', '', ...others]);
+  expect((await desk.get<'plane'>(id)).view.y1).toBeGreaterThan(11);
+  await page.keyboard.press('Control+z');
+  expect((await desk.get<'plane'>(id)).view).toEqual(before.view);
+  await expect.poll(async () => (await said())[1]).toBe('Out of sight. Show');
 });
 
 test('a point whose numbers are written somewhere is dragged there', async ({ page, desk }) => {

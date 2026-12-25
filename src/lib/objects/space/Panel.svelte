@@ -12,6 +12,7 @@
   import { fitSpace } from './fit';
   import { groundOf, looksOf, shownOf } from './looks';
   import { USUAL_EYE } from './range';
+  import { unseenIn } from './unseen';
 
   let { object }: { object: SpaceObject } = $props();
 
@@ -65,7 +66,7 @@
   rows={object.rows}
   onchange={(rows, label) => update({ rows }, label)}
   {looks}
-  unseen={(line) => live.unseen(line, object.names)}
+  unseen={(line) => unseenIn(object, line)}
   hint="z=x^2-y^2"
 />
 

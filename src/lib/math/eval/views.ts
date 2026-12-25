@@ -294,11 +294,19 @@ class Painter {
     slots: readonly number[],
     ops: readonly string[]
   ): View[] {
-    const op = ops.length > 1 ? '<' : ops[0];
+    // `1 <= r <= 2` ends where it says, and `1 < r < 2` does not
+    const op = ops.length === 1 ? ops[0] : ops.every((op) => op.endsWith('=')) ? '<=' : '<';
     if (!/^([<>]=?|=)$/.test(op)) return [];
-    const k = this.inSpace ? 'solid' : 'implicit';
     const f = plotted(this.world, entry, bound, slots);
-    return this.each(bound, (one) => ({ k, f: numbers(one.as(f)), op: op as Relation }));
+    if (this.inSpace) return this.each(bound, (one) => ({ k: 'solid', f: numbers(one.as(f)), op: op as Relation }));
+    const sides = bound.sides!.items.map((side) =>
+      plotted(this.world, entry, { ...bound, run: side.run, go: undefined }, slots)
+    );
+    return this.each(bound, (one) => {
+      const all = sides.map((side) => numbers(one.as(side)));
+      const size = (x: number, y: number) => Math.max(...all.map((side) => Math.abs(side(x, y))));
+      return { k: 'implicit', f: numbers(one.as(f)), op: op as Relation, size };
+    });
   }
 
   private each({ axes }: Proc, make: (one: One) => View): View[] {

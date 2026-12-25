@@ -6,7 +6,7 @@ end to write in. A line that lives in a note is the same line here: changing it 
 - `looks(row)`: ways to draw it, when there are several
 - `hint`: stands in the empty line, in LaTeX
 - `plain`: only the lines, for objects that show what comes out by themselves and in no colour
-- `unseen(line)`: why there is nothing to see in it, when it says nothing about that itself
+- `unseen(line)`: why there is nothing to see of it, when it says nothing about that itself
 -->
 <script lang="ts">
   import Hidden from '@lucide/svelte/icons/eye-off';
@@ -26,6 +26,7 @@ end to write in. A line that lives in a note is the same line here: changing it 
   import Segmented from '../../ui/Segmented.svelte';
   import { newRow, withRow } from './rows';
   import { shownBy, writeIn } from './shown';
+  import type { Unseen } from './unseen';
 
   interface Props {
     rows: readonly MathRow[];
@@ -33,7 +34,7 @@ end to write in. A line that lives in a note is the same line here: changing it 
     looks?: (row: MathRow) => readonly Look[];
     hint?: string;
     plain?: boolean;
-    unseen?: (line: string) => string | undefined;
+    unseen?: (line: string) => Unseen | undefined;
   }
   let { rows, onchange, looks, hint, plain = false, unseen }: Props = $props();
 
@@ -157,7 +158,12 @@ end to write in. A line that lives in a note is the same line here: changing it 
             onblur={() => done(row)}
           />
         </div>
-        {#if why}<p>{why}</p>{/if}
+        {#if why}
+          <p>
+            {why.say}
+            {#if why.show}<button type="button" class="show" onclick={why.show}>Show</button>{/if}
+          </p>
+        {/if}
       </div>
       {#if !isNew}
         <div class="acts">
@@ -270,6 +276,29 @@ end to write in. A line that lives in a note is the same line here: changing it 
     color: var(--muted);
     font-size: 13px;
     line-height: 1.4;
+  }
+
+  .show {
+    position: relative;
+    margin-left: 4px;
+    padding: 1px 7px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-s);
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    transition: background var(--fast);
+  }
+
+  /* small to look at, large enough to hit */
+  .show::after {
+    content: '';
+    position: absolute;
+    inset: -6px -4px;
+  }
+
+  .show:hover {
+    background: var(--raised);
   }
 
   .hint {

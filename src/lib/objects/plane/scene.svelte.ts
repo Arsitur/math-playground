@@ -1,9 +1,11 @@
+import { SvelteMap } from 'svelte/reactivity';
 import { board, live } from '../../board/current.svelte';
 import type { Color, MathRow, PlaneObject } from '../../board/types';
 import { ticksOf, type AxesLook } from '../../draw/axes';
 import { Frame } from '../../draw/frame';
 import type { Brush, Ctx, Near, Picture } from '../../draw/picture';
 import { brushFor, chosen, paintPlane, pictureOf } from '../../draw/plane';
+import { best, sightOf, type Sight } from '../../draw/sight';
 import { ticksFor } from '../../draw/ticks';
 import type { Grip, View } from '../../math/world-types';
 import { theme } from '../../theme/theme.svelte';
@@ -51,6 +53,9 @@ interface Made {
 
 /** No finer than this many places on a plane, however close somebody looks (square root). */
 const FINEST = 1100;
+
+/** The planes that are on the page now, by their objects. Their panels ask them what can be seen. */
+export const scenes = new SvelteMap<string, Scene>();
 
 /** What is on a plane and where. Follows the plane, the math on it and the theme. */
 export class Scene {
@@ -125,6 +130,12 @@ export class Scene {
   readonly paint = (ctx: Ctx): void => {
     paintPlane(ctx, this.frame, this.look, theme.colors, this.drawn);
   };
+
+  /** What can be seen of a row. Undefined when there is nothing to draw, or when it is hidden. */
+  sight(row: string): Sight | undefined {
+    const own = this.drawn.filter((drawn) => drawn.row.id === row);
+    return best(own.map(({ view, picture }) => sightOf(view, picture, this.frame, this.#names[1])));
+  }
 
   /**
    * What is closest to a place, no further away than `reach`. What is everywhere, like a field,

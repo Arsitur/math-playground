@@ -1,9 +1,11 @@
+import { SvelteMap } from 'svelte/reactivity';
 import { board, live } from '../../board/current.svelte';
 import type { Color, MathRow, Point, SpaceObject } from '../../board/types';
 import { mix } from '../../draw/colors';
 import type { Ctx } from '../../draw/picture';
 import { brushFor } from '../../draw/plane';
 import { fontOf } from '../../draw/shapes';
+import type { Sight } from '../../draw/sight';
 import { ticksFor } from '../../draw/ticks';
 import type { Grip, View, ViewOf } from '../../math/world-types';
 import { theme } from '../../theme/theme.svelte';
@@ -16,6 +18,7 @@ import { pack, Pen, type Piece, type Word } from './model';
 import { alongRay, meetsBlock, meetsLevel, meetsSkin, onCurve, onShapes } from './near';
 import { better, pieceOf } from './pieces';
 import { placed, type Setting } from './setting';
+import { sightOf } from './sight';
 import { stage } from './stage.svelte';
 import { trail } from './trail';
 import { Workshop } from './workshop';
@@ -87,6 +90,9 @@ const LIES: ReadonlySet<View['k']> = new Set(['trace', 'shapes']);
 /** Into how many pieces a surface is cut along each side, at rest and while something moves. */
 const FINE = 128;
 const ROUGH = 60;
+
+/** The spaces that are on the page now, by their objects. Their panels ask them what can be seen. */
+export const scenes = new SvelteMap<string, Scene>();
 
 /** What is in a space, and how it looks from where it is seen. */
 export class Scene {
@@ -174,6 +180,11 @@ export class Scene {
         })
       )
   );
+
+  /** What can be seen of a row. Undefined when there is nothing to draw, or when it is hidden. */
+  sight(row: string): Sight | undefined {
+    return sightOf(this.drawn.filter((drawn) => drawn.row.id === row), this.room);
+  }
 
   /** Where something is that has two or three coordinates. */
   place(p: readonly number[], as?: MathRow['as']): V3 {

@@ -193,9 +193,24 @@ describe('what a line shows on a plane', () => {
     expect(why('g(x, y, z) = x + y + z', 'x', 'y')).toBe('g takes 3 numbers, and there are only 2 axes.');
     expect(why('M(t) = [t, 0; 0, t]', 'x', 'y')).toBe('M gives a 2 by 2 matrix, and that has no place here.');
     expect(why('dy/dx = x - y', 'x', 'y', 'z')).toBe('Slopes are drawn on a plane, not in space.');
-    for (const text of ['h(x) = x^2', 'A = [1, 2; 3, 4; 5, 6]', 'k = 1 -> 4', 'a = 3', 'a + 1', 'z + 1']) {
+    expect(why('A = [1, 2; 3, 4; 5, 6]', 'x', 'y')).toBe('Only 2 by 2 matrices move a plane.');
+    expect(why('B = [1, 2; 3, 4]', 'x', 'y', 'z')).toBe('Only 3 by 3 matrices move space.');
+    expect(why('w = (1, 2, 3, 4)', 'x', 'y')).toBe('This has 4 entries, and there are only 2 axes.');
+    for (const text of ['h(x) = x^2', 'C = [1, 2; 3, 4]', 'p = (1, 2)', 'k = 1 -> 4', 'a = 3', 'a + 1', 'z + 1']) {
       expect(why(text, 'x', 'y')).toBeUndefined();
     }
+  });
+
+  test('an equation says which side its edge belongs to, and how large its numbers are', () => {
+    const { view } = { view: (text: string) => new Sheet().view('implicit', text, PLANE) };
+    expect(view('x^2 + y^2 <= 4').op).toBe('<=');
+    expect(view('1 <= x^2 + y^2 <= 4').op).toBe('<=');
+    expect(view('1 < x^2 + y^2 <= 4').op).toBe('<');
+    // both sides are the same, but a computer does not get the same number for both
+    const same = view('(x + y)^3 = x^3 + 3 x^2 y + 3 x y^2 + y^3');
+    const [x, y] = [1.1, 2.7];
+    expect(same.size!(x, y)).toBeCloseTo((x + y) ** 3, 9);
+    expect(Math.abs(same.f(x, y))).toBeLessThan(1e-12);
   });
 
   test('a histogram stands over the values it has counted', () => {

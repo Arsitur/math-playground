@@ -5,6 +5,7 @@ import type { View, ViewOf } from '../../math/world-types';
 import { NO_THREAD } from './drape';
 import { Room, type Eye, type Ranges, type V3 } from './lens';
 import { finish, solid } from './solid';
+import { touchingIn } from './touching';
 
 export interface Fitted {
   range: Ranges;
@@ -205,7 +206,22 @@ function boxOfSolid({ f, op }: ViewOf<'solid'>): Box | undefined {
     const isInside = spans.every((s) => s && s[0] > -0.97 * half && s[1] < 0.97 * half);
     if (isInside) return spans as unknown as Box;
   }
-  return isAnywhere ? [USUAL, USUAL, USUAL] : undefined;
+  return isAnywhere ? [USUAL, USUAL, USUAL] : boxOfTouching({ f, op });
+}
+
+/** The places where both sides only touch. Of a whole surface of them only that it is there is known. */
+function boxOfTouching(view: Pick<ViewOf<'solid'>, 'f' | 'op'>): Box | undefined {
+  for (const half of [5, 25, 1.2, 120]) {
+    const span: [number, number] = [-half, half];
+    const room = new Room({ x: span, y: span, z: span }, true);
+    const { points, isMore } = touchingIn(view, room);
+    if (isMore) return [USUAL, USUAL, USUAL];
+    if (!points.length) continue;
+    const all = [new Extent(), new Extent(), new Extent()];
+    for (const p of points) room.numbers(p).forEach((x, k) => all[k].add(x));
+    return all.map(({ span }) => span) as unknown as Box;
+  }
+  return undefined;
 }
 
 const PARTS = 40;

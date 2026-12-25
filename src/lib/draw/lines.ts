@@ -1,7 +1,7 @@
 import type { ViewOf } from '../math/world-types';
 import { region } from './contour';
 import type { Frame } from './frame';
-import { spotsFor } from './labels';
+import { spotsAt, spotsFor } from './labels';
 import { once, type Brush, type Ctx, type Near, type Picture, type Setting } from './picture';
 import { graph, path, type Path, type Traced } from './sample';
 import { ticksFor } from './ticks';
@@ -72,8 +72,8 @@ export function trace({ f, domain, name }: ViewOf<'trace'>, { frame, names }: Se
   };
 }
 
-export function implicit({ f, op }: ViewOf<'implicit'>, { frame, names }: Setting): Picture {
-  const { edge, inside } = region(f, op, frame);
+export function implicit({ f, op, size }: ViewOf<'implicit'>, { frame, names }: Setting): Picture {
+  const { edge, points, inside } = region(f, op, frame, size);
   const line = once(() => toPath2D(edge));
   const shape = once(() => toPath2D(inside, true));
   const isStrict = op === '<' || op === '>';
@@ -86,18 +86,24 @@ export function implicit({ f, op }: ViewOf<'implicit'>, { frame, names }: Settin
         ctx.globalAlpha = 1;
       }
     }),
-    // the edge of a strict inequality does not belong to it
-    line: (ctx, b) => stroke(ctx, line(), b, isStrict ? [2.4 * b.width, 2.6 * b.width] : []),
+    // the edge of a strict inequality does not belong to it, and neither does a single point
+    line(ctx, b) {
+      stroke(ctx, line(), b, isStrict ? [2.4 * b.width, 2.6 * b.width] : []);
+      if (isStrict) drawHoles(ctx, points, b);
+      else for (let k = 0; k < points.length; k += 2) dot(ctx, points[k], points[k + 1], 1.7 * b.width, b);
+    },
     near(x, y) {
-      const spot = nearest({ paths: edge }, x, y);
+      const spot = nearest({ paths: [...edge, ...pairs(points)] }, x, y);
       if (!spot) return null;
       const { at } = spot;
       return { ...at, says: [[names[0], frame.u(at.x)], [names[1], frame.v(at.y)]] };
     },
-    spots: spotsFor(edge, frame),
-    paths: edge
+    spots: edge.length || !points.length ? spotsFor(edge, frame) : spotsAt(points[0], points[1]),
+    paths: edge.length ? edge : pairs(points)
   };
 }
+
+const pairs = (all: Path): Path[] => Array.from({ length: all.length / 2 }, (_, k) => all.slice(2 * k, 2 * k + 2));
 
 /** Round numbers on the axis of the input. A gap in a function is nearly always at one of them. */
 function roundPlaces(frame: Frame, along: 'x' | 'y'): number[] {
@@ -130,6 +136,15 @@ export function stroke(ctx: Ctx, line: Path2D, b: Brush, dash: number[] = []): v
   ctx.setLineDash(dash);
   ctx.stroke(line);
   ctx.setLineDash([]);
+  ctx.globalAlpha = 1;
+}
+
+export function dot(ctx: Ctx, x: number, y: number, size: number, b: Brush): void {
+  ctx.globalAlpha = b.opacity;
+  ctx.fillStyle = b.color;
+  ctx.beginPath();
+  ctx.arc(x, y, size, 0, 2 * Math.PI);
+  ctx.fill();
   ctx.globalAlpha = 1;
 }
 

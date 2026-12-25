@@ -197,13 +197,13 @@ function boxOfMap({ m }: ViewOf<'map'>): [Span, Span] {
 }
 
 /** An equation says nothing about where its solutions are, so they are looked for. */
-function boxOfEdge({ f, op }: ViewOf<'implicit'>): [Span, Span] | undefined {
+export function boxOfEdge({ f, op, size }: ViewOf<'implicit'>): [Span, Span] | undefined {
   for (const half of [5, 1.2, 25, 120]) {
     const window = { x0: -half, x1: half, y0: -half, y1: half };
-    const { edge } = region(f, op, new Frame(window, 160, 160));
-    if (!edge.length) continue;
+    const { edge, points } = region(f, op, new Frame(window, 160, 160), size);
+    if (!edge.length && !points.length) continue;
     const [x, y] = [new Extent(), new Extent()];
-    for (const path of edge) {
+    for (const path of [...edge, points]) {
       for (let k = 0; k < path.length; k += 2) {
         x.add(path[k] / 80 - 1);
         y.add(1 - path[k + 1] / 80);

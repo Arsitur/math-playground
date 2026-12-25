@@ -356,6 +356,31 @@ export function paintText(
   ctx.strokeText(text, x, y);
   ctx.fillStyle = color;
   ctx.fillText(text, x, y);
+  if (text.includes(MINUS)) paintMinus(ctx, text, x, y, size);
+}
+
+const MINUS = '−';
+
+/**
+ * The minus sign of the font is so thin that it fades away between two rows of pixels, and then
+ * -4 reads like 4. Here it is drawn over once more, on whole pixels.
+ */
+function paintMinus(ctx: Ctx, text: string, x: number, y: number, size: number): void {
+  const { width } = ctx.measureText(text);
+  const left = ctx.textAlign === 'center' ? x - width / 2 : ctx.textAlign === 'right' ? x - width : x;
+  const align = ctx.textAlign;
+  ctx.textAlign = 'left';
+  const sign = ctx.measureText(MINUS);
+  const { a, d, f } = ctx.getTransform();
+  const deep = Math.max(1, Math.round(0.055 * size * d));
+  const middle = (y + (sign.actualBoundingBoxDescent - sign.actualBoundingBoxAscent) / 2) * d + f;
+  const top = Math.round(middle - deep / 2);
+  for (let k = text.indexOf(MINUS); k >= 0; k = text.indexOf(MINUS, k + 1)) {
+    const from = left + ctx.measureText(text.slice(0, k)).width - sign.actualBoundingBoxLeft;
+    const wide = sign.actualBoundingBoxLeft + sign.actualBoundingBoxRight;
+    ctx.fillRect(from + 0.25 / a, (top - f) / d, wide - 0.5 / a, deep / d);
+  }
+  ctx.textAlign = align;
 }
 
 /** A curly brace on the left of the way from `a` to `b`, with its text behind it. */

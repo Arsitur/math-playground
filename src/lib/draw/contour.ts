@@ -1,26 +1,50 @@
 import type { Relation } from '../math/world-types';
 import type { Frame } from './frame';
+import { CELL, Lattice, SQUARE, type Corner } from './lattice';
 import type { Path } from './sample';
+import { touching } from './touching';
 
 /** What an equation or an inequality looks like. */
 export interface Region {
   /** Where both sides are equal. */
   edge: Path[];
-  /** For an inequality: polygons that together cover the places where it holds. */
+  /** Places where they are, although they are not around them: x, y, x, y … */
+  points: Path;
+  /**
+   * Polygons that together cover the places where it holds. For an equation, those where both sides
+   * are the same all over, as in `|x| = x`.
+   */
   inside: Path[];
 }
 
-/*
- * Everything happens on a lattice with nodes a quarter of a pixel apart. The line is looked for in
- * cells of 8 pixels, followed in squares of 2, and only where a function ends in smaller ones.
+/**
+ * The places where F(x, y) compares with 0 in this way. `size` tells how large the two sides are
+ * whose difference F is.
  */
-const UNIT = 0.25;
-const CELL = 32;
-const SQUARE = 8;
-
-/** The places where F(x, y) compares with 0 in this way. */
-export function region(f: (x: number, y: number) => number, op: Relation, frame: Frame): Region {
-  return new Tracer(f, frame).trace(op);
+export function region(
+  f: (x: number, y: number) => number,
+  op: Relation,
+  frame: Frame,
+  size?: (x: number, y: number) => number
+): Region {
+  // `a > b` is `b < a`, and `a <= b` is `b >= a`. Then 0 belongs to what is above it in both
+  const isTurned = op === '>' || op === '<=';
+  const lattice = new Lattice(isTurned ? (x, y) => -f(x, y) : f, frame, size);
+  const isEquation = op === '=';
+  const tracer = new Tracer(lattice, isEquation ? 'none' : op.endsWith('=') ? 'above' : 'below');
+  const { edge, inside } = tracer.trace();
+  const { lines, points } = touching(lattice, isEquation ? 'both' : 'below');
+  edge.push(...lines);
+  if (isEquation && lattice.isFlat) {
+    const isIn = (x: number, y: number) => {
+      const v = lattice.clean(frame.x(x), frame.y(y));
+      return Number.isNaN(v) ? NaN : v === 0 ? -1 : 1;
+    };
+    const area = new Tracer(new Lattice(isIn, frame), 'below', true).trace();
+    edge.push(...area.edge);
+    inside.push(...area.inside);
+  }
+  return { edge, points, inside };
 }
 
 /** Where the line, or the end of the function, cuts a side of a square. */
@@ -33,40 +57,27 @@ interface Cut {
   next: Cut[];
 }
 
-type Corner = [i: number, j: number];
-
+/** Follows the line where a function changes its sign. */
 class Tracer {
-  private readonly cols: number;
-  private readonly rows: number;
-  /** Values at the corners of the squares, and which of them are known. */
-  private readonly values: Float64Array;
-  private readonly known: Uint8Array;
-  private readonly between = new Map<number, number>();
   private readonly cuts = new Map<number, Cut>();
   private readonly inside: Path[] = [];
-  private fills = false;
-  private sign = 1;
+  private readonly fills: boolean;
 
+  /** What is filled: everything below 0, or 0 and everything above it. With `jumps`, those are lines as well. */
   constructor(
-    private readonly f: (x: number, y: number) => number,
-    private readonly frame: Frame
+    private readonly lattice: Lattice,
+    private readonly filled: 'none' | 'below' | 'above',
+    private readonly jumps = false
   ) {
-    const side = CELL * UNIT * frame.grain;
-    this.cols = Math.max(1, Math.round(frame.w / side)) * CELL;
-    this.rows = Math.max(1, Math.round(frame.h / side)) * CELL;
-    const nodes = (this.cols / SQUARE + 1) * (this.rows / SQUARE + 1);
-    this.values = new Float64Array(nodes);
-    this.known = new Uint8Array(nodes);
+    this.fills = filled !== 'none';
   }
 
-  trace(op: Relation): Region {
-    this.fills = op !== '=';
-    this.sign = op[0] === '<' ? -1 : 1;
-    const { cols, rows } = this;
+  trace(): Omit<Region, 'points'> {
+    const { cols, rows } = this.lattice;
     const done = new Set<number>();
     const queue: Corner[] = [];
     const visit = (i: number, j: number) => {
-      const key = this.key(i, j);
+      const key = this.lattice.key(i, j);
       if (i < 0 || j < 0 || i >= cols || j >= rows || done.has(key)) return;
       done.add(key);
       queue.push([i, j]);
@@ -80,34 +91,12 @@ class Tracer {
     return { edge: this.lines(), inside: this.inside };
   }
 
-  // ---------------------------------------------------------------- the lattice
-
-  private key(i: number, j: number): number {
-    return j * (this.cols + 1) + i;
-  }
-
   private value(i: number, j: number): number {
-    if (i % SQUARE || j % SQUARE) {
-      const key = this.key(i, j);
-      let v = this.between.get(key);
-      if (v === undefined) this.between.set(key, (v = this.at(...this.place(i, j))));
-      return v;
-    }
-    const k = (j / SQUARE) * (this.cols / SQUARE + 1) + i / SQUARE;
-    if (!this.known[k]) {
-      this.known[k] = 1;
-      this.values[k] = this.at(...this.place(i, j));
-    }
-    return this.values[k];
+    return this.lattice.value(i, j);
   }
 
   private place(i: number, j: number): [number, number] {
-    return [(i / this.cols) * this.frame.w, (j / this.rows) * this.frame.h];
-  }
-
-  private at(x: number, y: number): number {
-    const v = this.f(this.frame.u(x), this.frame.v(y));
-    return Number.isFinite(v) ? v : NaN;
+    return [this.lattice.x(i), this.lattice.y(j)];
   }
 
   /** Whether the line may pass through a cell. */
@@ -179,7 +168,7 @@ class Tracer {
     if (zeros.length === 2) link(zeros[0], zeros[1]);
     if (zeros.length === 4) {
       // the line passes twice: on which sides of the middle?
-      const middle = this.at(...this.place(i + size / 2, j + size / 2));
+      const middle = this.lattice.at(...this.place(i + size / 2, j + size / 2));
       const isJoined = middle < 0 === values[0] < 0;
       link(zeros[0], zeros[isJoined ? 1 : 3]);
       link(zeros[2], zeros[isJoined ? 3 : 1]);
@@ -194,7 +183,7 @@ class Tracer {
     if (!Number.isNaN(va + vb) && va < 0 === vb < 0) return undefined;
     const isForward = a[0] < b[0] || a[1] < b[1];
     const [from, to] = isForward ? [a, b] : [b, a];
-    const key = (2 * this.key(...from) + (from[0] === to[0] ? 1 : 0)) * 2 * SQUARE + size;
+    const key = (2 * this.lattice.key(...from) + (from[0] === to[0] ? 1 : 0)) * 2 * SQUARE + size;
     let cut = this.cuts.get(key);
     if (!cut) this.cuts.set(key, (cut = this.findCut(from, to)));
     return cut;
@@ -203,7 +192,7 @@ class Tracer {
   private findCut(from: Corner, to: Corner): Cut {
     const [x0, y0] = this.place(...from);
     const [x1, y1] = this.place(...to);
-    const at = (t: number) => this.at(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
+    const at = (t: number) => this.lattice.at(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
     const cut = (t: number, isZero: boolean): Cut => ({
       x: x0 + (x1 - x0) * t,
       y: y0 + (y1 - y0) * t,
@@ -220,18 +209,20 @@ class Tracer {
       }
       return cut((l + r) / 2, false);
     }
+    // when it is 0 up to the very end, what counts is where that begins
+    const isLevel = vl === 0 || vr === 0;
     const small = 1e-3 * Math.max(Math.abs(vl), Math.abs(vr));
     for (let k = 0; k < 24; k++) {
       // a straight line between the ends finds it at once, halving finds it always
       const guess = l + ((r - l) * vl) / (vl - vr);
       const m = k % 3 === 2 || !(guess > l && guess < r) ? (l + r) / 2 : guess;
       const v = at(m);
-      if (Math.abs(v) <= small) return cut(m, true);
+      if (Math.abs(v) <= small && !(isLevel && v === 0)) return cut(m, true);
       if (Number.isNaN(v)) return cut(m, false);
       if (v < 0 === vl < 0) [l, vl] = [m, v];
       else [r, vr] = [m, v];
     }
-    return cut((l + r) / 2, false);
+    return cut((l + r) / 2, isLevel || this.jumps);
   }
 
   /** The unbroken pieces of the line. */
@@ -261,7 +252,7 @@ class Tracer {
   // ---------------------------------------------------------------- filling
 
   private holds(v: number): boolean {
-    return v * this.sign > 0;
+    return this.filled === 'below' ? v < 0 : v >= 0;
   }
 
   private fill(corners: Corner[], values: number[], cuts: (Cut | undefined)[]): void {
@@ -276,11 +267,11 @@ class Tracer {
 
   /** The cells the line does not touch, in runs as long as possible. */
   private fillTheRest(done: ReadonlySet<number>): void {
-    for (let j = 0; j < this.rows; j += CELL) {
+    const { cols, rows } = this.lattice;
+    for (let j = 0; j < rows; j += CELL) {
       let start = -1;
-      for (let i = 0; i <= this.cols; i += CELL) {
-        const isFull =
-          i < this.cols && !done.has(this.key(i, j)) && this.holds(this.value(i, j));
+      for (let i = 0; i <= cols; i += CELL) {
+        const isFull = i < cols && !done.has(this.lattice.key(i, j)) && this.holds(this.value(i, j));
         if (isFull && start < 0) start = i;
         if (isFull || start < 0) continue;
         this.box(start, j, i, j + CELL);

@@ -1,7 +1,7 @@
 import { board, live } from '../board/current.svelte';
 import { boundsOf } from '../board/geometry';
 import { newId } from '../board/ids';
-import type { Draft } from '../board/store.svelte';
+import type { Draft, Gesture } from '../board/store.svelte';
 import type { BoardObject, Box, MathRow, ObjectOf, ThreadObject } from '../board/types';
 import { fitting, freePlace, makeRoom, neighbours } from './beside';
 import { findKind, type OwnLine } from './registry';
@@ -24,8 +24,8 @@ interface How<O extends RowObject> {
   joins(object: O): boolean;
   /** What a new one is like. Its place and its rows are taken care of. */
   make(): Omit<O, 'id' | 'idea' | 'born' | 'x' | 'y' | 'rows'>;
-  /** What else has to change in an object that gets the line as a new row. */
-  adjust?(object: O): Partial<O>;
+  /** Changes what else has to change when an object gets the line as a new row. */
+  adjust?(object: O, gesture: Gesture): void;
   /** Nothing of the line is drawn, so it needs no colour to be recognised by. */
   plain?: true;
 }
@@ -60,8 +60,10 @@ export function showIn<O extends RowObject>(line: string, how: How<O>): string |
 
   const home = made.find(how.joins);
   if (home) {
-    const rows = [...home.rows, row(home.rows)];
-    board.update(home.id, { ...how.adjust?.(home), rows } as Partial<BoardObject>, label);
+    const gesture = board.gesture(label);
+    how.adjust?.(home, gesture);
+    gesture.update(home.id, { rows: [...home.rows, row(home.rows)] });
+    gesture.commit();
     reveal(home.id);
     return home.id;
   }

@@ -234,8 +234,13 @@ export type View = Drawn &
         domain: [number, number];
         name: string;
       }
-    /** F(x, y) compared with 0. */
-    | { k: 'implicit'; f: (x: number, y: number) => number; op: Relation }
+    /** F(x, y) compared with 0. It is the difference of two sides, and `size` tells how large they are. */
+    | {
+        k: 'implicit';
+        f: (x: number, y: number) => number;
+        op: Relation;
+        size?: (x: number, y: number) => number;
+      }
     /** The same in space: the surface where F(x, y, z) is 0. */
     | { k: 'solid'; f: (x: number, y: number, z: number) => number; op: Relation }
     /** A number at every point: a map of colours on a plane, a surface in space. */

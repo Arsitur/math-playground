@@ -8,6 +8,7 @@ import type { Room, V3 } from './lens';
 import { dyed, pack, Pen, type Dyed, type Piece, type Skin } from './model';
 import type { Setting } from './setting';
 import { solid } from './solid';
+import { touchingIn } from './touching';
 
 /** How much of what is behind a surface it hides. */
 export const VEIL = 0.86;
@@ -85,12 +86,18 @@ export function sheet({ f, u, v }: ViewOf<'sheet'>, setting: Setting): Piece {
  * in slices: `parts` is how many little cubes there are along each side of the box.
  */
 export function* body({ f, op }: ViewOf<'solid'>, setting: Setting, parts: number): Generator<undefined, Piece> {
-  const { room, quick } = setting;
+  const { room, brush, quick } = setting;
   // three kinds of lines instead of two: fewer of each
   const [a, b, c] = [0, 1, 2].map((axis) => throughout(room, axis, netStep(room, axis, 8)));
   const net = [a, b, c] as const;
   const skin = yield* solid({ f, op }, room, parts, net, quick);
-  return skin.index.length ? { skins: [clothed(skin, setting, NET)] } : {};
+  const { points } = touchingIn({ f, op }, room);
+  const pen = new Pen();
+  for (const at of points) pen.dot(at, pack(brush.color, brush.opacity), 2.2 * brush.width);
+  return {
+    ...(skin.index.length && { skins: [clothed(skin, setting, NET)] }),
+    ...(points.length && pen.piece)
+  };
 }
 
 /** Lines at round numbers, or at round angles when it goes around. */

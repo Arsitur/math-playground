@@ -7,6 +7,7 @@ import { linesOf, renamed, withRow, wordsOf } from '../rows/rows';
 import { registerWay } from '../see';
 import { showIn } from '../show';
 import Bar from './Bar.svelte';
+import { lookAt } from './explorer';
 import { bestForLine, widenedFor } from './fit';
 import Many from './Many.svelte';
 import Panel from './Panel.svelte';
@@ -79,9 +80,9 @@ registerWay({
         const { window, even } = bestForLine(line, names, SIZE.w, SIZE.h);
         return { ...empty(), names, view: window, even };
       },
-      adjust(plane) {
-        const view = widenedFor(plane, line);
-        return view ? { view } : {};
+      adjust(plane, gesture) {
+        const window = widenedFor(plane, line);
+        if (window) lookAt(plane, window, gesture);
       }
     });
   }

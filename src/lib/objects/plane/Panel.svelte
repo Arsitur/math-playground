@@ -16,6 +16,7 @@
   import Rows from '../rows/Rows.svelte';
   import { fitPlane, fitted } from './fit';
   import { lookAt } from './explorer';
+  import { unseenOn } from './unseen';
   import { windowOf } from './window';
 
   let { object }: { object: PlaneObject } = $props();
@@ -104,7 +105,7 @@
   rows={object.rows}
   onchange={(rows, label) => update({ rows }, label)}
   {looks}
-  unseen={(line) => live.unseen(line, object.names)}
+  unseen={(line) => unseenOn(object, line)}
   hint="y=x^2"
 />
 

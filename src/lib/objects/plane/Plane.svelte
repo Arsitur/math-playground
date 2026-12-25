@@ -4,7 +4,7 @@ to where the pointer is, and its points can be dragged. Gone into, it can be mov
 and pulled longer along one of its axes.
 -->
 <script lang="ts">
-  import { onDestroy } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
   import { board } from '../../board/current.svelte';
   import Canvas from '../../board/Canvas.svelte';
   import { surface } from '../../board/surface';
@@ -17,7 +17,7 @@ and pulled longer along one of its axes.
   import Labels from './Labels.svelte';
   import { pointing } from './pointing.svelte';
   import Points from './Points.svelte';
-  import { Scene, type Drawn, type Hit } from './scene.svelte';
+  import { Scene, scenes, type Drawn, type Hit } from './scene.svelte';
 
   let { object }: { object: PlaneObject } = $props();
 
@@ -26,6 +26,10 @@ and pulled longer along one of its axes.
   const plane = () => object;
   const scene = new Scene(plane);
   const explorer = new Explorer(plane, scene);
+  onMount(() => {
+    scenes.set(id, scene);
+    return () => scenes.get(id) === scene && scenes.delete(id);
+  });
 
   const inside = $derived(board.inside === id);
   const selected = $derived(board.selection.length === 1 && board.selection[0] === id);

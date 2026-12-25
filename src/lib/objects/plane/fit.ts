@@ -52,10 +52,12 @@ export function widenedFor(plane: PlaneObject, line: string): Window | null {
     return Math.min(share(a.x0, a.x1, b.x0, b.x1), share(a.y0, a.y1, b.y0, b.y1));
   };
   if (covers(now, window) > 0.6) return null;
-  return {
+  const both = {
     x0: Math.min(now.x0, window.x0),
     x1: Math.max(now.x1, window.x1),
     y0: Math.min(now.y0, window.y0),
     y1: Math.max(now.y1, window.y1)
   };
+  // with equal units it has to become wider as well, or the plane would cut off what is new
+  return fitted(both, plane, plane.even);
 }

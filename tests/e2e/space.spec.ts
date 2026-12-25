@@ -30,6 +30,26 @@ test('a line with two inputs is seen in space, and what belongs to it joins it t
   expect(joined.rows.map(({ ref }) => ref)).toEqual([lines[0], lines[2], lines[1]]);
 });
 
+test('its panel says why something cannot be seen, and shows what is only out of sight', async ({ page, desk }) => {
+  const rows = ['x^2+y^2', '(9,9,9)', '\\sqrt{-1-x^2-y^2}', 'x^2+y^2+z^2=-1', 'x^2+y^2+z^2=0', '(x+y+z)^2=0', '\\begin{bmatrix}1&2\\\\3&4\\end{bmatrix}'];
+  const id = await desk.make('space', { ...BOX, rows });
+  await desk.select(id);
+  const panel = page.getByRole('complementary', { name: 'Space' });
+  const said = () =>
+    panel.locator('li:has([data-line])').evaluateAll((all) => all.map((li) => li.querySelector('p')?.innerText.replace(/\s+/g, ' ').trim() ?? ''));
+  const others = [
+    'Undefined everywhere here.',
+    'No solutions found.',
+    '',
+    'Its two sides only touch, and that is not drawn in space.',
+    'Only 3 by 3 matrices move space.'
+  ];
+  await expect.poll(async () => (await said()).slice(0, 7)).toEqual(['', 'Out of sight. Show', ...others]);
+  await panel.getByRole('button', { name: 'Show' }).click();
+  await expect.poll(async () => (await said()).slice(0, 7)).toEqual(['', '', ...others]);
+  for (const [, high] of Object.values((await desk.get<'space'>(id)).range)) expect(high).toBeGreaterThanOrEqual(9);
+});
+
 test('from outside it is moved, from inside it is turned, and each is one step', async ({ page, desk }) => {
   const id = await desk.make('space', { ...BOX, rows: ['z=x^2-y^2'] });
   const eye = async () => (await desk.get<'space'>(id)).eye;

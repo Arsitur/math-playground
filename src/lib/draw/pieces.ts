@@ -1,7 +1,7 @@
 import type { ViewOf } from '../math/world-types';
 import { heatBytes, heatOf, on, scaleFor } from './colors';
 import type { Frame } from './frame';
-import { stroke, toPath2D } from './lines';
+import { dot, stroke, toPath2D } from './lines';
 import { once, type Brush, type Ctx, type Near, type Picture, type Setting } from './picture';
 import type { Path } from './sample';
 
@@ -139,7 +139,7 @@ function* columns(
 const MOST_TERMS = 2000;
 
 /** All the terms of a sequence that can be seen, when nobody has said where it stops. */
-function seen(view: ViewOf<'dots'>, { window: w }: Frame): Pick<ViewOf<'dots'>, 'x' | 'y'> {
+export function termsIn(view: ViewOf<'dots'>, { window: w }: Frame): Pick<ViewOf<'dots'>, 'x' | 'y'> {
   const { along, axis, more } = view;
   if (!more) return view;
   const [start, end] = along === 'x' ? [w.x0, w.x1] : [w.y0, w.y1];
@@ -153,7 +153,7 @@ function seen(view: ViewOf<'dots'>, { window: w }: Frame): Pick<ViewOf<'dots'>, 
 export function dots(view: ViewOf<'dots'>, setting: Setting): Picture {
   const { frame, as, names } = setting;
   const { along, axis } = view;
-  const { x, y } = seen(view, frame);
+  const { x, y } = termsIn(view, frame);
   const isFlat = along === 'x';
   const at = (i: number): [number, number] =>
     isFlat ? [frame.x(x[i]), frame.y(y[i])] : [frame.x(y[i]), frame.y(x[i])];
@@ -209,15 +209,6 @@ function* thinned(n: number, spacing: number): Generator<number> {
 
 export const isOn = ({ w, h }: Frame, x: number, y: number, room: number): boolean =>
   x > -room && y > -room && x < w + room && y < h + room;
-
-export function dot(ctx: Ctx, x: number, y: number, size: number, b: Brush): void {
-  ctx.globalAlpha = b.opacity;
-  ctx.fillStyle = b.color;
-  ctx.beginPath();
-  ctx.arc(x, y, size, 0, 2 * Math.PI);
-  ctx.fill();
-  ctx.globalAlpha = 1;
-}
 
 function bar(ctx: Ctx, x0: number, y0: number, x1: number, y1: number, b: Brush): void {
   ctx.globalAlpha = 0.55 * b.opacity;

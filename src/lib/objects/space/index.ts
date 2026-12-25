@@ -84,10 +84,10 @@ registerWay({
       type: 'space',
       joins: (space) => isSameFloor(space) && canShare(space),
       make: () => ({ ...empty(), names, ...bestForLine(line, names) }),
-      adjust(space) {
+      adjust(space, gesture) {
         const shared: SpaceObject['names'] = space.names[2] === names[2] ? names : [names[0], names[1], 'z'];
         const range = widenedFor(space, line, shared);
-        return { names: shared, ...(range && { range }) };
+        gesture.update(space.id, { names: shared, ...(range && { range }) });
       }
     });
   }

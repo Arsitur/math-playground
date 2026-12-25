@@ -46,8 +46,14 @@ export function mistakeIn(world: World, entry: Entry): string | undefined {
  */
 export function unseenOf(world: World, { line, entries }: Info, names: readonly string[]): string | undefined {
   const views = world.view(line.id, names);
-  if (names.length === 3 && views.length && views.every(({ k }) => k === 'slopes')) {
+  const isSpace = names.length === 3;
+  if (isSpace && views.length && views.every(({ k }) => k === 'slopes')) {
     return 'Slopes are drawn on a plane, not in space.';
+  }
+  const [first] = views;
+  if (first?.k === 'grid') {
+    if (first.m.cols === 1) return `This has ${first.m.rows} entries, and there are only ${names.length} axes.`;
+    return isSpace ? 'Only 3 by 3 matrices move space.' : 'Only 2 by 2 matrices move a plane.';
   }
   for (const entry of entries) {
     world.settle(entry);
