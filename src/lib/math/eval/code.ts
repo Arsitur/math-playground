@@ -1,3 +1,4 @@
+import { tick } from '../clock';
 import { settle } from '../num/total';
 import type { Value } from '../value';
 import { sizeOf, type RunningAxis } from './axis';
@@ -148,6 +149,8 @@ export class Writer {
     return (
       `{const ${all}=${a}.values,${before}=${a}.i;` +
       `for(let i${k}=${part?.lo ?? 0};i${k}<${part?.hi ?? `${a}.n`};i${k}++){` +
+      // a single loop can go on for seconds
+      `if((i${k}&1023)===1023)${this.hold(tick)}(1024);` +
       `${a}.i=i${k};const x${k}=${all}[i${k}];${inside}}${a}.i=${before};}`
     );
   }

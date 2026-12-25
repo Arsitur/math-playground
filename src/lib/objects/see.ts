@@ -1,3 +1,4 @@
+import { live } from '../board/current.svelte';
 import { see, type Sight } from '../ui/math/see.svelte';
 
 /** A way to look at a line of math that some kind of object offers: on a plane, as a table … */
@@ -12,7 +13,9 @@ export interface Way extends Sight {
 const ways = new Map<string, Way>();
 
 /** Offers another way to look at lines. Called once by each kind of object that can show them. */
-export const registerWay = (way: Way): void => void ways.set(way.id, way);
+export const registerWay = (way: Way): void =>
+  // what it will be like depends on the line, so it has to be known
+  void ways.set(way.id, { ...way, show: (line) => live.patiently(() => way.show(line)) });
 
 /** The ways that make sense for a line, the best one first. */
 export const waysFor = (line: string): Way[] =>

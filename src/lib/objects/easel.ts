@@ -1,29 +1,54 @@
-import type { Draft, Wanted } from '../draw/draft';
+/** Something that is done bit by bit, most of the time a drawing: see `Draft`. */
+export interface Errand {
+  readonly state: 'open' | 'done' | 'stopped';
+  /** It goes on when nobody does anything: before that it would hold up the page. */
+  readonly waits: boolean;
+  /** How long the smallest step takes (ms). */
+  readonly pace: number;
+  /** Those with the least go first. */
+  readonly passes: number;
+  /** Goes on for so many milliseconds. True when there is something new to see or to say. */
+  work(ms: number, inHurry?: boolean): boolean;
+}
 
-/** Something that is drawn bit by bit, whatever it is. */
-type AnyDraft = Pick<Draft<Wanted, unknown>, 'state' | 'waits' | 'pace' | 'passes' | 'work'>;
-
-/** What all objects together may take in one go before the page has to go on (ms). */
-const AT_ONCE = 150;
-let left = AT_ONCE;
+/** Goes up every time the page has gone on. */
+let round = 0;
 let isCounting = false;
 
-/** Runs something that may take so many milliseconds, or less when others were here first. */
-export function atOnce<T>(most: number, run: (ms: number) => T): T {
-  if (!isCounting) {
-    isCounting = true;
-    setTimeout(() => {
-      left = AT_ONCE;
-      isCounting = false;
-    });
-  }
-  const start = performance.now();
-  try {
-    return run(Math.min(most, left));
-  } finally {
-    left -= performance.now() - start;
+/** What some things together may take in one go before the page has to go on. */
+export class Share {
+  #left = 0;
+  #round = -1;
+
+  /**
+   * Runs something that may take what is left of `most` milliseconds: less when others were here
+   * first.
+   */
+  run<T>(most: number, run: (ms: number) => T): T {
+    if (!isCounting) {
+      isCounting = true;
+      setTimeout(() => {
+        isCounting = false;
+        round++;
+      });
+    }
+    if (this.#round !== round) [this.#round, this.#left] = [round, most];
+    const start = performance.now();
+    try {
+      return run(this.#left);
+    } finally {
+      this.#left -= performance.now() - start;
+    }
   }
 }
+
+/** For all objects together (ms). */
+const AT_ONCE = 150;
+const share = new Share();
+
+/** Runs something that may take so many milliseconds, or less when others were here first. */
+export const atOnce = <T>(most: number, run: (ms: number) => T): T =>
+  share.run(AT_ONCE, (left) => run(Math.min(most, left)));
 
 /** How long drawing goes on in every frame (ms), while somebody does something, and else. */
 const SLICE = 8;
@@ -50,7 +75,7 @@ if (typeof window !== 'undefined') {
 
 /** Draws what takes long: a little of it in every frame, while the board goes on. */
 class Easel {
-  readonly #drafts = new Map<AnyDraft, () => void>();
+  readonly #drafts = new Map<Errand, () => void>();
   #frame = 0;
   /** The page is left alone until then. */
   #rest = 0;
@@ -59,19 +84,19 @@ class Easel {
    * Goes on with a draft until nothing is left to do. `tell` is called when there is something
    * new. When something `moves` the page has to keep up with it.
    */
-  begin(draft: AnyDraft, tell: () => void, moves: boolean): void {
+  begin(draft: Errand, tell: () => void, moves: boolean): void {
     if (moves) touch();
     this.#drafts.set(draft, tell);
     this.#frame ||= requestAnimationFrame(this.#go);
   }
 
-  drop(draft: AnyDraft): void {
+  drop(draft: Errand): void {
     this.#drafts.delete(draft);
   }
 
   /** The one that has got the least so far: something to see of everything comes first. */
-  #next(isCalm: boolean): AnyDraft | undefined {
-    let first: AnyDraft | undefined;
+  #next(isCalm: boolean): Errand | undefined {
+    let first: Errand | undefined;
     for (const draft of this.#drafts.keys()) {
       if (!isCalm && (draft.waits || draft.pace > SLOW)) continue;
       if (!first || draft.passes < first.passes) first = draft;

@@ -1,3 +1,4 @@
+import { Disturbed } from '../clock';
 import {
   complex,
   isComplex,
@@ -47,7 +48,7 @@ export function plotted(world: World, entry: Entry, proc: Proc, slots: readonly 
       return slow(inputs);
     } catch (e) {
       if (e instanceof MathError || e instanceof RangeError) return NaN;
-      if (broken) throw e;
+      if (broken || e instanceof Disturbed) throw e;
       console.error(e);
       broken = true;
       return slow(inputs);

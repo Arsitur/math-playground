@@ -12,7 +12,7 @@ import {
   type Outcome,
   type Samples
 } from '../../math/net';
-import { lessonOf } from './lesson';
+import { teacherOf } from './lesson';
 import { brainOf } from './lines';
 
 /** Time for learning in every frame, for all networks together (ms). The rest is for the board. */
@@ -76,7 +76,7 @@ class Learning {
   play(id: string): void {
     const net = find(id);
     if (!net || this.isOn(id)) return;
-    const { samples } = lessonOf(net);
+    const { samples } = teacherOf(id).lesson(net);
     if (!samples) return;
     const gesture = board.gesture('Train');
     if (!gesture.open) return;
@@ -104,7 +104,7 @@ class Learning {
   step(id: string): void {
     this.pause(id);
     const net = find(id);
-    const samples = net && lessonOf(net).samples;
+    const samples = net && teacherOf(id).lesson(net).samples;
     if (!net || !samples) return;
     this.#words.delete(id);
     const trainer = trainerFor(net, samples);
@@ -146,7 +146,7 @@ class Learning {
       return;
     }
     if (!isWatched(net)) return this.pause(id);
-    const { samples, problem } = lessonOf(net);
+    const { samples, problem } = teacherOf(id).lesson(net);
     if (!samples) return this.pause(id, problem);
     if (changed(run, net) || samples !== run.samples) {
       run.trainer = trainerFor(net, samples, run.trainer.memory);

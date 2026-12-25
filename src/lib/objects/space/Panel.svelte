@@ -8,6 +8,7 @@
   import NumberField from '../../ui/NumberField.svelte';
   import Switch from '../../ui/Switch.svelte';
   import Rows from '../rows/Rows.svelte';
+  import { seenIn } from '../rows/views';
   import { lookFrom } from './explorer';
   import { fitSpace } from './fit';
   import { groundOf, looksOf, shownOf } from './looks';
@@ -26,12 +27,11 @@
     if (object.rows.length === 0 && matchMedia('(pointer: fine)').matches) rows.focus();
   });
 
-  const ground = $derived(
-    groundOf(
-      object.rows.flatMap((row) => (row.hidden ? [] : shownOf(live.view(row.id, object.names), row.as)))
-    )
-  );
-  const looks = (row: MathRow) => looksOf(live.view(row.id, object.names), ground !== null);
+  const seen = $derived(seenIn(object.rows, object.names, shownOf));
+  const hasGround = $derived(groundOf(seen.flatMap(({ views }) => views)) !== null);
+  /** Whether something can lie on the ground has to be asked, and what is from before must not be. */
+  const looks = ({ id }: MathRow) =>
+    looksOf(live.view(id, object.names), hasGround && !live.isOld(id, object.names));
 
   const AXES = ['x', 'y', 'z'] as const;
   const WHERE = ['across', 'away', 'up'] as const;

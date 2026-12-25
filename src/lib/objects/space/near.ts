@@ -44,6 +44,14 @@ export function meetsSkin({ at, index }: Skin, { from, way }: Ray): number {
   return first;
 }
 
+/** How high surfaces are over a place on the floor of the box: the highest of them, or NaN. */
+export function heightOf(skins: readonly { skin: Skin }[], x: number, y: number): number {
+  const above = 2;
+  const down: Ray = { from: [x, y, above], way: [0, 0, -1] };
+  const t = Math.min(...skins.map(({ skin }) => meetsSkin(skin, down)));
+  return t < Infinity ? above - t : NaN;
+}
+
 /** Which column a line of sight meets first, and where. */
 export function meetsBlock({ n, from, size }: Blocks, ray: Ray): { i: number; t: number } | null {
   let best: { i: number; t: number } | null = null;

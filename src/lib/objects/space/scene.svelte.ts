@@ -13,16 +13,17 @@ import { ticksFor } from '../../draw/ticks';
 import type { Grip, View, ViewOf } from '../../math/world-types';
 import { theme } from '../../theme/theme.svelte';
 import { colorOf } from '../plane/scene.svelte';
+import { seenIn, type Seen } from '../rows/views';
 import { sightIn, Studio, unfinishedIn } from '../studio.svelte';
 import { axesOf, floorGrid, NAME, NUMBER, ticksAlong } from './axes';
 import type { Bundle, Ink, Shot } from './card/painter';
-import { faded } from './carried';
+import { carried, faded } from './carried';
 import { inSpace } from './craft';
 import { Lens, Room, type V3 } from './lens';
-import { groundOf, shownOf } from './looks';
+import { groundOf, isFlat, shownOf } from './looks';
 import { pack, Pen, type Piece, type Word } from './model';
-import { alongRay, amongKnown, meetsBlock, meetsLevel, meetsSkin, onCurve, onShapes } from './near';
-import { placed, type Setting } from './setting';
+import { alongRay, amongKnown, heightOf, meetsBlock, meetsLevel, meetsSkin, onCurve, onShapes } from './near';
+import { placed, type Ground, type Setting } from './setting';
 import { sightOf } from './sight';
 import { stage } from './stage.svelte';
 import { trail } from './trail';
@@ -37,6 +38,8 @@ export interface Drawn {
   piece: Piece;
   /** What draws it, when that takes a while. */
   draft?: Draft<Setting, Piece>;
+  /** The view itself is from before, so it must not be asked for anything. */
+  isLate?: boolean;
 }
 
 /** What somebody points at. */
@@ -125,27 +128,25 @@ export class Scene {
   );
 
   /** What every row shows, before it is worked out. */
-  readonly #shown = $derived.by(() =>
-    this.#rows.flatMap((row) => {
-      if (row.hidden) return [];
-      const views = shownOf(live.view(row.id, this.#names), row.as);
-      return views.length ? [{ row, views }] : [];
-    })
-  );
+  readonly #seen = $derived.by(() => seenIn(this.#rows, this.#names, shownOf));
 
-  /** The one surface over the floor, when there is only one. */
-  readonly #ground = $derived.by(() => groundOf(this.#shown.flatMap(({ views }) => views)));
+  /** The one surface over the floor, when there is only one, and what shows it. */
+  readonly #surface = $derived.by(() => {
+    const view = groundOf(this.#seen.flatMap(({ views }) => views));
+    const seen = view && this.#seen.find(({ views }) => views.includes(view));
+    return view && seen ? { f: view.f, row: seen.row.id, i: seen.views.indexOf(view), isOld: seen.isOld } : null;
+  });
+  /** Its heights. Nobody may ask for them as long as they are from before. */
+  readonly #ground = $derived(this.#surface?.isOld ? null : (this.#surface?.f ?? null));
 
   readonly drawn = $derived.by((): Drawn[] => {
-    const all = this.#shown.flatMap(({ views }) => views);
+    const all = this.#seen.flatMap(({ views }) => views);
     const surfaces = Math.max(1, all.filter(({ k }) => k === 'height' || k === 'sheet').length);
-    return this.#studio.open(this.#rows, () =>
-      this.#shown.flatMap(({ row, views }) => this.#draw(row, views, surfaces))
-    );
+    return this.#studio.open(this.#rows, () => this.#seen.flatMap((seen) => this.#draw(seen, surfaces)));
   });
 
   /** What is not as it should be in it: still being drawn, only drawn roughly, or not at all. */
-  readonly unfinished = $derived(unfinishedIn(this.drawn));
+  readonly unfinished = $derived(this.#seen.some(({ isOld }) => isOld) ? 'soon' : unfinishedIn(this.drawn));
 
   /** The one surface takes long to work out. */
   readonly #isGroundSlow = $derived(
@@ -175,16 +176,29 @@ export class Scene {
 
   /** What can be seen of a row. Undefined when there is nothing to draw, or when it is hidden. */
   sight(row: string): Sight | undefined {
+    if (this.#seen.some((seen) => seen.isOld && seen.row.id === row)) return 'soon';
     const own = this.drawn.filter((drawn) => drawn.row.id === row);
     return sightIn(own, ({ view, piece }) => sightOf(view, piece, this.room));
   }
 
   /** Where something is that has two or three coordinates. */
   place(p: readonly number[], as?: MathRow['as']): V3 {
-    const { room } = this;
-    const ground = this.#ground;
-    return placed({ room, ground: ground && this.#isGroundSlow ? memoryOf(ground, NaN).more : ground, as }, p);
+    return placed({ room: this.room, ground: this.#heights, as }, p);
   }
+
+  /** How high the one surface is over a place: as it was drawn last, when nobody may ask it now. */
+  readonly #heights = $derived.by((): Ground | null => {
+    const { room } = this;
+    const [surface, ground] = [this.#surface, this.#ground];
+    if (!surface) return null;
+    if (ground) return this.#isGroundSlow ? memoryOf(ground, NaN).more : ground;
+    const made = this.#studio.made(surface.row, surface.i);
+    const { skins = [] } = made ? carried(made.picture, made.setting.room, room) : {};
+    return (x, y) => {
+      const [u, v] = room.place([x, y]);
+      return room.out(2, heightOf(skins, u, v));
+    };
+  });
 
   /** The same for one of many, all of which are drawn: nowhere when that takes long and is not known yet. */
   #known(p: readonly number[], as?: MathRow['as']): V3 {
@@ -218,7 +232,8 @@ export class Scene {
     const ray = lens.ray(x, y);
     let first = Infinity;
     let hit: Hit | null = null;
-    for (const drawn of this.drawn) {
+    const all = this.drawn.filter(({ isLate }) => !isLate);
+    for (const drawn of all) {
       const { skins = [], blocks } = drawn.piece;
       const { view } = drawn;
       const column = blocks && view.k === 'cells' ? meetsBlock(blocks, ray) : null;
@@ -236,7 +251,7 @@ export class Scene {
     }
     let least = reach;
     const isHidden = (at: V3) => first < Infinity && lens.project(at)[2] < lens.project(alongRay(ray, first))[2] - 0.03;
-    for (const drawn of this.drawn) {
+    for (const drawn of all) {
       const { view, row, draft } = drawn;
       if (view.k === 'trace') {
         const known = draft && memoryOf<readonly number[]>(view.f, NOWHERE);
@@ -258,7 +273,7 @@ export class Scene {
       }
     }
     // an arrow for every place: what there is on the floor under the pointer
-    const flat = hit ? undefined : this.drawn.find(({ view }) => view.k === 'field');
+    const flat = hit ? undefined : all.find(({ view }) => view.k === 'field');
     const at = flat && meetsLevel(ray, room.base[2]);
     if (flat && at) {
       const { f } = flat.view as ViewOf<'field'>;
@@ -434,7 +449,7 @@ export class Scene {
     };
   }
 
-  #draw(row: MathRow, views: readonly View[], surfaces: number): Drawn[] {
+  #draw({ row, views, isOld: isRowLate }: Seen, surfaces: number): Drawn[] {
     const { room } = this;
     const names = this.#names;
     const color = colorOf(row);
@@ -444,9 +459,13 @@ export class Scene {
     return views.map((view, i) => {
       const progress = view.k === 'map' ? this.progress : 1;
       const brush = brushFor(theme.colors, color, { width, opacity, isChosen: chosen }, view.member);
-      const ground = LIES.has(view.k) ? this.#ground : null;
+      const lies = LIES.has(view.k);
+      const ground = lies ? this.#ground : null;
       const setting = { room, names, name, as, brush, progress, quick, rough: 1, surfaces, ground };
       const key = [color, theme.name, width, opacity, chosen, as, name, progress, surfaces, ...names].join();
+      // what lies on a surface stays with it
+      const isLate = isRowLate || (lies && as !== 'floor' && !!this.#surface?.isOld && isFlat(view));
+      if (isLate) return { row, color, name, view, piece: faded(this.#studio.last(row.id, i, setting)), isLate };
       const { picture, draft, isOld } = this.#studio.show(view, row.id, i, setting, key);
       return { row, color, name, view, piece: isOld ? faded(picture) : picture, draft };
     });

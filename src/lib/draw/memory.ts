@@ -12,16 +12,17 @@ export class Memory<T> {
   readonly #f: Asked<T>;
   /** Its value where it has none. */
   readonly #nothing: T;
-  readonly #patience = new Patience();
+  readonly #patience: Patience;
   /** By the third, the second and the first number. */
   readonly #known = new Map<number, Map<number, Map<number, unknown>>>();
   /** Those of the row that was asked about last. */
   #row = { y: NaN, z: NaN, values: new Map<number, unknown>() };
   #size = 0;
 
-  constructor(f: Asked<T> | ((x: number) => T), nothing: T) {
+  constructor(f: Asked<T> | ((x: number) => T), nothing: T, patience = new Patience()) {
     this.#f = f as Asked<T>;
     this.#nothing = nothing;
+    this.#patience = patience;
   }
 
   /** How long one value takes (ms). */

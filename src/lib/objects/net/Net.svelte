@@ -27,7 +27,7 @@ pointing at a neuron shows what that one sees; weights and biases can be dragged
   import { written } from '../show';
   import { FIGURES, focusAt, layoutOf, sameFocus, type Focus } from './layout';
   import { learning } from './learning.svelte';
-  import { lessonOf } from './lesson';
+  import { dismiss, teacherOf } from './lesson';
   import { brainOf } from './lines';
   import { inputNames } from './naming';
   import {
@@ -59,7 +59,8 @@ pointing at a neuron shows what that one sees; weights and biases can be dragged
   const history = $derived(object.history);
   const name = $derived(object.name);
   const brain = $derived(brainOf(object));
-  const lesson = $derived(lessonOf({ data, layers }));
+  const teacher = teacherOf(id);
+  const lesson = $derived(teacher.lesson({ data, layers }));
   const layout = $derived(layoutOf({ w, h }, layers, button));
   const last = $derived(layers.length - 1);
   const isMap = $derived(layers[0] === 2);
@@ -294,7 +295,10 @@ pointing at a neuron shows what that one sees; weights and biases can be dragged
   $effect(() => {
     if (selected || inside) return () => (kept = null);
   });
-  onDestroy(() => drag?.held?.gesture.commit());
+  onDestroy(() => {
+    drag?.held?.gesture.commit();
+    dismiss(id);
+  });
 
   // ——— painting ———
 
@@ -336,8 +340,10 @@ pointing at a neuron shows what that one sees; weights and biases can be dragged
     if (!seen) return;
     if (isMap) {
       paintMap(ctx, scenery, span);
+      ctx.globalAlpha = lesson.isOld ? 0.4 : 1;
       if (lesson.samples) paintPoints(ctx, picture, span, lesson.samples, scale, colors);
-    } else paintGraph(ctx, scenery, frame, lesson.samples, dots);
+      ctx.globalAlpha = 1;
+    } else paintGraph(ctx, scenery, frame, lesson, dots);
     if (!near || focus?.k !== 'place') return;
     ctx.beginPath();
     ctx.arc(near.x, near.y, 4.5, 0, 2 * Math.PI);

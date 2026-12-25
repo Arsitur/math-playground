@@ -36,14 +36,18 @@
 
   /**
    * How long something has to stay the same before it is said (ms). Longer than the time between
-   * two keys, or what is left of a step while a number is played.
+   * two keys, or what is left of a step while a number is played. That there is something to wait
+   * for is said sooner: before the page has no time for it any more.
    */
-  const CALM = { typing: 300, moving: 600 };
+  const CALM = { typing: 300, moving: 600, late: 150 };
   let calm = $state.raw<ReadonlySet<string>>(new Set(untrack(() => lateIn(reading))));
   $effect(() => {
     const late = lateIn(reading);
     if (late.every((text) => untrack(() => calm).has(text))) return;
-    const wait = setTimeout(() => (calm = new Set(late)), CALM[typing ? 'typing' : 'moving']);
+    const wait = setTimeout(
+      () => (calm = new Set(late)),
+      CALM[reading.late ? 'late' : typing ? 'typing' : 'moving']
+    );
     return () => clearTimeout(wait);
   });
 
@@ -59,6 +63,9 @@
       return latex === undefined ? [] : [{ ...bit, latex }];
     })
   );
+
+  /** All of it is about how things were before something has changed. */
+  const isOld = $derived(!!reading.late && bits.every(({ k }) => k !== 'soon'));
 
   const isMatrix = (latex: string) => latex.includes('\\begin');
 
@@ -82,7 +89,7 @@
 {/snippet}
 
 {#if bits.length > 0}
-  <span class="reading" style:font-size="{SIZE}em">
+  <span class={['reading', isOld && 'old']} style:font-size="{SIZE}em" aria-busy={reading.late}>
     {#each bits as bit, i (i)}
       {#if bit.k === 'number'}
         <span class="number">{#if bit.sign}{bit.sign}&nbsp;{/if}{bit.text}</span>
@@ -95,6 +102,8 @@
         <span>{bit.text}</span>
       {:else if bit.k === 'aside'}
         <span class="aside">{@render words(bit.text)}</span>
+      {:else if bit.k === 'soon'}
+        <span class="aside">…</span>
       {:else if bit.k === 'guess'}
         <span class="aside">looks like {@html markup(bit.latex, isMatrix(bit.latex))}</span>
       {:else if bit.k === 'spark'}
@@ -141,6 +150,10 @@
     user-select: text;
     -webkit-user-select: text;
     cursor: text;
+  }
+
+  .old {
+    opacity: 0.45;
   }
 
   .number {

@@ -1,3 +1,4 @@
+import { Disturbed } from '../clock';
 import { kindOf } from '../num/say';
 import { MathError, type Value } from '../value';
 import type { Entry, Locals, Proc } from './entry';
@@ -21,6 +22,7 @@ function tried(world: World, proc: Proc): { value?: Value; mistake?: string } {
       try {
         return { value: as(() => proc.run(frame))() };
       } catch (e) {
+        if (e instanceof Disturbed) throw e;
         if (!(e instanceof MathError)) return {};
         mistake ??= e.message;
       }

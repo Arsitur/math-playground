@@ -1,5 +1,6 @@
 <!-- @component Which matrices are shown, how large those are that are written out, and their colours. -->
 <script lang="ts">
+  import { onDestroy } from 'svelte';
   import { board } from '../../board/current.svelte';
   import type { CellsObject } from '../../board/types';
   import { markup } from '../../ui/math/render';
@@ -14,6 +15,7 @@
   let { object }: { object: CellsObject } = $props();
 
   const scene = new Scene(() => object);
+  onDestroy(() => scene.stop());
   const written = $derived(scene.items.filter(({ literal }) => literal));
   const shown = $derived(scene.items.filter(({ grid }) => grid));
 

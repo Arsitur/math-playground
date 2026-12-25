@@ -39,6 +39,8 @@ const show = (bit: Bit): string => {
       return `looks like $${bit.latex}$`;
     case 'spark':
       return '~';
+    case 'soon':
+      return '…';
     case 'verdict':
       return `${bit.is}: ${bit.say}`;
     case 'problem':
@@ -261,6 +263,15 @@ describe('while something changes', () => {
   it('what has not changed stays', () => {
     const both = ok({ value: 37 / 3, exact: '\\frac{37}{3}', formula: '3t^{2}+t' });
     expect(said(both, { calm: new Set(['3t^{2}+t']) })).toBe('= $3t^{2}+t$ | = 12.3333');
+  });
+
+  it('a line that is still being worked out says what it said before, or that there is more to come', () => {
+    const [before, fresh] = [ok({ value: 5 }), ok({ kind: 'definition', name: 's' })];
+    expect(said({ ...before, late: true })).toBe('= 5');
+    expect(said({ ...fresh, late: true })).toBe('…');
+    // not between two keys
+    expect(said({ ...fresh, late: true }, { calm: nobody })).toBe('');
+    expect(said(fresh)).toBe('');
   });
 
   it('nothing is late about plain values', () => {

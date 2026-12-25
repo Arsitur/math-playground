@@ -10,8 +10,9 @@ import { sightOf, type Sight } from '../../draw/sight';
 import { ticksFor } from '../../draw/ticks';
 import type { Grip, View } from '../../math/world-types';
 import { theme } from '../../theme/theme.svelte';
+import { seenIn, type Seen } from '../rows/views';
 import { written } from '../show';
-import { sightIn, Studio, unfinishedIn } from '../studio.svelte';
+import { sightIn, Studio, unfinishedIn, type Shown } from '../studio.svelte';
 import { onPlane } from './craft';
 import { windowOf } from './window';
 
@@ -97,15 +98,18 @@ export class Scene {
     return new Frame(windowOf({ view: this.#view, w, h, even: this.#even }), w, h, this.#grain);
   });
 
+  /** What every row shows, before it is drawn. */
+  readonly #seen = $derived.by(() => seenIn(this.#rows, this.#names, chosen));
+
   /** Everything there is to paint, back to front. */
   readonly drawn = $derived.by((): Drawn[] => {
-    const all = this.#studio.open(this.#rows, () => this.#rows.flatMap((row) => (row.hidden ? [] : this.#draw(row))));
+    const all = this.#studio.open(this.#rows, () => this.#seen.flatMap((seen) => this.#draw(seen)));
     const edges = all.filter(({ view }) => view.edge);
     return edges.length ? [...edges, ...all.filter(({ view }) => !view.edge)] : all;
   });
 
   /** What is not as it should be on it: still being drawn, only drawn roughly, or not at all. */
-  readonly unfinished = $derived(unfinishedIn(this.drawn));
+  readonly unfinished = $derived(this.#seen.some(({ isOld }) => isOld) ? 'soon' : unfinishedIn(this.drawn));
 
   /** There is a map on it, which can be played. */
   readonly moves = $derived(this.drawn.some(({ view }) => view.k === 'map'));
@@ -134,6 +138,7 @@ export class Scene {
 
   /** What can be seen of a row. Undefined when there is nothing to draw, or when it is hidden. */
   sight(row: string): Sight | undefined {
+    if (this.#seen.some((seen) => seen.isOld && seen.row.id === row)) return 'soon';
     const own = this.drawn.filter((drawn) => drawn.row.id === row);
     return sightIn(own, ({ view, picture }) => sightOf(view, picture, this.frame, this.#names[1]));
   }
@@ -190,10 +195,8 @@ export class Scene {
     return { x: this.frame.x(u), y: this.frame.y(v), off: 0, says };
   }
 
-  #draw(row: MathRow): Drawn[] {
+  #draw({ row, views, isOld: isLate }: Seen): Drawn[] {
     const names = this.#names;
-    const views = chosen(live.view(row.id, names), row.as);
-    if (!views.length) return [];
     const name = live.read(row.id).parts.find((part) => part.name)?.name;
     const color = colorOf(row);
     const { width, opacity, chosen: isChosen } = row;
@@ -203,7 +206,9 @@ export class Scene {
       const progress = view.k === 'map' ? this.progress : 1;
       const setting = { frame, names, name, as: row.as, progress, quick };
       const key = [name, row.as, progress, ...names].join();
-      const { picture, draft, isOld } = this.#studio.show(view, row.id, i, setting, key);
+      const { picture, draft, isOld }: Shown<Setting, Picture> = isLate
+        ? { picture: this.#studio.last(row.id, i, setting), isOld: true }
+        : this.#studio.show(view, row.id, i, setting, key);
       const brush = brushFor(theme.colors, color, { width, opacity, isChosen }, view.member);
       if (isOld) brush.opacity *= PALE;
       return { row, color, name, view, picture, brush, draft };

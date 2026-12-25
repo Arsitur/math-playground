@@ -58,6 +58,13 @@ export class Sheet {
     return this.world.read(id);
   }
 
+  /** A line as a function of these names. Here everything is worked out at once. */
+  asked(id: string, names: readonly string[]): ((...at: number[]) => Value) | null {
+    const f = this.world.ask(id, names);
+    if (f === 'later') throw new Error(`${id} is late`);
+    return f;
+  }
+
   /** What the board says about one more line. */
   ask(text: string, where?: Partial<Line>): Reading {
     return this.read(this.write(text, where));

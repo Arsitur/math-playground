@@ -1,7 +1,8 @@
-import { afresh, TooLong } from '../math/clock';
+import { afresh, Disturbed, TooLong, undisturbed } from '../math/clock';
 import { roughly } from '../math/num/calculus';
+import { isInputPending } from './input';
 
-/** Nobody waits longer than this for a single value (ms). */
+/** Nobody waits longer than this for a single value of a picture (ms). */
 const SLOWEST = 400;
 /** And not even that long while the page has to keep up with somebody, or for who points at it. */
 const HURRY = 40;
@@ -40,7 +41,9 @@ export class Turn {
     /** The page has to keep up with somebody. */
     readonly inHurry: boolean,
     /** Something moves: this picture is only for now. */
-    readonly quick: boolean
+    readonly quick: boolean,
+    /** Nothing may stop it in the middle of a value: somebody waits for it, or it cannot begin again. */
+    readonly isAwaited = false
   ) {}
 
   /** Only what is new counts: to go through what is known can take as long as there is time. */
@@ -71,6 +74,13 @@ export class Patience {
   #count = 0;
   #time = 0;
   #lost = 0;
+
+  constructor(
+    /** Nobody waits longer than this for a single one (ms). */
+    private readonly slowest = SLOWEST,
+    /** How exactly they are worked out. */
+    private readonly how: <T>(find: () => T) => T = roughly
+  ) {}
 
   /** How long one value takes (ms). */
   get pace(): number {
@@ -104,11 +114,14 @@ export class Patience {
   }
 
   #find<T>(find: () => T): T | typeof LOST | typeof HURRIED {
-    const usual = this.#lost < PATIENT ? SLOWEST : Math.min(SLOWEST, Math.max(LEAST, TIMES * this.pace));
-    const ms = Math.min(usual, !turn ? POINTING : turn.inHurry ? HURRY : SLOWEST);
+    const { slowest, how } = this;
+    const usual = this.#lost < PATIENT ? slowest : Math.min(slowest, Math.max(LEAST, TIMES * this.pace));
+    const ms = Math.min(usual, !turn ? POINTING : turn.inHurry ? HURRY : slowest);
+    const work = () => afresh(ms, () => how(find));
     try {
-      return afresh(ms, () => roughly(find));
+      return turn && !turn.inHurry && !turn.isAwaited ? undisturbed(isInputPending, work) : work();
     } catch (e) {
+      if (e instanceof Disturbed) throw CALM;
       if (!(e instanceof TooLong)) throw e;
       if (ms === usual) return LOST;
       if (turn && !turn.quick) throw CALM;

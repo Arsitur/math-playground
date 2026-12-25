@@ -94,7 +94,10 @@ test('a function that is applied again and again runs into its fixed point', asy
   // 1 + 1/(1 + 1/(…)) six times, from 4: 1.625, and the golden ratio is 1.618
   const last = page.locator(`[data-line="${rows[5].id}"]`).first();
   await expect(last).toBeVisible();
-  const value = await page.evaluate((line) => window.playground.live.ask(line, ['x'])?.(4), rows[5].id);
+  const value = await page.evaluate((line) => {
+    const f = window.playground.live.ask(line, ['x']);
+    return typeof f === 'function' ? f(4) : f;
+  }, rows[5].id);
   expect(Math.abs((value as number) - (1 + Math.sqrt(5)) / 2)).toBeLessThan(0.01);
 
   await page.keyboard.press('Control+z');

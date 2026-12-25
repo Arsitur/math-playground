@@ -9,7 +9,7 @@ import { fitting, freePlace, makeRoom, neighbours } from '../beside';
 import { freshColor } from '../rows/rows';
 import { madeFrom, reveal, viewThread, written } from '../show';
 import { usual, withRows } from './changes';
-import { byUse, inputsOf, isVaried, mainPart, type Input } from '../inputs';
+import { byUse, inputsOf, isVaried, mainPart, tried, type Input } from '../inputs';
 import type { Range } from './ranges';
 
 /** Showing a line of math on number lines, together with what it is built on. */
@@ -21,13 +21,18 @@ const MOST = 7;
 /** Numbers that a line is tried with: whether it gives numbers, and whether they are different. */
 const TRIED = [0.7, 1.9, 3.3, -1.3];
 
-const numbers = (line: string, name: string): number[] | null => {
+/** What comes out for them. Null when it is no number, and `slow` when nobody would wait for it. */
+const numbers = (line: string, name: string): number[] | 'slow' | null => {
   const f = live.ask(line, [name]);
-  if (!f) return null;
-  const values = TRIED.map((x) => f(x));
-  return values.every((y) => typeof y === 'number') ? values : null;
+  if (typeof f !== 'function') return f && 'slow';
+  return tried(() => {
+    const values = TRIED.map((x) => f(x));
+    return values.every((y) => typeof y === 'number') ? values : null;
+  }, 'slow');
 };
-const varies = (values: readonly number[]): boolean => new Set(values.filter(Number.isFinite)).size > 1;
+/** Whether they are different, as far as one can tell. */
+const varies = (values: readonly number[] | 'slow'): boolean =>
+  values === 'slow' || new Set(values.filter(Number.isFinite)).size > 1;
 
 /** What a line is a function of, when that is clear and it gives numbers. */
 export function inputFor(line: string): Input | null {
@@ -47,7 +52,7 @@ export function inputFor(line: string): Input | null {
 function chainOf(line: string, name: string): string[] {
   const order: string[] = [];
   const seen = new Set<string>();
-  const known: number[][] = [numbers(line, name) ?? []];
+  const known: (number[] | 'slow' | null)[] = [numbers(line, name)];
   const isStep = (id: string, user: string): boolean => {
     const { kind, params = [] } = mainPart(live.read(id)) ?? {};
     if (kind === 'number' || kind === 'running' || kind === 'drive' || kind === 'claim') return false;
@@ -56,7 +61,9 @@ function chainOf(line: string, name: string): string[] {
     const values = numbers(id, name);
     if (!values || !varies(values)) return false;
     // the same thing with another name: `y = f(x)`
-    const isKnown = known.some((other) => other.every((y, i) => Object.is(y, values[i])));
+    const isKnown = known.some(
+      (other) => Array.isArray(other) && values !== 'slow' && other.every((y, i) => Object.is(y, values[i]))
+    );
     if (!isKnown) known.push(values);
     return !isKnown;
   };
@@ -95,8 +102,8 @@ function rangeOf({ name, value, axis }: Input, line: string): Range {
   if (runs) return runs;
   if (value !== undefined) return rangeFor(value, name);
   const f = live.ask(line, [name]);
-  const isThere = (x: number) => Number.isFinite(f?.(x));
-  return [-2.7, -1.6, -0.4].some(isThere) ? [-3, 3] : [0, 4];
+  const isThere = (x: number) => typeof f === 'function' && Number.isFinite(f(x));
+  return tried(() => [-2.7, -1.6, -0.4].some(isThere), false) ? [-3, 3] : [0, 4];
 }
 
 /** Somewhere to the right of the middle, at a round number. */

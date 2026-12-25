@@ -1,30 +1,53 @@
 import { live } from '../../board/current.svelte';
 import type { NetData, NetObject } from '../../board/types';
 import { inputsOf, REACH, samplesFrom, samplesOf, type Samples } from '../../math/net';
+import { Later } from '../later.svelte';
 
 /** What a network learns: the points, and the part of the world they are in. */
 export interface Lesson {
   /** Null when there is nothing to learn from; then `problem` says why. */
   samples: Samples | null;
+  /** The points are from before something has changed: the new ones take longer. */
+  isOld?: boolean;
   /** From where to where every input goes. */
   span: readonly [from: number, to: number];
   problem?: string;
 }
 
-type Known = { key: string; lesson: Lesson };
-const known = new WeakMap<NetData, Known>();
+/** Finds out what one network has to learn. Follows the function on the board, if it imitates one. */
+export class Teacher {
+  readonly #later = new Later();
+  /** Points that come with the app are the same as long as nobody chooses others. */
+  #given: { data: NetData; inputs: number; lesson: Lesson } | null = null;
 
-/** Follows the function on the board that is imitated, if there is one. */
-export function lessonOf({ data, layers }: Pick<NetObject, 'data' | 'layers'>): Lesson {
-  const [inputs] = layers;
-  const { row } = data;
-  const isOurs = data.kind !== 'board';
-  const key = isOurs || !row ? `${inputs}` : `${inputs} ${live.read(row.id).rev} ${spanOf(data)}`;
-  const before = known.get(data);
-  if (before?.key === key) return before.lesson;
-  const lesson = isOurs ? given(data.kind as Given, data, inputs) : asked(data, inputs);
-  known.set(data, { key, lesson });
-  return lesson;
+  lesson({ data, layers: [inputs] }: Pick<NetObject, 'data' | 'layers'>): Lesson {
+    if (data.kind === 'board') {
+      return this.#later.open(live.moving, () => asked(this.#later, data, inputs));
+    }
+    if (this.#given?.data !== data || this.#given.inputs !== inputs) {
+      this.#given = { data, inputs, lesson: given(data.kind, data, inputs) };
+    }
+    return this.#given.lesson;
+  }
+
+  stop(): void {
+    this.#later.stop();
+  }
+}
+
+const teachers = new Map<string, Teacher>();
+
+/** The one of a network. Not to be asked for the first time while something is derived from it. */
+export function teacherOf(id: string): Teacher {
+  let teacher = teachers.get(id);
+  if (!teacher) teachers.set(id, (teacher = new Teacher()));
+  return teacher;
+}
+
+/** Nobody looks at the network any more. */
+export function dismiss(id: string): void {
+  teachers.get(id)?.stop();
+  teachers.delete(id);
 }
 
 type Given = Exclude<NetData['kind'], 'board'>;
@@ -52,27 +75,48 @@ export function spanOf({ row, range }: NetData): readonly [number, number] {
   return [Math.min(...runs.map(([from]) => from)), Math.max(...runs.map(([, to]) => to))];
 }
 
-function asked(data: NetData, inputs: number): Lesson {
+const KEY = 'samples';
+
+function asked(later: Later, data: NetData, inputs: number): Lesson {
   const { row, noise, seed } = data;
   const span = spanOf(data);
+  const none = { samples: null, span };
+  const reading = row && live.read(row.id);
+  if (reading?.late) return notYet(later.wait<Samples | null>(KEY).value, span);
   const it = row ? functionOf(row.id) : null;
-  const trouble = row && live.read(row.id).problem?.message;
+  const trouble = reading?.problem?.message;
   if (!row || !it || trouble) {
     const gone = 'What it learned is not a function any more. Choose something else.';
-    return { samples: null, span, problem: trouble ?? gone };
+    return { ...none, problem: trouble ?? gone };
   }
   const { params, name = 'the function' } = it;
   if (params.length !== inputs || inputs > 2) {
-    return { samples: null, span, problem: misfit(params.length, inputs, name) };
+    return { ...none, problem: misfit(params.length, inputs, name) };
   }
+  const nothing = `Here ${name} has no numbers to learn.`;
   const f = live.ask(row.id, params);
-  const value = (...at: number[]): number => {
-    const y = f?.(...at);
-    return typeof y === 'number' ? y : NaN;
-  };
-  const samples = samplesFrom(value, inputs as 1 | 2, span, noise, seed);
-  return samples ? { samples, span } : { samples, span, problem: `Here ${name} has no numbers to learn.` };
+  if (!f) return { ...none, problem: nothing };
+  const found =
+    f === 'later'
+      ? later.wait<Samples | null>(KEY)
+      : later.find(KEY, [f, inputs, ...span, noise, seed], (ask) => {
+          const said = ask(f, NaN);
+          const value = (...at: number[]): number => {
+            const y = said(...at);
+            return typeof y === 'number' ? y : NaN;
+          };
+          return samplesFrom(value, inputs as 1 | 2, span, noise, seed);
+        });
+  if (found.is === 'soon') return notYet(found.value, span);
+  if (found.is === 'never') return { ...none, problem: `It takes too long to work out ${name}.` };
+  return found.value ? { samples: found.value, span } : { ...none, problem: nothing };
 }
+
+/** Until the points are there, those from before. */
+const notYet = (before: Samples | null | undefined, span: Lesson['span']): Lesson =>
+  before
+    ? { samples: before, isOld: true, span }
+    : { samples: null, span, problem: 'What it should learn is still being worked out.' };
 
 const misfit = (wants: number, has: number, name = 'This'): string =>
   `${name} takes ${count(wants)}, and the network ${count(has)}. Choose it again.`;

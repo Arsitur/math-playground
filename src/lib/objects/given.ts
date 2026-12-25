@@ -50,6 +50,9 @@ function inLine(line: string, name: string): Given {
   return { value: typeof value === 'number' && Number.isFinite(value) ? value : undefined, tune, color };
 }
 
+/** What is said when nobody would wait for any of it. */
+export const TOO_LONG = 'This takes too long to work out.';
+
 /** Why a line has nothing to say about `input`. Null when it is only not finished. */
 export function whyNot({ state, problem }: Reading, input: string, otherwise: string): string | null {
   if (state === 'empty' || state === 'incomplete') return null;

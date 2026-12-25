@@ -163,24 +163,24 @@ describe('what if', () => {
 
   test('the same question many times over', () => {
     const sheet = pieces();
-    const area = sheet.world.ask('line3', ['dx'])!;
+    const area = sheet.asked('line3', ['dx'])!;
     expect([0.5, 0.001].map((dx) => area(dx))).toEqual([6.875, expect.closeTo(8.9955005, 9)]);
     // through a name that has a value, and through one that runs
     const h = sheet.write('h = x^2');
     const g = sheet.write('g = sin(h)');
-    expect(sheet.world.ask(g, ['x'])!(2)).toBeCloseTo(Math.sin(4), 12);
-    expect(sheet.world.ask(h, ['h'])!(7)).toBe(7);
+    expect(sheet.asked(g, ['x'])!(2)).toBeCloseTo(Math.sin(4), 12);
+    expect(sheet.asked(h, ['h'])!(7)).toBe(7);
     // a function of two numbers with one of them asked for, the other from the board
     sheet.write('w = 3');
     const area2 = sheet.write('A(w, k) = w k');
-    expect(sheet.world.ask(area2, ['k'])!(5)).toBe(15);
-    expect(sheet.world.ask(area2, ['w'])).toBeNull();
+    expect(sheet.asked(area2, ['k'])!(5)).toBe(15);
+    expect(sheet.asked(area2, ['w'])).toBeNull();
   });
 
   test('an equation says whether it holds', () => {
     const sheet = new Sheet('f(x) = x^2');
     const over = (src: string, name: string, ...at: number[]) => {
-      const f = sheet.world.ask(sheet.write(src), [name])!;
+      const f = sheet.asked(sheet.write(src), [name])!;
       return at.map((x) => f(x));
     };
     expect(over('x > 2', 'x', 1, 2, 3)).toEqual([false, false, true]);
@@ -196,8 +196,8 @@ describe('what if', () => {
 
   test('a question that has no answer gives NaN', () => {
     const sheet = new Sheet('x = 4', 'v = [1, 2, 3]', 'sqrt(x)', 'v_x');
-    expect(sheet.world.ask('line2', ['x'])!(-4)).toBeNaN();
-    expect(sheet.world.ask('line3', ['x'])?.(9) ?? NaN).toBeNaN();
+    expect(sheet.asked('line2', ['x'])!(-4)).toBeNaN();
+    expect(sheet.asked('line3', ['x'])?.(9) ?? NaN).toBeNaN();
   });
 
   test('sweep follows a sum as the pieces get smaller', () => {

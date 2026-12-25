@@ -1,14 +1,10 @@
 import { describe, expect, test } from 'vitest';
-import { gridOf, isSame, type Grid } from '../../../src/lib/objects/cells/grids';
-import { mainPart } from '../../../src/lib/objects/inputs';
+import { isSame, type Grid } from '../../../src/lib/objects/cells/grids';
 import { Sheet } from '../eval/sheet';
+import { gridIn } from './shown';
 
 /** What the last of some lines has to show. */
-function shown(...lines: string[]): Grid | string {
-  const { world } = new Sheet(...lines);
-  const id = `line${lines.length - 1}`;
-  return gridOf(mainPart(world.read(id))!, (names) => world.ask(id, names));
-}
+const shown = (...lines: string[]): Grid | string => gridIn(new Sheet(...lines), `line${lines.length - 1}`)!;
 
 const numbers = (grid: Grid | string) => (typeof grid === 'string' ? grid : [...Array.from(grid.d)]);
 

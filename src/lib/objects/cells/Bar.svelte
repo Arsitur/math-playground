@@ -6,6 +6,7 @@
   import type { CellsObject } from '../../board/types';
   import { copyNumbers } from '../../ui/clipboard';
   import IconButton from '../../ui/IconButton.svelte';
+  import { toast } from '../../ui/toasts.svelte';
   import { tabbed } from '../table/cells';
   import { Scene } from './scene.svelte';
 
@@ -13,7 +14,9 @@
 
   /** All of them, one below the other, as a spreadsheet takes them. */
   function copy() {
-    const grids = new Scene(() => object).items.flatMap(({ grid }) => (grid ? [grid] : []));
+    const { items } = new Scene(() => object, true);
+    if (items.some(({ isLate }) => isLate)) return toast('This takes too long to work out.');
+    const grids = items.flatMap(({ grid }) => (grid ? [grid] : []));
     const text = grids
       .map(({ rows, cols, d }) =>
         tabbed(Array.from({ length: rows }, (_, r) => Array.from({ length: cols }, (_, c) => d[r * cols + c])))

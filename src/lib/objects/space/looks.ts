@@ -27,13 +27,13 @@ export function shownOf(views: readonly View[], as?: MathRow['as']): readonly Vi
 }
 
 /** The surface over the floor, when there is exactly one: what is flat lies on it. */
-export function groundOf(views: readonly View[]): ViewOf<'height'>['f'] | null {
+export function groundOf(views: readonly View[]): ViewOf<'height'> | null {
   const heights = views.filter((view): view is ViewOf<'height'> => view.k === 'height');
-  return heights.length === 1 ? heights[0].f : null;
+  return heights.length === 1 ? heights[0] : null;
 }
 
 /** Something with two coordinates, which can lie on a surface or on the floor. */
-function isFlat(view: View): boolean {
+export function isFlat(view: View): boolean {
   if (view.k === 'trace') return view.f(view.domain[0]).length < 3;
   if (view.k !== 'shapes' || !view.n) return false;
   const shape = view.at(0);

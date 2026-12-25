@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
-import { afresh, beat, ifQuick, TooLong, within } from '../../src/lib/math/clock';
+import { afresh, beat, Disturbed, ifQuick, TooLong, undisturbed, within } from '../../src/lib/math/clock';
 import { MathError } from '../../src/lib/math/value';
 
 /** Work that says how long it may take. The clock only moves when a test says so. */
@@ -58,13 +58,18 @@ describe('a deadline', () => {
 describe('one inside another', () => {
   test('never has more time than what is left', () => {
     expect(() => within(100, () => within(1000, () => work(101)))).toThrow(TooLong);
-    expect(
+  });
+
+  test('is too late for all of them, whoever goes on without it', () => {
+    expect(() =>
       within(100, () => {
         work(60);
         expect(() => within(1000, () => work(41))).toThrow(TooLong);
-        return 'no beat, no complaint';
+        return 'nobody has looked at the clock since';
       })
-    ).toBe('no beat, no complaint');
+    ).toThrow(TooLong);
+    expect(() => within(100, () => ifQuick(1000, () => work(101), () => 'plain'))).toThrow(TooLong);
+    expect(within(100, () => ifQuick(10, () => work(20), () => 'plain'))).toBe('plain');
   });
 
   test('may have less, and the others go on', () => {
@@ -101,5 +106,52 @@ describe('something that would be nice to have', () => {
       throw new MathError('These two cannot be added.');
     };
     expect(() => ifQuick(100, wrong, () => 'plain')).toThrow('These two cannot be added.');
+  });
+});
+
+describe('something that can wait', () => {
+  /** Somebody does something at that time. */
+  const at = (time: number) => () => now >= time;
+  /** Steps of a millisecond, each with a look at the clock. */
+  const steps = (ms: number): string => {
+    for (let k = 0; k < ms; k++) work(1);
+    return 'done';
+  };
+
+  test('goes on as long as nobody wants anything', () => {
+    expect(undisturbed(at(Infinity), () => steps(500))).toBe('done');
+  });
+
+  test('stops soon after somebody does', () => {
+    expect(() => undisturbed(at(1200), () => steps(500))).toThrow(Disturbed);
+    expect(now).toBeGreaterThanOrEqual(1200);
+    expect(now).toBeLessThan(1220);
+    // and is over with that
+    expect(steps(500)).toBe('done');
+  });
+
+  test('is not asked all the time', () => {
+    const isDisturbed = vi.fn(() => false);
+    undisturbed(isDisturbed, () => steps(400));
+    expect(isDisturbed.mock.calls.length).toBeLessThan(60);
+    expect(isDisturbed.mock.calls.length).toBeGreaterThan(30);
+  });
+
+  test('has nothing else instead', () => {
+    const careless = () => {
+      try {
+        return steps(300);
+      } catch (e) {
+        if (e instanceof MathError) return 'nothing here';
+        throw e;
+      }
+    };
+    expect(() => undisturbed(at(1100), () => ifQuick(200, careless, () => 'plain'))).toThrow(Disturbed);
+    expect(() => undisturbed(at(1100), () => afresh(4000, careless))).toThrow(Disturbed);
+  });
+
+  test('may still take too long', () => {
+    expect(() => undisturbed(at(Infinity), () => within(100, () => steps(200)))).toThrow(TooLong);
+    expect(undisturbed(at(Infinity), () => ifQuick(100, () => steps(200), () => 'plain'))).toBe('plain');
   });
 });

@@ -3,6 +3,7 @@ import type { Value } from '../value';
 import type { Line, Tune, Verdict } from '../world-types';
 import type { RunningAxis } from './axis';
 import type { Code } from './code';
+import { Pace } from '../pace';
 
 export type Role =
   /** `a = 2`: a literal number, the kind that can be dragged. */
@@ -147,6 +148,12 @@ export class Entry {
 
   /** `value`, `num`, `data`, `axis` and `error` are up to date. */
   fresh = false;
+  /** How long it takes to work them out. */
+  pace = new Pace();
+  /** Which time it was tried the last time, of those when somebody went on with what is late. */
+  round = 0;
+  /** Nobody waited until it had a value. */
+  isHopeless = false;
   /** Why it has no value: it could not be bound, or could not be worked out. */
   error: Error | undefined;
   value: Value = NaN;

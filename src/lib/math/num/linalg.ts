@@ -5,11 +5,14 @@
  * with NaN, so that one bad moment while dragging a number does not stop everything else.
  */
 
+import { beat } from '../clock';
 import { matrix, type Matrix } from '../value';
 import { kernelWhole, ratio, reduceWhole, toWhole } from './exact';
 import { settle } from './total';
 
 const EPS = Number.EPSILON;
+/** Work with matrices that takes more steps than this looks at the clock on the way. */
+const LARGE = 10_000;
 
 export function identity(n: number): Matrix {
   const d = new Array<number>(n * n).fill(0);
@@ -49,16 +52,32 @@ export function dotOf(a: readonly number[], b: readonly number[]): number {
   return settle(sum, size);
 }
 
+/** More numbers than this cannot be handed to a function one by one. */
+const AT_ONCE = 10_000;
+
+/** The square root of the sum of their squares, however many, large or small they are. */
+export function lengthOf(v: readonly number[]): number {
+  if (v.length <= AT_ONCE) return Math.hypot(...v);
+  const parts: number[] = [];
+  for (let i = 0; i < v.length; i += AT_ONCE) parts.push(Math.hypot(...v.slice(i, i + AT_ONCE)));
+  return Math.hypot(...parts);
+}
+
 export function matMul(a: Matrix, b: Matrix): Matrix {
   const { rows, cols: inner } = a;
   const { cols } = b;
+  const isLarge = rows * inner * cols > LARGE;
+  // numbers that are next to each other in memory are quicker to get
+  const down = new Float64Array(inner);
   const d = new Array<number>(rows * cols);
-  for (let i = 0; i < rows; i++) {
-    for (let j = 0; j < cols; j++) {
+  for (let j = 0; j < cols; j++) {
+    if (isLarge) beat();
+    for (let k = 0; k < inner; k++) down[k] = b.d[k * cols + j];
+    for (let i = 0, from = 0; i < rows; i++, from += inner) {
       let sum = 0;
       let size = 0;
       for (let k = 0; k < inner; k++) {
-        const p = a.d[i * inner + k] * b.d[k * cols + j];
+        const p = a.d[from + k] * down[k];
         sum += p;
         size += Math.abs(p);
       }
@@ -147,7 +166,9 @@ interface Pivots {
 function reduceRows(m: Float64Array[], cols: number, tiny: number, upwards = true): Pivots {
   const at: number[] = [];
   let product = 1;
+  const isLarge = m.length ** 2 * cols > LARGE;
   for (let c = 0, r = 0; c < cols && r < m.length; c++) {
+    if (isLarge) beat();
     let best = r;
     for (let i = r + 1; i < m.length; i++) {
       if (Math.abs(m[i][c]) > Math.abs(m[best][c])) best = i;
@@ -294,7 +315,9 @@ export function solveMany(a: Matrix, b: Matrix): Matrix | null {
 
 /** Whether equations that were not needed to find `x` hold as well. */
 function fits(a: Matrix, x: Matrix, b: Matrix): boolean {
+  const isLarge = a.d.length * b.cols > LARGE;
   for (let i = 0; i < a.rows; i++) {
+    if (isLarge) beat();
     for (let j = 0; j < b.cols; j++) {
       let sum = -b.d[i * b.cols + j];
       let size = Math.abs(sum);

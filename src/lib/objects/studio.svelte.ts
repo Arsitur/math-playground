@@ -110,6 +110,21 @@ export class Studio<Setting extends Wanted, Picture extends object> {
     return { picture: craft.moved(old, before.setting, setting), draft, isOld };
   }
 
+  /**
+   * The last picture in a place, right where it belongs now: for as long as the view itself is from
+   * before, and must not be asked for anything.
+   */
+  last(row: string, i: number, setting: Setting): Picture {
+    const { silent, moved } = this.#craft;
+    const before = this.made(row, i);
+    return before ? moved(silent(before.picture), before.setting, setting) : this.#nothing;
+  }
+
+  /** What was drawn last in a place, and how. */
+  made(row: string, i: number): Readonly<Pick<Made<Setting, Picture>, 'picture' | 'setting'>> | undefined {
+    return this.#made.get(`${row} ${i}`);
+  }
+
   /** Nobody looks at it any more. */
   stop(): void {
     for (const draft of this.#drafts.values()) easel.drop(draft);

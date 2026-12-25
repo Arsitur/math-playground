@@ -6,7 +6,7 @@ outside as well. Nobody writes in the results: they are what the table is moved 
 <script lang="ts">
   import Add from '@lucide/svelte/icons/plus';
   import Remove from '@lucide/svelte/icons/x';
-  import { onMount, tick, untrack } from 'svelte';
+  import { onDestroy, onMount, tick, untrack } from 'svelte';
   import { board } from '../../board/current.svelte';
   import { newId } from '../../board/ids';
   import type { MathRow, Point, TableObject } from '../../board/types';
@@ -29,6 +29,7 @@ outside as well. Nobody writes in the results: they are what the table is moved 
   // svelte-ignore state_referenced_locally
   const { id } = object;
   const scene = new Scene(() => object);
+  onDestroy(() => scene.stop());
   const inside = $derived(board.inside === id);
   const selected = $derived(board.selection.length === 1 && board.selection[0] === id);
   let over = $state(false);
@@ -163,13 +164,16 @@ outside as well. Nobody writes in the results: they are what the table is moved 
   {#if cell.k === 'number'}
     {const text = $derived(cell.whole + cell.rest)}
     <span
-      class="number"
+      class={['number', { old: cell.isOld }]}
       style:min-width="{before + after}em"
       style:padding-left="{before - widthOf(cell.whole)}em"
       >{text.slice(0, firm)}{#if firm < text.length}<span class="loose">{text.slice(firm)}</span
         >{/if}</span
     >
-  {:else if cell.k === 'text'}{cell.text}{:else}<span class="none">–</span>{/if}
+  {:else if cell.k === 'text'}<span class={{ old: cell.isOld }}>{cell.text}</span>
+  {:else if cell.k === 'soon'}<span class="soon" title="This is still being worked out.">…</span>
+  {:else if cell.k === 'never'}<span class="never">too slow</span>
+  {:else}<span class={['none', { old: cell.isOld }]}>–</span>{/if}
 {/snippet}
 
 <!-- the pointer only decides what is offered; everything can be reached with the keyboard -->
@@ -342,8 +346,19 @@ outside as well. Nobody writes in the results: they are what the table is moved 
     color: var(--muted);
   }
 
-  .none {
+  .none,
+  .soon {
     color: var(--faint);
+  }
+
+  .never {
+    color: var(--muted);
+    font-size: 15px;
+  }
+
+  /* how it was before something has changed: the new one takes longer */
+  .old {
+    opacity: 0.4;
   }
 
   .problem {

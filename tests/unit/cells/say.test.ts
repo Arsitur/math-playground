@@ -1,21 +1,18 @@
 import { describe, expect, test } from 'vitest';
-import { gridOf } from '../../../src/lib/objects/cells/grids';
 import { productOf } from '../../../src/lib/objects/cells/products';
 import { sayAt } from '../../../src/lib/objects/cells/say';
 import { mainPart } from '../../../src/lib/objects/inputs';
 import { Sheet } from '../eval/sheet';
+import { gridsIn } from './shown';
 
 /** What is said about a cell of the last line, with the others next to it. */
 function say([r, c]: [number, number], ...lines: string[]) {
-  const { world } = new Sheet(...lines);
-  const parts = lines.map((_, i) => mainPart(world.read(`line${i}`)));
-  const grids = parts.map((part, i) => {
-    const grid = part ? gridOf(part, (names) => world.ask(`line${i}`, names)) : '';
-    return typeof grid === 'string' ? null : grid;
-  });
+  const sheet = new Sheet(...lines);
+  const grids = gridsIn(sheet, lines.length);
   const own = lines.length - 1;
-  const product = productOf(world.factors(`line${own}`), grids, own);
-  return sayAt({ grid: grids[own]!, name: parts[own]?.name ?? null, caption: lines[own], product }, r, c);
+  const { name = null } = mainPart(sheet.read(`line${own}`)) ?? {};
+  const product = productOf(sheet.world.factors(`line${own}`), grids, own);
+  return sayAt({ grid: grids[own]!, name, caption: lines[own], product }, r, c);
 }
 
 describe('what is said about a cell', () => {

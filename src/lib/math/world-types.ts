@@ -72,6 +72,11 @@ export interface Reading {
   problem?: Problem;
   /** One per statement; almost always exactly one. */
   parts: Part[];
+  /**
+   * What it says now takes longer to work out than there was time for. This is what it said
+   * before, or else only what it is about, and the rest comes as soon as nobody does anything.
+   */
+  late?: true;
 }
 
 /** What a name means in an idea that cannot be seen from where it is used. */

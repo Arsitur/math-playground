@@ -30,7 +30,18 @@ import {
 } from '../value';
 import { placeOf } from './compare';
 import { cabs, cadd, carg, cdiv, cmul, cneg, cpow, csub, lower, ONE } from './complex';
-import { det, dotOf, expm, filled, mapMatrix, matMul, matPow, matVec, transpose } from './linalg';
+import {
+  det,
+  dotOf,
+  expm,
+  filled,
+  lengthOf,
+  mapMatrix,
+  matMul,
+  matPow,
+  matVec,
+  transpose
+} from './linalg';
 import { power, powerAnywhere } from './power';
 import { capital, kindOf, textOf } from './say';
 import { group, move, perimeter, point, rotate, scale, transform } from './shapes';
@@ -455,11 +466,9 @@ export const OPS: Record<BinOp, Op> = {
 // one thing at a time
 // ---------------------------------------------------------------------------------------------
 
-const norm = (v: readonly number[]): number => Math.hypot(...v);
-
 /** The length of something drawn as a line. For anything else `|S|` could mean too many things. */
 function lineLength(s: Shape): number {
-  if (s.k === 'point') return norm(s.p);
+  if (s.k === 'point') return lengthOf(s.p);
   if (s.k === 'segment' || s.k === 'arrow' || s.k === 'path' || s.k === 'arc') return perimeter(s);
   throw new MathError('For the size of a shape, write area(S) or length(S).');
 }
@@ -468,7 +477,7 @@ function lineLength(s: Shape): number {
 export function size(a: Value): Value {
   if (typeof a === 'number') return Math.abs(a);
   if (isComplex(a)) return cabs(a);
-  if (isVector(a)) return norm(a.v);
+  if (isVector(a)) return lengthOf(a.v);
   if (isMatrix(a)) {
     square(a, 'has a determinant');
     return det(a);
@@ -480,8 +489,8 @@ export function size(a: Value): Value {
 export function length(a: Value): Value {
   if (typeof a === 'number') return Math.abs(a);
   if (isComplex(a)) return cabs(a);
-  if (isVector(a)) return norm(a.v);
-  if (isMatrix(a)) return norm(a.d);
+  if (isVector(a)) return lengthOf(a.v);
+  if (isMatrix(a)) return lengthOf(a.d);
   return sizeOfRest(a, length, perimeter);
 }
 

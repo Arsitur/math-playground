@@ -25,6 +25,8 @@ export type Bit =
   | { k: 'text'; text: string }
   /** Less important than the rest: a remark. */
   | { k: 'aside'; text: string }
+  /** There is nothing to say yet, but there will be. */
+  | { k: 'soon' }
   /** What it may be. Nothing has proven it. */
   | { k: 'guess'; latex: string }
   /** The shape of a family of numbers. */
@@ -66,11 +68,15 @@ export function answersOf(reading: Reading, how: How = {}): Bit[] {
  * Everything in a reading that takes the board a moment to find out: other forms of a number,
  * formulas, guesses, and that a name is missing. A value on its own is there at once.
  */
-export function lateIn({ state, parts, problem }: Reading): string[] {
+export function lateIn({ state, parts, problem, late: isLate }: Reading): string[] {
   const found = parts.flatMap(({ exact, formula, hint }) => [exact, formula, hint?.latex]);
   const late = found.filter((latex) => latex !== undefined);
+  if (isLate) late.push(SOON);
   return state === 'open' && late.length === 0 ? [missingIn(problem)] : late;
 }
+
+/** Stands for all that a line has to say, as long as that is being worked out. */
+const SOON = '…';
 
 const missingIn = (problem: Reading['problem']): string => problem?.missing?.join(', ') ?? '';
 
@@ -90,8 +96,11 @@ function said(reading: Reading, how: How): Bit[] {
       return [{ k: 'problem', say: reading.problem?.message ?? 'This cannot be worked out.' }];
     case 'open':
       return openBits(reading, how);
-    case 'ok':
-      return reading.parts.flatMap((part) => partBits(part, how));
+    case 'ok': {
+      const bits = reading.parts.flatMap((part) => partBits(part, how));
+      const isSoon = reading.late && !bits.length && isCalm(SOON, how);
+      return isSoon ? [{ k: 'soon' }] : bits;
+    }
   }
 }
 

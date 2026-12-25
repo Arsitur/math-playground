@@ -1,4 +1,5 @@
 import { children, COUNTING, flatName, sym, walk, type CmpOp, type Node } from '../ast';
+import { tick } from '../clock';
 import { builtin } from '../names';
 import { truthy } from '../num/ops';
 import { Total } from '../num/total';
@@ -380,6 +381,7 @@ function gather(
     const values = members[k].values(v);
     c.host.spend(SLOW * values.length);
     for (const x of values) {
+      tick();
       v[slot] = x;
       throughMembers(k + 1);
     }
@@ -394,6 +396,7 @@ function gather(
     const before = ax.i;
     try {
       for (let i = lo; i < hi; i++) {
+        tick();
         ax.i = i;
         throughLoops(k + 1);
       }

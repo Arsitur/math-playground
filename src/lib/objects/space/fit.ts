@@ -25,7 +25,7 @@ const known = (rows: readonly Pick<MathRow, 'id'>[], names: Names): (Span | unde
 
 /** Shows all there is in a space, as large as it can be. */
 export function fitSpace(space: SpaceObject): void {
-  const { range, even } = fit(hurried(viewsOf(space)), known(space.rows, space.names));
+  const { range, even } = live.patiently(() => fit(hurried(viewsOf(space)), known(space.rows, space.names)));
   const eye = { ...space.eye, zoom: 1 };
   board.update<SpaceObject>(space.id, { range, even: even && space.even, eye }, 'Fit');
 }
@@ -54,7 +54,7 @@ const SEEN = 0.35;
 
 /** What a space has to show when a line joins it: more than now, if the line would be cut off. */
 export function widenedFor(space: SpaceObject, line: string, names: Names): Ranges | null {
-  const { range, boxes } = measured(line, names);
+  const { range, boxes } = live.patiently(() => measured(line, names));
   const now = space.range;
   const both = (a: Span, b: Span): [number, number] => [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
   if (boxes.every((box) => box === undefined)) {

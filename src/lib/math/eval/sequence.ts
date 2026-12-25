@@ -1,4 +1,5 @@
 import { children, flatName, walk, type Index, type Node, type Statement } from '../ast';
+import { tick } from '../clock';
 import { precisely } from '../num/calculus';
 import { MathError, type Value } from '../value';
 import type { Line } from '../world-types';
@@ -367,6 +368,7 @@ function stepByStep(c: Compiler, members: readonly Member[], env: Env, slot: num
       const { v } = sofar;
       sofar.busy[m] = true;
       for (let j = first + mine.length; j <= k; j++) {
+        tick();
         const start = given[m].get(j);
         v[slots[m]] = j - rule.shift;
         mine.push(start ? start(v) : steps[m](v));

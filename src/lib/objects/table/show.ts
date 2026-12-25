@@ -3,7 +3,7 @@ import type { TableObject } from '../../board/types';
 import { ticksFor } from '../../draw/ticks';
 import { rangeFor } from '../../ui/math/numbers';
 import { markup } from '../../ui/math/render';
-import { byUse, inputsOf, isStep, mainPart, type Input } from '../inputs';
+import { byUse, inputsOf, isStep, mainPart, tried, type Input } from '../inputs';
 import { showIn, written } from '../show';
 import { SIZE, sizeOf, usual, withName } from './changes';
 import { cutBy } from './scene.svelte';
@@ -35,8 +35,9 @@ export function nameFrom(table: TableObject, line: string): Partial<TableObject>
 function isDividedBy(line: string, name: string): boolean {
   if (name !== 'h') return false;
   const f = live.ask(line, [name]);
-  const isThere = (x: number): boolean => Number.isFinite(f?.(x));
-  return !isThere(0) && isThere(0.1) && isThere(-0.1);
+  if (typeof f !== 'function') return false;
+  const isThere = (x: number): boolean => Number.isFinite(f(x));
+  return tried(() => !isThere(0) && isThere(0.1) && isThere(-0.1), false);
 }
 
 /** Numbers to begin with. */

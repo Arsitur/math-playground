@@ -207,7 +207,7 @@ describe('lines', () => {
 
   it('lie on the surface when there is one, and on the floor when they are told to', () => {
     const [height] = views('f(x,y) = x + 2 y');
-    const ground = groundOf([height]);
+    const ground = groundOf([height])!.f;
     const [point] = views('w = (1, 1)');
     const { room } = setting();
     const at = (more: Partial<Setting>) => room.numbers([...pieceOf(point, setting(more)).dots!.at.slice(0, 3)] as unknown as V3);

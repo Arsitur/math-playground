@@ -8,11 +8,13 @@ import { ticksFor, type Ticks } from '../../draw/ticks';
 import { derivative } from '../../math/num/calculus';
 import { nameLatex } from '../../math/parse';
 import type { OwnLine } from '../registry';
-import { givenBy, lookedUp, whyNot } from '../given';
+import { givenBy, lookedUp, TOO_LONG, whyNot } from '../given';
 import { mainPart } from '../inputs';
+import { Later, paceOf, type Ask, type Found } from '../later.svelte';
 import { colorOf } from '../plane/scene.svelte';
 import { linesOf } from '../rows/rows';
 import { written } from '../show';
+import type { Unfinished } from '../studio.svelte';
 import { Axis, layoutOf, roomForText, scaleFor, zoomOf, type Look, type Zoom } from './layout';
 import { around, canStay, rounded, spanOf, type Range } from './ranges';
 import { lengthOf } from './say';
@@ -29,16 +31,22 @@ export interface Line {
   /** The name with what it depends on: `f(x)`. */
   value: string | null;
   color: Color;
-  /** What it is worth for a number on the first line. NaN where it is not defined. */
-  f: (x: number) => number;
   /** Which of the lines it is built on. -1 for the first. */
   from: number;
-  /** Why there is nothing on it, for the person who wrote it. */
-  problem: string | null;
 }
 
-/** Values looked at to find out where a line goes. */
-const SAMPLES = 240;
+/** Where the point is on a line, and the end of its step. Null on none: it is not about numbers. */
+type Spot = { here: number; there: number } | null;
+/** Where many points are, for those on the first line. */
+interface Crowd {
+  of: string;
+  us: readonly number[];
+  /** Some of them are not there, because nobody would wait for them. */
+  hasGaps?: boolean;
+}
+
+/** Values looked at to find out where a line goes: fewer when they take longer than this (ms). */
+const SAMPLES = { most: 240, fewest: 12, time: 1500 };
 /** Room for one number under a line, in board units. */
 const NUMBER = 52;
 /** A step shorter than this on the first line cannot be seen, in board units. */
@@ -83,9 +91,15 @@ export class Scene {
 
   /** The range each line had when numbers began to move. */
   readonly #before = new Map<string, Range>();
+  readonly #later = new Later();
 
   constructor(object: () => MapsObject) {
     this.#object = object;
+  }
+
+  /** Nobody looks at it any more. */
+  stop(): void {
+    this.#later.stop();
   }
 
   // each part on its own: moving the object over the board must not work anything out again
@@ -135,26 +149,16 @@ export class Scene {
       name,
       value: latex,
       color: this.#home.color ?? 'ink',
-      f: (x) => x,
-      from: -1,
-      problem: null
+      from: -1
     };
-    const shown = this.#rows.filter((row) => !row.hidden);
-    const ids = shown.map(lineOf);
-    return [first, ...shown.map((row, i) => this.#line(row, builtOn(ids, i) + 1))];
+    const ids = this.#shown.map(lineOf);
+    return [first, ...this.#shown.map((row, i) => this.#line(row, builtOn(ids, i) + 1))];
   });
 
+  readonly #shown = $derived.by(() => this.#rows.filter((row) => !row.hidden));
+
   #line(row: MathRow, from: number): Line {
-    const { name: input } = this;
-    const reading = live.read(row.id);
-    const { name = null, params = [] } = mainPart(reading) ?? {};
-    // a function is one whatever its input is called
-    const asked = live.ask(row.id, params.length === 1 ? params : [input]);
-    const isNumber = asked && typeof asked((this.#range[0] + this.#range[1]) / 2) === 'number';
-    const f = (x: number): number => {
-      const y = asked?.(x);
-      return typeof y === 'number' ? y : NaN;
-    };
+    const { name = null, params = [] } = mainPart(live.read(row.id)) ?? {};
     const latex = name === null ? null : nameLatex(name);
     const args = params.length ? `\\left(${params.map((p) => nameLatex(p)).join(',')}\\right)` : '';
     return {
@@ -164,18 +168,126 @@ export class Scene {
       name,
       value: latex && latex + args,
       color: colorOf(row),
-      f,
-      from,
-      problem: isNumber ? null : whyNot(reading, input, 'This is not a number, so it is on no line.')
+      from
     };
   }
 
-  /** What each line does over the whole of the first one. */
-  readonly #spans = $derived.by((): (Range | null)[] => {
+  // ——— what they are worth, which can take a while to find out ———
+
+  /** What each line after the first is worth for a number on that one. */
+  readonly #asked = $derived.by((): Asked[] =>
+    this.#shown.map(({ id }) => {
+      const { params = [] } = mainPart(live.read(id)) ?? {};
+      // a function is one whatever its input is called
+      return live.ask(id, params.length === 1 ? params : [this.name]);
+    })
+  );
+
+  readonly #found = $derived.by(() =>
+    this.#later.open(live.moving, () => {
+      const each = <T>(find: (id: string, f: Asked) => Found<T>): Found<T>[] =>
+        this.#shown.map(({ id }, i) => find(id, this.#asked[i]));
+      // what one looks at first is worked out first
+      return {
+        spots: each((id, f) => this.#spotOn(id, f)),
+        spans: each((id, f) => this.#spanOn(id, f)),
+        speeds: this.mode === 'neighbours' ? each((id, f) => this.#speedOn(id, f)) : [],
+        crowds: this.mode === 'all' ? each((id, f) => this.#crowdOn(id, f)) : []
+      };
+    })
+  );
+
+  /** `nothing`: what there is of a line that says nothing. */
+  #find<T>(key: string, f: Asked, nothing: T, by: readonly unknown[], run: (ask: Ask, f: Fn) => T): Found<T> {
+    if (f === 'later') return this.#later.wait(key);
+    if (!f) return { is: 'there', value: nothing };
+    return this.#later.find(key, [f, ...by], (ask) => run(ask, f));
+  }
+
+  #spotOn(id: string, f: Asked): Found<Spot> {
+    const { at, step } = this;
     const [from, to] = this.#range;
-    const xs = Array.from({ length: SAMPLES + 1 }, (_, k) => from + ((to - from) * k) / SAMPLES);
-    return this.lines.map(({ f }, i) => (i ? spanOf(xs.map(f)) : this.#range));
+    const hasStep = this.mode === 'neighbours';
+    return this.#find<Spot>(`${id} spot`, f, null, [at, step, hasStep, from, to], (ask, f) => {
+      const asked = ask(f);
+      if (typeof asked((from + to) / 2) !== 'number') return null;
+      return { here: numberIn(asked(at)), there: hasStep ? numberIn(asked(at + step)) : NaN };
+    });
+  }
+
+  /** What a line does over the whole of the first one. */
+  #spanOn(id: string, f: Asked): Found<Range | null> {
+    const [from, to] = this.#range;
+    let n = 0;
+    return this.#find<Range | null>(`${id} span`, f, null, [from, to], (ask, f) => {
+      const asked = ask(f, NaN);
+      asked(from);
+      n ||= Math.round(Math.min(SAMPLES.most, Math.max(SAMPLES.fewest, SAMPLES.time / paceOf(f))));
+      return spanOf(Array.from({ length: n + 1 }, (_, k) => numberIn(asked(from + ((to - from) * k) / n))));
+    });
+  }
+
+  #speedOn(id: string, f: Asked): Found<number> {
+    const { at } = this;
+    return this.#find(`${id} speed`, f, NaN, [at], (ask, f) => {
+      const asked = ask(f);
+      return derivative((x) => numberIn(asked(x)), at);
+    });
+  }
+
+  #crowdOn(id: string, f: Asked): Found<Crowd> {
+    const xs = this.#starts;
+    const of = xs.join();
+    return this.#find<Crowd>(`${id} crowd`, f, { of, us: [] }, [of], (ask, f) => {
+      const asked = ask(f, null);
+      const all = xs.map((x) => asked(x));
+      return { of, us: all.map(numberIn), hasGaps: all.includes(null) };
+    });
+  }
+
+  /** Why there is nothing on a line, for the person who wrote it. */
+  readonly problems = $derived.by((): (string | null)[] => [
+    null,
+    ...this.#found.spots.map(({ is, value }, i) => {
+      if (is === 'never') return TOO_LONG;
+      if (value !== null) return null;
+      const { id } = this.#shown[i];
+      return whyNot(live.read(id), this.name, 'This is not a number, so it is on no line.');
+    })
+  ]);
+  /** What there is on the lines: how it is now, how it was before something has changed, or nothing yet. */
+  readonly states = $derived.by((): ('now' | 'before' | 'nothing')[] => [
+    'now',
+    ...(this.mode === 'all' ? this.#found.crowds : this.#found.spots).map(({ is, value }, i) => {
+      if (is !== 'soon') return 'now';
+      return value && this.#hasRange(i + 1) ? 'before' : 'nothing';
+    })
+  ]);
+  /** What there is to say about all of it when some is not there. */
+  readonly unfinished = $derived.by((): Unfinished | undefined => {
+    const { spots, spans, crowds } = this.#found;
+    const all: Found<unknown>[] = [...spots, ...spans, ...crowds];
+    if (all.some(({ is }) => is === 'soon')) return 'soon';
+    const hasGaps = crowds.some(({ is, value }, i) => value?.hasGaps || (is === 'never' && !this.problems[i + 1]));
+    return hasGaps ? 'partly' : undefined;
   });
+
+  /** Whether it is known which numbers should be seen on a line. */
+  #hasRange(i: number): boolean {
+    const { is, value } = this.#found.spans[i - 1];
+    return is !== 'soon' || !!value || Array.isArray(this.#same) || !!this.#ranges[this.lines[i].id];
+  }
+
+  /** What each line does over the whole of the first one. */
+  readonly #spans = $derived.by((): (Range | null)[] => [
+    this.#range,
+    ...this.#found.spans.map(({ is, value }, i): Range | null => {
+      if (is !== 'never') return value ?? null;
+      // at least around the point
+      const { here = NaN } = this.#found.spots[i].value ?? {};
+      return Number.isFinite(here) ? [here, here] : null;
+    })
+  ]);
 
   /** The numbers that can be seen on each line. */
   readonly ranges = $derived.by((): Range[] => {
@@ -259,14 +371,18 @@ export class Scene {
 
   // ——— what a step does ———
 
-  /** Where the point is on every line, and where the end of its step. */
-  readonly here = $derived(this.lines.map(({ f }) => f(this.at)));
-  readonly there = $derived(this.lines.map(({ f }) => f(this.at + this.step)));
+  /** Where the point is on every line, and where the end of its step. NaN where it is not. */
+  readonly here = $derived.by(() => [this.at, ...this.#found.spots.map(({ value }) => value?.here ?? NaN)]);
+  readonly there = $derived.by(() => [
+    this.at + this.step,
+    ...this.#found.spots.map(({ is, value }) => (is === 'there' && value ? value.there : NaN))
+  ]);
   readonly steps = $derived(this.there.map((y, i) => y - this.here[i]));
-  /** How fast each line moves when the first one does. */
-  readonly speeds = $derived(
-    this.mode === 'neighbours' ? this.lines.map(({ f }, i) => (i ? derivative(f, this.at) : 1)) : []
-  );
+  /** How fast each line moves when the first one does. NaN as long as nobody knows. */
+  readonly speeds = $derived.by(() => [
+    1,
+    ...this.#found.speeds.map(({ is, value }) => (is === 'there' ? value : NaN))
+  ]);
 
   /** The step is too small to be seen on the first line. */
   readonly isSmall = $derived.by(() => {
@@ -321,21 +437,23 @@ export class Scene {
 
   // ——— many points ———
 
-  /** Points at equal distances on the first line, and where each of them lands. */
-  readonly many = $derived.by((): number[][] => {
-    if (this.mode !== 'all') return [];
+  /** Points at equal distances on the first line. */
+  readonly #starts = $derived.by((): readonly number[] => {
     const [from, to] = this.#range;
     const real = Math.abs(this.#nudge.value ?? 0);
     const count = real > 0 ? (to - from) / real : 0;
     const isUseful = count >= POINTS.few && count <= POINTS.many;
-    const xs: number[] = [];
-    if (isUseful) {
-      for (let k = 0; k <= count + 1e-9; k++) xs.push(Number((from + k * real).toPrecision(12)));
-    } else {
-      const { major } = ticksFor(from, to, (to - from) / POINTS.usual);
-      xs.push(...major);
-    }
-    return this.lines.map(({ f }, i) => (i ? xs.map(f) : xs));
+    if (!isUseful) return ticksFor(from, to, (to - from) / POINTS.usual).major;
+    return Array.from({ length: Math.floor(count + 1e-9) + 1 }, (_, k) => Number((from + k * real).toPrecision(12)));
+  });
+  /** These, and where each of them lands. NaN where it does not, or nobody knows yet. */
+  readonly many = $derived.by((): (readonly number[])[] => {
+    if (this.mode !== 'all') return [];
+    const xs = this.#starts;
+    const of = xs.join();
+    // from before, but for other points: that says nothing
+    const landed = this.#found.crowds.map(({ value }) => (value?.of === of ? value.us : []));
+    return [xs, ...landed.map((us) => (us.length ? us : xs.map(() => NaN)))];
   });
 
   /** The one of many points that somebody points at, by its number. */
@@ -373,6 +491,11 @@ export class Scene {
     return Number((Math.sign(step) * size).toPrecision(12));
   }
 }
+
+type Asked = ReturnType<typeof live.ask>;
+type Fn = Exclude<Asked, 'later' | null>;
+
+const numberIn = (value: unknown): number => (typeof value === 'number' ? value : NaN);
 
 /** `k`: pixels for one unit. `reach`: how far round numbers reach out, in pixels. */
 export function snapped(

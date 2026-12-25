@@ -5,6 +5,7 @@
  * by place. When a matrix has fewer directions than values (a shear), a direction is repeated.
  */
 
+import { tick } from '../clock';
 import { complex, type Complex, type Matrix } from '../value';
 import { cabs } from './complex';
 import { kernelWhole, mulWhole, rankWhole, toWhole, type Whole } from './exact';
@@ -302,6 +303,7 @@ function jacobi(a: Matrix): { values: number[]; vectors: number[][] } {
   for (let sweep = 0; turned && sweep < 60; sweep++) {
     turned = false;
     for (let p = 0; p < n - 1; p++) {
+      tick(n * n);
       for (let q = p + 1; q < n; q++) {
         const mp = m[p];
         const mq = m[q];
@@ -365,6 +367,7 @@ function hessenberg(a: Matrix): Hessenberg {
   });
   const u = new Float64Array(n);
   for (let k = 0; k < n - 2; k++) {
+    tick(n * n);
     let size = 0;
     for (let i = k + 2; i < n; i++) size = Math.max(size, Math.abs(h[i][k]));
     if (size === 0) continue;
@@ -410,6 +413,7 @@ function francis(given: readonly Float64Array[]): Complex[] {
   let last = h.length - 1;
   let tries = 0;
   while (last >= 0) {
+    tick(last * last);
     // the smallest block at the bottom that is cut off from the rest
     let l = last;
     for (; l > 0; l--) {
@@ -536,6 +540,7 @@ function step(h: Float64Array[], l: number, last: number, x: number, y: number, 
  */
 function inverseIteration({ h, q }: Hessenberg, value: Complex, copy: number): Complex[] {
   const n = h.length;
+  tick(n * n);
   const re = h.map((row) => row.slice());
   const im = h.map(() => new Float64Array(n));
   let norm = 0;

@@ -138,9 +138,11 @@ export interface Crowd {
   at: number;
   /** The one that is pointed at. */
   chosen: number | null;
+  /** What is known about each line. What was there before something has changed is pale. */
+  states: readonly ('now' | 'before' | 'nothing')[];
 }
 
-export function paintCrowd(ctx: Ctx, { xs, from, ys, at, chosen }: Crowd, colors: Colors): void {
+export function paintCrowd(ctx: Ctx, { xs, from, ys, at, chosen, states }: Crowd, colors: Colors): void {
   const ramp = speedRamp(colors);
   const n = xs[0]?.length ?? 0;
   const color = (j: number) => on(ramp, n > 1 ? j / (n - 1) : 0);
@@ -148,6 +150,7 @@ export function paintCrowd(ctx: Ctx, { xs, from, ys, at, chosen }: Crowd, colors
   const r = Math.min(3.6, Math.max(1.8, dense * 0.3));
   const width = Math.min(1.25, Math.max(0.6, dense * 0.12));
   const dim = chosen === null ? 1 : 0.3;
+  const pale = (i: number) => (states[i] === 'now' ? 1 : states[i] === 'before' ? 0.4 : 0);
   for (let i = 1; i < ys.length; i++) {
     const part = Math.min(1, Math.max(0, at - (i - 1)));
     if (part === 0) break;
@@ -163,11 +166,11 @@ export function paintCrowd(ctx: Ctx, { xs, from, ys, at, chosen }: Crowd, colors
         for (let k = 1; k <= 12; k++) way.lineTo(...along(start, [b, ys[i]], (part * k) / 12));
       }
       ctx.strokeStyle = color(j);
-      ctx.globalAlpha = j === chosen ? 1 : 0.55 * dim;
+      ctx.globalAlpha = (j === chosen ? 1 : 0.55 * dim) * Math.min(pale(up), pale(i));
       ctx.lineWidth = j === chosen ? 2 : width;
       ctx.stroke(way);
       if (part < 1) {
-        ctx.globalAlpha = 1;
+        ctx.globalAlpha = pale(i);
         const [x, y] = along(start, [b, ys[i]], part);
         paintDot(ctx, x, y, color(j), colors, r);
       }
@@ -176,7 +179,7 @@ export function paintCrowd(ctx: Ctx, { xs, from, ys, at, chosen }: Crowd, colors
   ctx.globalAlpha = 1;
   for (let i = 0; i < ys.length && i <= at; i++) {
     for (let j = 0; j < n; j++) {
-      ctx.globalAlpha = j === chosen ? 1 : 0.35 + 0.65 * dim;
+      ctx.globalAlpha = (j === chosen ? 1 : 0.35 + 0.65 * dim) * pale(i);
       paintDot(ctx, xs[i][j], ys[i], color(j), colors, j === chosen ? 5 : r);
     }
   }

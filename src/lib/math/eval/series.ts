@@ -1,4 +1,5 @@
 import type { Node } from '../ast';
+import { tick } from '../clock';
 import { series as endless } from '../num/calculus';
 import { Total } from '../num/total';
 import { TooMany, type Value } from '../value';
@@ -55,7 +56,10 @@ export function series(
     if (Number.isNaN(n)) return NaN;
     c.host.spend(n);
     const pile = newPile(op);
-    for (let k = 0; k < n; k++) pile.add(at(a + k));
+    for (let k = 0; k < n; k++) {
+      tick();
+      pile.add(at(a + k));
+    }
     return pile.total;
   };
   const js = plain
@@ -93,11 +97,17 @@ function adderOf(c: Compiler, op: 'sum' | 'prod'): NumberSeries {
     c.host.spend(n);
     if (op === 'prod') {
       let p = 1;
-      for (let k = 0; k < n; k++) p *= term(a + k);
+      for (let k = 0; k < n; k++) {
+        tick();
+        p *= term(a + k);
+      }
       return p;
     }
     const sum = new Total();
-    for (let k = 0; k < n; k++) sum.add(term(a + k));
+    for (let k = 0; k < n; k++) {
+      tick();
+      sum.add(term(a + k));
+    }
     return sum.value;
   };
   adders[op].set(c, add);
@@ -147,6 +157,7 @@ class KeptPartial implements Kept {
     const { totals, pile } = this;
     if (totals.length < n) this.c.host.spend(n - totals.length);
     while (totals.length < n) {
+      tick();
       pile.add(this.at(this.from + totals.length));
       totals.push(pile.total);
     }

@@ -18,6 +18,9 @@ const MOST_SHOWN = 200;
 /** A line as a function of some names, in the order in which they were asked for. */
 export type Asked = (...at: number[]) => Value;
 
+/** There is no function yet: something it is made of takes longer than there was time for. */
+export type Later = 'later';
+
 /** What a line is worth when these names have these values. Null when that says nothing. */
 export const probe = (
   world: World,

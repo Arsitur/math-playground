@@ -1,6 +1,6 @@
 import { call, COUNTING, flatName, walk, type Node, type Span } from '../ast';
 import { decimal, freeNames, same } from '../cas';
-import { afresh, ifQuick, TooLong } from '../clock';
+import { ifQuick, TooLong } from '../clock';
 import { isMet, pattern, recognize } from '../discover';
 import { formatNumber, isNowhere, nameOf } from '../format';
 import { builtin, isNudge, spelled } from '../names';
@@ -53,7 +53,7 @@ export function readingOf(world: World, info: Info, quick: boolean): Reading {
       const part = partInTime(world, entry, quick);
       parts.push(entry.bound?.chancy ? { ...part, random: true } : part);
     } catch (e) {
-      if (!(e instanceof TooLong)) throw e;
+      if (!(e instanceof TooLong) || !world.hasTime) throw e;
       return { id, rev, state: 'error', problem: { message: e.message }, parts: [] };
     }
   }
@@ -118,13 +118,32 @@ const LONGEST = 2000;
 
 /** What takes too long is left out, and only when that is what somebody asked for it is a problem. */
 function partInTime(world: World, entry: Entry, quick: boolean): Part {
-  const part = (quick: boolean) => afresh(LONGEST, () => partFor(world, entry, quick));
+  const part = (quick: boolean) => world.inTime(LONGEST, () => partFor(world, entry, quick));
   try {
     return part(quick);
   } catch (e) {
     if (quick || !(e instanceof TooLong)) throw e;
     return part(true);
   }
+}
+
+const KINDS: Readonly<Record<Entry['role'], Part['kind']>> = {
+  number: 'number',
+  running: 'running',
+  function: 'function',
+  sequence: 'sequence',
+  claim: 'claim',
+  relation: 'claim',
+  drive: 'drive',
+  value: 'definition',
+  show: 'expression'
+};
+
+/** What a statement is about, before anything is worked out. */
+export function outlineOf({ role, name, params, tune, value }: Entry): Part {
+  const part: Part = { kind: KINDS[role], name, axes: [] };
+  if (role === 'function') part.params = [...params];
+  return role === 'number' ? { ...part, tune, value } : part;
 }
 
 function partFor(world: World, entry: Entry, quick: boolean): Part {

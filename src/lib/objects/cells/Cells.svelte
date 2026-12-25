@@ -20,7 +20,7 @@ that are written out can be dragged and written, like everywhere else.
   import { writeCells } from './changes';
   import Entry from './Entry.svelte';
   import { canBe, resized } from './literal';
-  import { paintFocus, paintGrid, paintHeads, paintLegend, paintLight } from './paint';
+  import { paintBefore, paintFocus, paintGrid, paintHeads, paintLegend, paintLight } from './paint';
   import { sayAt } from './say';
   import { Scene, type Item, type Place } from './scene.svelte';
 
@@ -29,6 +29,7 @@ that are written out can be dragged and written, like everywhere else.
   // svelte-ignore state_referenced_locally
   const { id } = object;
   const scene = new Scene(() => object);
+  onDestroy(() => scene.stop());
   const inside = $derived(board.inside === id);
   const selected = $derived(board.selection.includes(id));
 
@@ -49,11 +50,12 @@ that are written out can be dragged and written, like everywhere else.
   function paint(ctx: Ctx) {
     const { colors } = theme;
     ctx.scale(scene.zoom, scene.zoom);
-    scene.items.forEach(({ grid }, i) => {
+    scene.items.forEach(({ grid, isLate }, i) => {
       if (!grid) return;
       const spot = scene.layout.spots[i];
       paintGrid(ctx, grid, spot, { colors, tone: scene.tones[i], texts: scene.texts[i] });
       if (scene.hasLegend(i)) paintLegend(ctx, spot, scene.tones[i], colors);
+      if (isLate) paintBefore(ctx, spot, colors);
     });
   }
 
@@ -76,7 +78,7 @@ that are written out can be dragged and written, like everywhere else.
   const said = $derived.by(() => {
     const { focus } = scene;
     const item = focus && scene.items[focus.at];
-    if (!focus || !item?.grid) return null;
+    if (!focus || !item?.grid || item.isLate) return null;
     // somebody who writes numbers knows what they are
     if (inside && item.literal && scene.texts[focus.at]) return null;
     const { grid, name, caption } = item;
@@ -253,7 +255,7 @@ that are written out can be dragged and written, like everywhere else.
         style:width="{spot.w}px"
         style:height="{spot.h}px"
       >
-        {#if item.problem}<p>{item.problem}</p>{/if}
+        {#if item.problem}<p>{item.problem}</p>{:else if item.isLate && !item.grid}<p>…</p>{/if}
       </div>
       {#if inside && canGrow(item, 0, 1)}
         <button

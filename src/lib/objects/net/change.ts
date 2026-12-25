@@ -2,6 +2,7 @@ import { board, live } from '../../board/current.svelte';
 import { newId } from '../../board/ids';
 import type { NetData, NetObject } from '../../board/types';
 import { inputsOf, moved } from '../../math/net';
+import { tried } from '../inputs';
 import { ideasAround } from '../naming';
 import { findKind } from '../registry';
 import { written } from '../show';
@@ -67,5 +68,7 @@ function canLearn(line: string): boolean {
   const params = functionOf(line)?.params;
   if (!params || params.length > 2) return false;
   const f = live.ask(line, params);
-  return !!f && typeof f(...params.map((_, k) => 0.5 + k)) === 'number';
+  // what takes longer than a moment is offered anyway
+  if (typeof f !== 'function') return f === 'later';
+  return tried(() => typeof f(...params.map((_, k) => 0.5 + k)) === 'number', true);
 }

@@ -8,9 +8,11 @@ and zoomed.
   import { board } from '../../board/current.svelte';
   import Canvas from '../../board/Canvas.svelte';
   import type { MapsObject, Point } from '../../board/types';
+  import { fade } from '../../draw/colors';
   import type { Ctx } from '../../draw/picture';
   import { theme } from '../../theme/theme.svelte';
   import Mover from '../Mover.svelte';
+  import Unfinished from '../Unfinished.svelte';
   import { Explorer } from './explorer';
   import Handles from './Handles.svelte';
   import { AIR } from './layout';
@@ -56,17 +58,20 @@ and zoomed.
   function paint(ctx: Ctx) {
     const { colors } = theme;
     ctx.scale(scene.scale, scene.scale);
-    const { lines, layout, axes, ticks, here, there, mode } = scene;
+    const { lines, layout, axes, ticks, here, there, mode, states } = scene;
     const { ys, main, lens } = layout;
     const color = (i: number) => colors[lines[i].color];
+    // as long as nobody knows where it goes there is nothing on a line
+    const numbers = () =>
+      ys.forEach((y, i) => states[i] !== 'nothing' && paintNumbers(ctx, axes[i], ticks[i], y, colors));
     if (mode === 'all') {
       const xs = scene.many.map((us, i) => us.map((u) => axes[i].x(u)));
       const from = lines.map((l) => l.from);
       const at = scene.progress * (lines.length - 1);
       ys.forEach((y) => paintLine(ctx, main, y, colors));
       const { chosen } = scene;
-      within(ctx, main, () => paintCrowd(ctx, { xs, from, ys, at, chosen }, colors));
-      ys.forEach((y, i) => paintNumbers(ctx, axes[i], ticks[i], y, colors));
+      within(ctx, main, () => paintCrowd(ctx, { xs, from, ys, at, chosen, states }, colors));
+      numbers();
       return;
     }
 
@@ -75,17 +80,19 @@ and zoomed.
     const b = steps ? there.map((u, i) => axes[i].x(u)) : null;
     within(ctx, main, () => {
       lines.forEach(({ from }, i) => {
-        if (from < 0) return;
+        // there is no way from where something is now to where another one was before
+        if (from < 0 || states[from] !== 'now' || states[i] !== 'now') return;
         const [up, down] = [from, i].map((k) => ({ a: a[k], b: b?.[k] ?? null, y: ys[k] }));
         paintWay(ctx, up, down, color(i));
       });
     });
+    ys.forEach((y) => paintLine(ctx, main, y, colors));
+    numbers();
     ys.forEach((y, i) => {
-      paintLine(ctx, main, y, colors);
-      paintNumbers(ctx, axes[i], ticks[i], y, colors);
-    });
-    ys.forEach((y, i) => {
-      if (axes[i].has(a[i])) {
+      if (states[i] === 'nothing') return;
+      if (states[i] === 'before') {
+        if (axes[i].has(a[i])) paintDot(ctx, a[i], y, fade(color(i), 0.4), colors);
+      } else if (axes[i].has(a[i])) {
         if (b) within(ctx, main, () => paintStep(ctx, a[i], b[i], y, color(i), colors));
         paintDot(ctx, a[i], y, color(i), colors);
       } else if (Number.isFinite(a[i])) paintAway(ctx, axes[i], a[i], y, color(i));
@@ -156,7 +163,10 @@ and zoomed.
     explorer.stop();
     taken = false;
   });
-  onDestroy(() => explorer.stop());
+  onDestroy(() => {
+    explorer.stop();
+    scene.stop();
+  });
 </script>
 
 <!-- for the keyboard there is the panel, where every range can be typed -->
@@ -176,6 +186,7 @@ and zoomed.
   onclick={(e) => scene.lookAt(place(e))}
 >
   <Canvas box={object} {paint} />
+  <Unfinished what={scene.unfinished} isBelow />
   <div class="words" style:width="{scene.w}px" style:height="{scene.h}px" style:scale={scene.scale}>
     <Words {scene} />
     <Handles {object} {scene} />

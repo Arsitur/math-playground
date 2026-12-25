@@ -7,16 +7,22 @@
   import { latexToText } from '../../math/parse';
   import { copyNumbers } from '../../ui/clipboard';
   import IconButton from '../../ui/IconButton.svelte';
+  import { toast } from '../../ui/toasts.svelte';
   import { tabbed } from './cells';
   import { Scene } from './scene.svelte';
 
   let { object }: { object: TableObject } = $props();
 
-  function copy() {
-    const { columns } = new Scene(() => object);
+  async function copy() {
+    const { columns } = new Scene(() => object, true);
     const heads = [object.name, ...columns.map(({ what }) => latexToText(what.src))];
-    const rows = object.values.map((x, i) => [x, ...columns.map(({ results }) => results[i])]);
-    void copyNumbers(tabbed([heads, ...rows]));
+    // what was there before something has changed is not true any more
+    const now = columns.map(({ results }) => results.map(({ value, is }) => (is ? undefined : value)));
+    const rows = object.values.map((x, i) => [x, ...now.map((values) => values[i])]);
+    await copyNumbers(tabbed([heads, ...rows]));
+    if (columns.some(({ results }) => results.some(({ is }) => is))) {
+      toast('Some of the numbers take too long to work out. They are left out.');
+    }
   }
 </script>
 

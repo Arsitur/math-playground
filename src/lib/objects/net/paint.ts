@@ -8,6 +8,7 @@ import { ticksFor } from '../../draw/ticks';
 import { placesOf, type Plan, type Samples } from '../../math/net';
 import type { Colors } from '../../theme/theme.svelte';
 import type { Focus, Layout } from './layout';
+import type { Lesson } from './lesson';
 import { colorAt, saidBy, scaleOfNeuron, type Seen, type Tiles } from './seen';
 
 /** The network as it is painted. */
@@ -223,7 +224,7 @@ export function paintGraph(
   ctx: Ctx,
   { colors, layout: { picture }, seen, plan, shown }: Scenery,
   frame: Frame,
-  samples: Samples | null,
+  { samples, isOld }: Pick<Lesson, 'samples' | 'isOld'>,
   dots: string
 ): void {
   const isOwn = shown.l === plan.layers.length - 1;
@@ -237,7 +238,7 @@ export function paintGraph(
   paintNumbers(ctx, frame, AXES, colors);
   if (samples) {
     ctx.fillStyle = dots;
-    ctx.globalAlpha = isOwn ? 0.9 : 0.35;
+    ctx.globalAlpha = isOwn && !isOld ? 0.9 : 0.35;
     for (let k = 0; k < samples.count; k++) {
       ctx.beginPath();
       ctx.arc(frame.x(samples.inputs[k]), frame.y(samples.targets[k]), 2.6, 0, 2 * Math.PI);

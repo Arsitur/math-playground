@@ -16,6 +16,8 @@ export class TooLong extends MathError {
 
 interface Deadline {
   readonly end: number;
+  /** The one it is a part of, unless it has time of its own. */
+  readonly outer: Deadline | undefined;
   isMissed: boolean;
 }
 
@@ -23,7 +25,7 @@ let current: Deadline | undefined;
 
 /** Runs with at most `ms` milliseconds, out of what the caller has left. Throws `TooLong`. */
 export function within<T>(ms: number, run: () => T): T {
-  return until(Math.min(current?.end ?? Infinity, performance.now() + ms), run);
+  return until(Math.min(current?.end ?? Infinity, performance.now() + ms), current, run);
 }
 
 /**
@@ -31,7 +33,7 @@ export function within<T>(ms: number, run: () => T): T {
  * others as well, who should not find it half done.
  */
 export function afresh<T>(ms: number, run: () => T): T {
-  return until(performance.now() + ms, run);
+  return until(performance.now() + ms, undefined, run);
 }
 
 /** Something that is nice to have: `otherwise` when it takes longer than `ms`. */
@@ -44,16 +46,56 @@ export function ifQuick<T, U>(ms: number, run: () => T, otherwise: () => U): T |
   }
 }
 
-/** Looks at the clock. For everything that goes through many values. */
-export function beat(): void {
-  if (!current || performance.now() <= current.end) return;
-  current.isMissed = true;
-  throw new TooLong();
+/**
+ * Somebody does something, and this can wait. That is no problem of the math: whoever goes on
+ * without what is not defined must not go on without this.
+ */
+export class Disturbed extends Error {}
+
+/** How often anybody looks whether it is disturbed (ms). */
+const OFTEN = 8;
+let watch: { readonly isDisturbed: () => boolean; next: number } | undefined;
+
+/** Runs something that can wait. As soon as it `isDisturbed` it stops in the middle, with `Disturbed`. */
+export function undisturbed<T>(isDisturbed: () => boolean, run: () => T): T {
+  const before = watch;
+  watch = { isDisturbed, next: performance.now() + OFTEN };
+  try {
+    return run();
+  } finally {
+    watch = before;
+  }
 }
 
-function until<T>(end: number, run: () => T): T {
+/** Looks at the clock. For everything that goes through many values. */
+export function beat(): void {
+  if (!current && !watch) return;
+  const now = performance.now();
+  if (current && now > current.end) {
+    // whoever goes on without this may be too late as well, and not look at the clock again
+    for (let late: Deadline | undefined = current; late; late = late.outer) late.isMissed ||= now > late.end;
+    throw new TooLong();
+  }
+  if (!watch || now < watch.next) return;
+  watch.next = now + OFTEN;
+  if (watch.isDisturbed()) throw new Disturbed();
+}
+
+/** So many small steps take far less than a millisecond, as a rule. */
+const STRETCH = 1024;
+let steps = 0;
+
+/** The same for steps so small that looking after each would take longer than the step. */
+export function tick(more = 1): void {
+  steps += more;
+  if (steps < STRETCH) return;
+  steps = 0;
+  beat();
+}
+
+function until<T>(end: number, outer: Deadline | undefined, run: () => T): T {
   const before = current;
-  const own: Deadline = { end, isMissed: false };
+  const own: Deadline = { end, outer, isMissed: false };
   current = own;
   try {
     const result = run();

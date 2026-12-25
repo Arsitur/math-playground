@@ -127,6 +127,14 @@ export function paintGrid(ctx: Ctx, grid: Grid, spot: Spot, { colors, tone, text
   }
 }
 
+/** These numbers are from before something has changed: the new ones take longer. */
+export function paintBefore(ctx: Ctx, { x, y, w, h }: Spot, colors: Colors): void {
+  ctx.globalAlpha = 0.6;
+  ctx.fillStyle = colors.paper;
+  ctx.fillRect(x, y, w, h);
+  ctx.globalAlpha = 1;
+}
+
 /** Lets everything step back but some rows and columns, with a line around each of them. */
 export function paintLight(
   ctx: Ctx,

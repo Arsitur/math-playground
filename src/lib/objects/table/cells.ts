@@ -5,24 +5,36 @@ import { numberText } from '../../ui/math/numbers';
 
 /** How the results of a table are written, so that one can see what they do. Pure. */
 
-export type Cell =
-  /** Everything before the decimal point, and the rest: they are lined up there. */
-  | { k: 'number'; whole: string; rest: string }
+export type Cell = (
+  | /** Everything before the decimal point, and the rest: they are lined up there. */
+  { k: 'number'; whole: string; rest: string }
   /** A vector, a list, a word. */
   | { k: 'text'; text: string }
   /** Not defined. */
-  | { k: 'none' };
+  | { k: 'none' }
+  /** It is being worked out, or takes longer than anybody would wait. */
+  | { k: 'soon' }
+  | { k: 'never' }
+) & {
+  /** This is how it was before something has changed. */
+  isOld?: true;
+};
 
 const NONE: Cell = { k: 'none' };
+/** What cannot be said, because one of the results it is about is not there. */
+const BLANK: Cell = { k: 'text', text: '' };
 
 /** Enough to recognise a number, and as many as mean something to anybody. */
 export const FEWEST = 6;
 const MOST = 10;
 
-/** A result, and how far off it may be because of rounding. */
 export interface Result {
-  value: Value;
+  /** Undefined when there is none, and nothing from before either. */
+  value?: Value;
+  /** How far off it may be because of rounding. */
   noise: number;
+  /** Why it is not there. When it will be there soon, the value is the one from before. */
+  is?: 'soon' | 'never';
 }
 
 /**
@@ -32,11 +44,13 @@ export interface Result {
  */
 export function cellsOf(results: readonly Result[], goal?: number, most = MOST): Cell[] {
   const number = (i: number): number => {
-    const value = results[i]?.value;
-    return typeof value === 'number' ? value : NaN;
+    const { value, is } = results[i] ?? {};
+    return typeof value === 'number' && !is ? value : NaN;
   };
-  return results.map(({ value, noise }, i) => {
-    if (typeof value !== 'number') return { k: 'text', text: textFor(value) };
+  return results.map(({ value, noise, is }, i): Cell => {
+    if (value === undefined) return { k: is ?? 'none' };
+    if (is) return { ...(typeof value === 'number' ? numberCell(value) : textCell(value)), isOld: true };
+    if (typeof value !== 'number') return textCell(value);
     const near = [number(i - 1), number(i + 1), goal ?? NaN];
     return numberCell(value, Math.min(most, lengthOf(value, noise) ?? digitsFor(value, near)), noise);
   });
@@ -113,11 +127,12 @@ export function settled(text: string, next: string | undefined): number {
 
 /** What changes from one result to the next. One less than there are results. */
 export function changesOf(results: readonly Result[]): Cell[] {
-  return results.slice(1).map(({ value, noise }, i) => {
+  return results.slice(1).map(({ value, noise, is }, i) => {
     const before = results[i];
+    if (value === undefined || before.value === undefined || is || before.is) return BLANK;
     if (typeof value !== 'number' || typeof before.value !== 'number') {
       const change = apart(before.value, value);
-      return change ? { k: 'text', text: textFor(change) } : NONE;
+      return change ? textCell(change) : NONE;
     }
     const size = Math.max(Math.abs(value), Math.abs(before.value));
     return numberCell(value - before.value, FEWEST, noise + before.noise + 2e-16 * size);
@@ -137,7 +152,7 @@ function apart(a: Value, b: Value): Value | null {
 }
 const CHANGING = new Set(['vector', 'matrix', 'complex']);
 
-const textFor = (value: Value): string => valueText(value, { digits: 5 });
+const textCell = (value: Value): Cell => ({ k: 'text', text: valueText(value, { digits: 5 }) });
 
 /** How many digits a number has, when these are all. Null for one that goes on and on. */
 function lengthOf(value: number, noise: number): number | null {

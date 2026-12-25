@@ -105,7 +105,7 @@ export class Carving extends Draft<Setting, Piece> {
     const work = (this.#work ??= this.#carve(room, rough));
     try {
       const step = this.#isCareful
-        ? during(new Turn(Infinity, false, false), () => work.next())
+        ? during(new Turn(Infinity, false, false, true), () => work.next())
         : afresh(LONGEST_STEP, () => roughly(() => work.next()));
       if (!step.done) return undefined;
       this.#work = undefined;

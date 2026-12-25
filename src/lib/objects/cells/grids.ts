@@ -21,13 +21,25 @@ export interface Side {
   ends?: readonly [number, number];
 }
 
-type Asked = (names: readonly string[]) => ((...at: number[]) => Value) | null;
+/** Where an equation holds: for each value of its first quantity, a row with those of the second. */
+export type RowOf = (i: number) => ArrayLike<number>;
 
 /** More than this is more than any screen has points to show it with. */
 const MOST = 4e6;
 
-/** What a line has to show in rows and columns, or a sentence that says why there is nothing. */
-export function gridOf(part: Part, ask: Asked): Grid | string {
+/** Whether something has to be asked for every single one of its answers. */
+export const isAsked = ({ kind, axes }: Part): boolean => kind === 'claim' && axes.length > 0;
+
+export function rowsOf({ axes: [a, b] }: Part, asked: (...at: number[]) => Value): RowOf {
+  if (!b) return (i) => [plain(asked(a.values[i]))];
+  return (i) => Float64Array.from(b.values, (y) => plain(asked(a.values[i], y)));
+}
+
+/**
+ * What a line has to show in rows and columns, or a sentence that says why there is nothing. `row`
+ * is for those that have to be asked.
+ */
+export function gridOf(part: Part, row: RowOf | null = null): Grid | string {
   const { params = [], kind, family, axes, value } = part;
   if (params.length || kind === 'function' || kind === 'sequence') {
     const [name] = params.length ? params : ['n'];
@@ -40,7 +52,7 @@ export function gridOf(part: Part, ask: Asked): Grid | string {
   if (axes.reduce((n, { values }) => n * values.length, 1) > MOST) {
     return 'These are too many numbers to show. Take larger steps.';
   }
-  if (kind === 'claim' && axes.length) return answers(axes, ask) ?? NOTHING;
+  if (isAsked(part)) return row ? answers(axes, row) : NOTHING;
   if (family) return fromFamily(family.axes, family.data) ?? NOTHING;
   return (value !== undefined && fromValue(value)) || NOTHING;
 }
@@ -121,18 +133,12 @@ function overTwo(a: Axis, b: Axis, d: Float64Array): Grid {
   return { rows: n, cols: m, d: map, down: turned(side(b)), across: side(a) };
 }
 
-/** Where an equation holds. */
-function answers(axes: readonly Axis[], ask: Asked): Grid | null {
-  const asked = ask(axes.map(({ name }) => name));
-  if (!asked) return null;
-  const [a, b] = axes;
-  if (!b) {
-    return { rows: 1, cols: a.values.length, d: Float64Array.from(a.values, (x) => plain(asked(x))), across: side(a), yes: true };
-  }
-  const n = b.values.length;
+function answers([a, b]: readonly Axis[], row: RowOf): Grid {
+  const n = b ? b.values.length : 1;
   const d = new Float64Array(a.values.length * n);
-  a.values.forEach((x, i) => b.values.forEach((y, k) => (d[i * n + k] = plain(asked(x, y)))));
-  return { ...overTwo(a, b, d), yes: true };
+  for (let i = 0; i < a.values.length; i++) d.set(row(i), i * n);
+  const grid = b ? overTwo(a, b, d) : { rows: 1, cols: d.length, d, across: side(a) };
+  return { ...grid, yes: true };
 }
 
 /** Whether two of them hold the same numbers, up to rounding. */

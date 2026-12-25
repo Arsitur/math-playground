@@ -1,19 +1,15 @@
 import { describe, expect, test } from 'vitest';
-import { gridOf, type Grid } from '../../../src/lib/objects/cells/grids';
+import type { Grid } from '../../../src/lib/objects/cells/grids';
 import { productOf, sourcesOf, termsAt, usesOf, type Product } from '../../../src/lib/objects/cells/products';
-import { mainPart } from '../../../src/lib/objects/inputs';
 import { Sheet } from '../eval/sheet';
+import { gridsIn } from './shown';
 
 /** All lines next to one another, and how the last one comes out of the others. */
 function last(...lines: string[]): { product: Product | null; grids: (Grid | null)[] } {
-  const { world } = new Sheet(...lines);
-  const grids = lines.map((_, i) => {
-    const part = mainPart(world.read(`line${i}`));
-    const grid = part ? gridOf(part, (names) => world.ask(`line${i}`, names)) : '';
-    return typeof grid === 'string' ? null : grid;
-  });
+  const sheet = new Sheet(...lines);
+  const grids = gridsIn(sheet, lines.length);
   const own = lines.length - 1;
-  return { product: productOf(world.factors(`line${own}`), grids, own), grids };
+  return { product: productOf(sheet.world.factors(`line${own}`), grids, own), grids };
 }
 
 describe('where the entries of a product come from', () => {

@@ -1,3 +1,4 @@
+import { ifQuick } from '../math/clock';
 import type { Axis, Part, Reading } from '../math/world-types';
 import { isNudge } from '../math/names';
 
@@ -24,6 +25,12 @@ export interface Answers {
   read(line: string): Reading;
   sources(line: string): string[];
 }
+
+/** Nobody waits longer than this to know what can be done with a line (ms). */
+const MOMENT = 20;
+
+/** What comes out when a line is tried with some numbers. `otherwise` when that would take too long. */
+export const tried = <T, U>(run: () => T, otherwise: U): T | U => ifQuick(MOMENT, run, () => otherwise);
 
 /** What a line is about: the first thing it defines, or else the first thing it says. */
 export const mainPart = ({ parts }: Reading): Part | undefined =>

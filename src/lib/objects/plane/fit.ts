@@ -26,7 +26,7 @@ export const bestFor = (plane: PlaneObject): Fitted =>
 
 /** Shows all there is on a plane. */
 export function fitPlane(plane: PlaneObject): void {
-  const { window, even } = bestFor(plane);
+  const { window, even } = live.patiently(() => bestFor(plane));
   const gesture = board.gesture('Fit');
   lookAt(plane, window, gesture, even || plane.even ? even : false);
   gesture.commit();
@@ -45,7 +45,7 @@ export function bestForLine(line: string, names: PlaneObject['names'], w: number
 /** What a plane has to show when a line joins it: more than now, if the line would not be seen. */
 export function widenedFor(plane: PlaneObject, line: string): Window | null {
   const now = windowOf(plane);
-  const { window } = bestForLine(line, plane.names, plane.w, plane.h);
+  const { window } = live.patiently(() => bestForLine(line, plane.names, plane.w, plane.h));
   const covers = (a: Window, b: Window) => {
     const share = (from: number, to: number, low: number, high: number) =>
       Math.max(0, Math.min(to, high) - Math.max(from, low)) / (high - low);

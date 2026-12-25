@@ -5,10 +5,12 @@ import { nameLatex } from '../../math/parse';
 import type { Tune } from '../../math/world-types';
 import { ruler } from '../../ui/math/measure.svelte';
 import { numberText } from '../../ui/math/numbers';
-import { whyNot } from '../given';
+import type { Part } from '../../math/world-types';
+import { TOO_LONG, whyNot } from '../given';
 import { mainPart } from '../inputs';
+import { Later, type Found } from '../later.svelte';
 import { shownBy, type Shown } from '../rows/shown';
-import { gridOf, type Grid } from './grids';
+import { gridOf, isAsked, rowsOf, type Grid, type RowOf } from './grids';
 import { HEAD, headsFrom, headsOf, type Heads } from './heads';
 import { arrange, cellAt, cellsFor, type Layout, type Piece } from './layout';
 import { literalIn, type Literal } from './literal';
@@ -26,6 +28,8 @@ export interface Item {
   caption: string;
   size: number;
   grid: Grid | null;
+  /** It is being worked out. The numbers are those from before, if there are any. */
+  isLate: boolean;
   /** Why there are no numbers, for the person who wrote it. */
   problem: string | null;
   /** Its numbers are written out, and can be changed one by one. */
@@ -51,9 +55,17 @@ const none = (): Item[] => [];
 /** What is in a picture of matrices. Follows the object and the math in it. */
 export class Scene {
   readonly #object: () => CellsObject;
+  readonly #later: Later;
 
-  constructor(object: () => CellsObject) {
+  /** `isPatient`: somebody has asked for it, and waits until all of it is there. */
+  constructor(object: () => CellsObject, isPatient = false) {
     this.#object = object;
+    this.#later = new Later(isPatient);
+  }
+
+  /** Nobody looks at it any more. */
+  stop(): void {
+    this.#later.stop();
   }
 
   // each part on its own: moving it over the board must not work anything out again
@@ -65,10 +77,12 @@ export class Scene {
   readonly zoom = $derived.by(() => this.#object().zoom);
 
   readonly items = $derived.by(() =>
-    this.#rows.reduce((all, row) => {
-      const item = itemOf(row);
-      return item ? [...all, item] : all;
-    }, none())
+    this.#later.open(live.moving, () =>
+      this.#rows.reduce((all, row) => {
+        const item = itemOf(row, (part) => this.#gridOf(row.id, part));
+        return item ? [...all, item] : all;
+      }, none())
+    )
   );
   /** Rows and columns of each, 0 where there is nothing. */
   readonly sizes = $derived.by(() =>
@@ -111,6 +125,17 @@ export class Scene {
   hasLegend(i: number): boolean {
     const { grid } = this.items[i];
     return grid !== null && !grid.yes && !this.texts[i] && grid.d.length > 1;
+  }
+
+  #gridOf(id: string, part: Part): Found<Grid | string> {
+    if (!isAsked(part)) return { is: 'there', value: gridOf(part) };
+    const f = live.ask(id, part.axes.map(({ name }) => name));
+    if (f === 'later') return this.#later.wait(id);
+    if (!f) return { is: 'there', value: gridOf(part) };
+    let row = rows.get(f);
+    if (!row) rows.set(f, (row = rowsOf(part, f)));
+    const own = row;
+    return this.#later.find(id, [f], (ask) => gridOf(part, ask(own)));
   }
 
   #headsAlong(grid: Grid, way: 'rows' | 'cols', cell: number): Heads | null {
@@ -187,7 +212,10 @@ export class Scene {
   }
 }
 
-function itemOf(row: MathRow): Item | null {
+/** The answers of equations, row by row. Whoever asks for the same ones finds them in the memory. */
+const rows = new WeakMap<object, RowOf>();
+
+function itemOf(row: MathRow, find: (part: Part) => Found<Grid | string>): Item | null {
   const reading = live.read(row.id);
   const { state } = reading;
   if (state === 'empty') return null;
@@ -196,16 +224,18 @@ function itemOf(row: MathRow): Item | null {
   const name = part?.name ?? null;
   const caption = name && part?.kind !== 'claim' ? headOf(name, part?.params) : what.src;
   const wide = ruler.sizeOf(caption, CAPTION).w;
-  const about = { row, what, name, caption, size: wide > LONGEST ? Math.max(11, (CAPTION * LONGEST) / wide) : CAPTION };
-  if (state !== 'ok' || !part) {
-    const problem = whyNot(reading, '', 'There are no numbers in this to show.');
-    return { ...about, grid: null, problem, literal: null };
+  const size = wide > LONGEST ? Math.max(11, (CAPTION * LONGEST) / wide) : CAPTION;
+  const about = { row, what, name, caption, size, grid: null, isLate: false, problem: null, literal: null };
+  if (state !== 'ok' || (!part && !reading.late)) {
+    return { ...about, problem: whyNot(reading, '', 'There are no numbers in this to show.') };
   }
-  const found = gridOf(part, (names) => live.ask(row.id, names));
-  if (typeof found === 'string') return { ...about, grid: null, problem: found, literal: null };
+  const { is, value: found }: Found<Grid | string> = part ? find(part) : { is: 'soon' };
+  if (is === 'never') return { ...about, problem: TOO_LONG };
+  const isLate = is === 'soon' || reading.late === true;
+  if (typeof found !== 'object') return { ...about, isLate, problem: (!isLate && found) || null };
   const literal = literalIn(what.src);
   const fits = literal && literal.cells.length === found.rows && literal.cells[0].length === found.cols;
-  return { ...about, grid: found, problem: null, literal: fits ? literal : null };
+  return { ...about, isLate, grid: found, literal: fits ? literal : null };
 }
 
 const headOf = (name: string, params: readonly string[] = []): string =>

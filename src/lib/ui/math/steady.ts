@@ -22,6 +22,8 @@ export class Steady {
    */
   keep(reading: Reading, basis: () => string, isMoving: () => boolean): Reading {
     const { parts } = reading;
+    // what it says is not about the numbers there are now
+    if (reading.late) return reading;
     const known = parts.map(knownIn);
     if (known.some(({ formula, proof }) => formula !== undefined || proof)) {
       this.#known = known;

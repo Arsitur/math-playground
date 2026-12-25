@@ -5,7 +5,7 @@ import type { Part } from '../../math/world-types';
 import { mainPart } from '../inputs';
 import { showIn } from '../show';
 import { usual } from './changes';
-import { gridOf, type Grid } from './grids';
+import { gridOf, isAsked, type Grid } from './grids';
 import { Scene } from './scene.svelte';
 import { usualScale } from './tones';
 
@@ -51,9 +51,11 @@ const gridsIn = ({ rows }: CellsObject): Grid[] =>
     return grid ? [grid] : [];
   });
 
+/** Of what has to be asked for every single answer only the size is right: nobody wants to wait for more. */
 function gridFor(line: string): Grid | null {
   const part = mainPart(live.read(line));
-  const grid = part ? gridOf(part, (names) => live.ask(line, names)) : '';
+  if (!part || (isAsked(part) && !live.ask(line, part.axes.map(({ name }) => name)))) return null;
+  const grid = gridOf(part, () => new Float64Array(part.axes[1]?.values.length ?? 1));
   return typeof grid === 'string' ? null : grid;
 }
 
@@ -68,7 +70,7 @@ export function showLine(line: string): void {
     make() {
       const cells = usual({ scale: usualScale(grid) });
       const row = { id: line, src: '', ref: line };
-      const { w, h } = new Scene(() => ({ ...cells, id: '', idea: null, born: 0, x: 0, y: 0, rows: [row] })).layout;
+      const { w, h } = new Scene(() => ({ ...cells, id: '', idea: null, born: 0, x: 0, y: 0, rows: [row] }), true).layout;
       // on a phone nothing new should be larger than the screen
       const { span } = board.camera;
       const zoom = Math.min(1, span.w / w, span.h / h);

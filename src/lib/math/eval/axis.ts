@@ -1,4 +1,5 @@
 import { COUNTING } from '../ast';
+import { tick } from '../clock';
 import { MathError, TooMany } from '../value';
 import type { Axis } from '../world-types';
 import type { Entry } from './entry';
@@ -163,6 +164,7 @@ export function everyMember(axes: readonly RunningAxis[], visit: (at: number) =>
     if (axes.length === 1) {
       const [ax] = axes;
       for (let i = 0; i < total; i++) {
+        tick();
         ax.i = i;
         visit(i);
       }
@@ -170,6 +172,7 @@ export function everyMember(axes: readonly RunningAxis[], visit: (at: number) =>
     }
     for (const ax of axes) ax.i = 0;
     for (let at = 0; at < total; at++) {
+      tick();
       visit(at);
       for (let k = axes.length - 1; k >= 0; k--) {
         if (++axes[k].i < axes[k].n) break;

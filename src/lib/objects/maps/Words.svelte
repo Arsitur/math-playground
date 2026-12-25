@@ -33,13 +33,15 @@ how long its step is, and by how much it was stretched on the way.
   /** From the line it is built on: how much longer the step became, and where that goes. */
   const stretches = $derived.by(() => {
     if (!steps) return [];
-    const { steps: d, speeds } = scene;
-    return lines.map(({ from }, i) => (i ? stretch(d[i] / d[from], speeds[i] / speeds[from]) : null));
+    const { steps: d, speeds, states } = scene;
+    // between one that is there and one from before there is nothing to be said
+    const isThere = (i: number, from: number) => i > 0 && states[i] === 'now' && states[from] === 'now';
+    return lines.map(({ from }, i) => (isThere(i, from) ? stretch(d[i] / d[from], speeds[i] / speeds[from]) : null));
   });
   /** From the first line to the last, when there are others in between. */
   const whole = $derived.by(() => {
     const { way } = scene;
-    if (!steps || way.length < 2) return null;
+    if (!steps || way.length < 2 || way.some((i) => !stretches[i])) return null;
     const [last] = way;
     const [top, bottom] = [change(lines[last]), change(lines[0])];
     if (top === null) return null;
@@ -63,6 +65,8 @@ how long its step is, and by how much it was stretched on the way.
     key: string;
     name: string | null;
     text: string;
+    /** That is how it was before something has changed. */
+    isOld?: boolean;
   }
 
   /** How wide each of the words is. */
@@ -96,7 +100,8 @@ how long its step is, and by how much it was stretched on the way.
     const ends = starts.map((x, i) => x + d[i] * axes[i].k);
 
     return lines.flatMap((line, i) => {
-      if (line.problem || !Number.isFinite(at[i])) return [];
+      const { problems, states } = scene;
+      if (problems[i] || states[i] === 'nothing' || !Number.isFinite(at[i])) return [];
       const placed = (all: Says[], { left, right }: Strip, places: readonly (readonly number[])[]) => {
         const sized = all.map((says) => ({ ...says, w: widths[says.key] ?? 40 + 7 * says.text.length }));
         const lefts = wordsOver(sized, passing(i, places), [left - AIR, right + AIR]);
@@ -110,7 +115,8 @@ how long its step is, and by how much it was stretched on the way.
         name: line.value && inColor(line, line.value),
         text: `${line.value ? '= ' : ''}${numberText(at[i], 5)}`,
         of: [x, x],
-        side: back ? 1 : -1
+        side: back ? 1 : -1,
+        isOld: states[i] === 'before'
       };
       if (!steps || !Number.isFinite(d[i])) return placed([value], layout.main, [starts]);
       const says: Says = {
@@ -153,12 +159,12 @@ how long its step is, and by how much it was stretched on the way.
       {@attach measure(text)}>{@html markup(text, true)}</span
     >
   {/each}
-  {#if line.problem || (scene.mode !== 'all' && Number.isNaN(scene.here[i]))}
+  {#if scene.problems[i] || (scene.mode !== 'all' && scene.states[i] === 'now' && Number.isNaN(scene.here[i]))}
     <span class="quiet over" style:left="{layout.main.left - 10}px" style:top="{y}px">
-      {line.problem ?? 'Not defined here.'}
+      {scene.problems[i] ?? 'Not defined here.'}
     </span>
   {/if}
-  {#if steps && i > 0 && stretches[i] && !line.problem}
+  {#if steps && i > 0 && stretches[i] && !scene.problems[i]}
     {const ratio = $derived(stretches[i])}
     {const top = $derived(change(line))}
     {const bottom = $derived(change(lines[line.from]))}
@@ -170,8 +176,8 @@ how long its step is, and by how much it was stretched on the way.
   {/if}
 {/each}
 
-{#each words as { key, name, text, left, y } (key)}
-  <span class="over" style:left="{left}px" style:top="{y}px" bind:offsetWidth={widths[key]}>
+{#each words as { key, name, text, left, y, isOld } (key)}
+  <span class={['over', { old: isOld }]} style:left="{left}px" style:top="{y}px" bind:offsetWidth={widths[key]}>
     {#if name}{@html markup(name, false)}{/if}
     {text}
   </span>
@@ -246,6 +252,10 @@ how long its step is, and by how much it was stretched on the way.
 
   .quiet {
     font-size: 14px;
+  }
+
+  .old {
+    opacity: 0.4;
   }
 
   .closer {

@@ -1,22 +1,23 @@
 import { flatName, sym, walk, type Node, type Parsed, type Statement } from '../ast';
 import { freeNames } from '../cas';
-import { afresh, beat, TooLong } from '../clock';
+import { afresh, Disturbed, tick, TooLong, undisturbed } from '../clock';
 import { asLetter, isNudge, spelled } from '../names';
 import { seeded } from '../num/builtins';
 import { definedNames, runsOf, parse, statementLatex } from '../parse';
 import { MathError, TooMany, type Value } from '../value';
 import type { Elsewhere, Handle, Idea, Line, Reading, Sweep, Token, View } from '../world-types';
-import { ask, probe, sweep, type Asked } from './ask';
+import { ask, probe, sweep, type Asked, type Later } from './ask';
 import { everyMember, layAxis, newAxis } from './axis';
 import { speed, spread } from './code';
 import { Compiler } from './compile';
 import { takenApart } from './entries';
 import { Entry, type Bound } from './entry';
 import { Trouble, type Host } from './frame';
+import { Pace } from '../pace';
 import { factorsOf } from './factors';
 import { handlesOf } from './handles';
 import { kindOf } from './kinds';
-import { readingOf } from './reading';
+import { outlineOf, readingOf } from './reading';
 import { axesOf } from './room';
 import {
   assignRole,
@@ -74,14 +75,25 @@ export interface Info {
   readonly watched: Map<string, Map<string, Lookup>>;
   /** Answers worked out since the last change, by question. */
   readonly answers: Map<string, unknown>;
+  /** What it said before that. */
+  readonly before: Map<string, unknown>;
+  /** How long it takes to answer a question. */
+  readonly paces: Map<string, Pace>;
 }
 
 /** More than this at once would be felt as a frozen page. */
 const MOST_WORK = 6e7;
 /** The same in milliseconds, because some work is harder: for one line, or one question about it. */
 const LONGEST = 4000;
-/** Work done between two looks at the clock. */
-const STRETCH = 2048;
+/** The same for what has taken longer than that before, and will most likely do so again. */
+const HOPELESS = 1000;
+/** More answers than this are not kept once they are out of date. */
+const MOST_BEFORE = 64;
+
+/** Stands in the place of a mistake where there was not enough time. See `patience`. */
+const LATE = new MathError('This is still being worked out.');
+/** Something that is needed for it is late. */
+class Waits extends TooLong {}
 
 /** Two or more names that cannot be worked out because each waits for the other. */
 class Circle extends Trouble {
@@ -127,6 +139,23 @@ export class World implements Host {
   private readonly deciding = new Set<Entry>();
   private work = 0;
   private rolls = 0;
+
+  /**
+   * How long a single line may hold up everything else (ms). One that takes longer is late: there
+   * is what it said before, until `goOn` has worked it out.
+   */
+  patience = LONGEST;
+  /** When it is over for the question that is being answered: all it is made of takes from the same time. */
+  private end = Infinity;
+  /** Questions that need more time than that, by line, and how to ask them again. */
+  private readonly late = new Map<Info, Map<string, () => void>>();
+  /** Counts how often somebody has gone on with them. While somebody does, `round` is which time. */
+  private rounds = 0;
+  private round = 0;
+  /** The answer that is being worked out needs something that is late, or is not all there is to say. */
+  private isCut = false;
+  /** How often somebody wanted to know something that was late. */
+  private lateness = 0;
   private dice: () => number = Math.random;
 
   /**
@@ -152,11 +181,127 @@ export class World implements Host {
   read(id: string): Reading {
     const info = this.shown(id);
     if (!info) return { id, rev: 0, state: 'empty', parts: [] };
-    const known = info.answers.get(FULL) as Reading | undefined;
-    if (known) return known;
-    const { quick } = this;
+    const quick = this.quick && !info.answers.has(FULL);
+    const work = () => {
+      const isShort = quick || this.isTooSlow(info, FULL);
+      if (isShort && !quick) this.isCut = true;
+      return readingOf(this, info, isShort);
+    };
     // it knows by itself what to do when something takes too long
-    return this.answer(info, quick ? QUICK : FULL, () => readingOf(this, info, quick), blank(info), Infinity);
+    return this.answer(info, quick ? QUICK : FULL, work, blank(info), Infinity);
+  }
+
+  /** How many lines wait for `goOn`. */
+  get waiting(): number {
+    return this.hurried ? 0 : this.late.size;
+  }
+
+  /**
+   * Works out one of the lines that are late, if that takes no longer than `ms`. But it can wait:
+   * when it `isDisturbed` it stops. Returns whether it came to an end; if not, the line is as late
+   * as before.
+   */
+  goOn(ms = Infinity, isDisturbed = (): boolean => false): boolean {
+    const [next] = this.late;
+    if (!next || this.hurried) return true;
+    const [info, questions] = next;
+    const said = [...questions.keys()].map((question) => [question, info.answers.get(question)] as const);
+    return this.giving(ms, () => {
+      this.late.delete(info);
+      info.rev++;
+      for (const [question] of said) info.answers.delete(question);
+      try {
+        undisturbed(isDisturbed, () => {
+          for (const ask of questions.values()) ask();
+        });
+      } catch (e) {
+        if (!(e instanceof Disturbed)) throw e;
+        for (const [question, answer] of said) info.answers.set(question, answer);
+        // behind the others
+        this.late.set(info, questions);
+        return false;
+      }
+      const isDone = !this.late.has(info);
+      // its value may be there, and only another way to write it is not
+      const isNews = said.some(
+        ([question, answer]) =>
+          isReading(question) && (answer as Reading).late && !(info.answers.get(question) as Reading).late
+      );
+      if (isDone || isNews) this.changed.add(info.id);
+      return isDone;
+    });
+  }
+
+  /** Somebody has asked for something and waits for it: there is all the time it takes. */
+  patiently<T>(run: () => T): T {
+    return this.giving(LONGEST, run);
+  }
+
+  private giving<T>(ms: number, run: () => T): T {
+    const { patience, end, round } = this;
+    this.patience = ms;
+    this.end = performance.now() + ms;
+    this.round = ++this.rounds;
+    try {
+      return run();
+    } finally {
+      Object.assign(this, { patience, end, round });
+      // whoever uses what was late until now hears about it
+      this.batch(() => {});
+    }
+  }
+
+  /** Nobody comes back to it: whatever takes too long now is too much. */
+  get hasTime(): boolean {
+    return this.patience >= LONGEST;
+  }
+
+  /** How much of its time a question has left (ms). */
+  private get left(): number {
+    return Math.max(0, Math.min(this.patience, this.end - performance.now()));
+  }
+
+  /** Runs what answers one question, or a part of that. */
+  private inOneGo<T>(run: () => T): T {
+    const { end } = this;
+    if (end === Infinity) this.end = performance.now() + this.patience;
+    try {
+      return run();
+    } finally {
+      this.end = end;
+    }
+  }
+
+  /**
+   * Whether what `view` says about a line is from before. Its functions must not be asked then:
+   * what they are made of is not there.
+   */
+  isOld(id: string, axes: readonly string[] = ['x', 'y']): boolean {
+    const info = this.shown(id);
+    return !!info && !!this.late.get(info)?.has(`${VIEW}${axes}`);
+  }
+
+  /**
+   * Works something out that may take so many milliseconds, or as long as there is time now.
+   * Throws `TooLong`, also when it needs something that is late itself.
+   */
+  inTime<T>(ms: number, run: () => T): T {
+    if (this.hasTime) return afresh(ms, run);
+    const { lateness } = this;
+    try {
+      const result = afresh(Math.min(ms, this.left), run);
+      if (this.lateness !== lateness) throw new Waits();
+      return result;
+    } catch (e) {
+      // whoever catches this goes on without
+      this.lateness = lateness;
+      if (e instanceof TooLong) this.isCut = true;
+      throw e;
+    }
+  }
+
+  private isTooSlow(info: Info, question: string): boolean {
+    return !this.hasTime && info.paces.get(question)?.fits(this.left) === false;
   }
 
   /** What there is to see in it, on a drawing whose axes have these names. */
@@ -164,7 +309,7 @@ export class World implements Host {
     const info = this.shown(id);
     if (!info) return [];
     const axes = names ?? this.lines.get(id)!.line.coords ?? ['x', 'y'];
-    return this.answer(info, `view ${axes}`, () => viewsOf(this, info, axes), []);
+    return this.answer(info, `${VIEW}${axes}`, () => viewsOf(this, info, axes), []);
   }
 
   /** Why there is nothing to see in it there, when somebody could wonder. */
@@ -217,14 +362,14 @@ export class World implements Host {
   /** The names and numbers in its source. */
   tokens(id: string): Token[] {
     const info = this.shown(id);
-    return info ? this.answer(info, 'tokens', () => tokensOf(this, info), []) : [];
+    return info ? this.fact(info, 'tokens', () => tokensOf(this, info), []) : [];
   }
 
   /** Lines it is built on. */
   sources(id: string): string[] {
     const info = this.shown(id);
     if (!info) return [];
-    return this.answer(info, 'sources', () => {
+    return this.fact(info, 'sources', () => {
       for (const entry of info.entries) this.settle(entry);
       return linesOf(info, (entry) => entry.deps);
     }, []);
@@ -247,19 +392,22 @@ export class World implements Host {
 
   /**
    * A line as a function of these names, whatever they are worth on the board: for asking the same
-   * many times over. It holds until the line changes. Null when that says nothing.
+   * many times over. It holds until the line changes. Null when that says nothing, and `later`
+   * when something it is made of is late.
    */
-  ask(id: string, names: readonly string[]): Asked | null {
+  ask(id: string, names: readonly string[]): Asked | Later | null {
     const info = this.shown(id);
     if (!info) return null;
-    return this.answer(info, `ask ${names}`, () => ask(this, info, names), null);
+    const question = `ask ${names}`;
+    const asked = this.answer(info, question, () => ask(this, info, names), null);
+    return this.late.get(info)?.has(question) ? 'later' : asked;
   }
 
   /** What a line does as `dx` (or every step in it) goes to zero. */
   sweep(id: string, nudge?: string): Sweep | null {
     const info = this.shown(id);
     if (!info) return null;
-    return this.answer(info, `sweep ${nudge ?? ''}`, () => sweep(this, info, nudge), null);
+    return this.patiently(() => this.answer(info, `sweep ${nudge ?? ''}`, () => sweep(this, info, nudge), null));
   }
 
   /** The line itself, or the one it shows. */
@@ -284,15 +432,64 @@ export class World implements Host {
     return info?.line.ref === undefined ? info : undefined;
   }
 
-  /** Worked out once, until something it depends on changes. A mistake of ours is not a crash. */
-  private answer<T>(info: Info, question: string, work: () => T, otherwise: T, time = LONGEST): T {
+  /**
+   * Something about a line that is the same whatever its numbers are. Worked out once, until the
+   * line changes. A mistake of ours is not a crash.
+   */
+  private fact<T>(info: Info, question: string, work: () => T, otherwise: T): T {
     if (info.answers.has(question)) return info.answers.get(question) as T;
+    const { lateness } = this;
     let answer = otherwise;
     try {
-      answer = afresh(time, () => this.onBehalfOf(info, work));
+      answer = this.inOneGo(() => afresh(LONGEST, () => this.onBehalfOf(info, work)));
     } catch (e) {
+      if (e instanceof Disturbed) throw e;
       if (!(e instanceof TooLong)) console.error(e);
     }
+    this.lateness = lateness;
+    info.answers.set(question, answer);
+    return answer;
+  }
+
+  /** The same for what depends on them, so that it can be late. */
+  private answer<T>(info: Info, question: string, work: () => T, otherwise: T, time = LONGEST): T {
+    if (info.answers.has(question)) {
+      if (this.late.get(info)?.has(question)) this.lateness++;
+      return info.answers.get(question) as T;
+    }
+    const { isCut } = this;
+    this.isCut = false;
+    let answer = otherwise;
+    let waits = false;
+    let pace = info.paces.get(question);
+    if (!pace) info.paces.set(question, (pace = new Pace()));
+    const start = performance.now();
+    try {
+      this.inOneGo(() => {
+        // a reading that takes too long is at least a short one
+        if (question !== FULL && this.isTooSlow(info, question)) this.isCut = true;
+        else answer = this.inTime(time, () => this.onBehalfOf(info, work));
+      });
+    } catch (e) {
+      if (e instanceof Disturbed) {
+        this.isCut = isCut;
+        throw e;
+      }
+      if (!(e instanceof TooLong)) console.error(e);
+      waits = e instanceof Waits;
+    }
+    const ms = performance.now() - start;
+    if (!this.isCut) pace.took(ms);
+    else {
+      if (!waits && ms >= this.patience) pace.missed(ms);
+      const before = info.before.get(keptAs(question)) as T | undefined;
+      answer = isReading(question) ? (late(info, answer as Reading, before as Reading) as T) : (before ?? answer);
+      let questions = this.late.get(info);
+      if (!questions) this.late.set(info, (questions = new Map()));
+      questions.set(question, () => this.answer(info, question, work, otherwise, time));
+      this.lateness++;
+    }
+    this.isCut = isCut;
     info.answers.set(question, answer);
     return answer;
   }
@@ -424,7 +621,9 @@ export class World implements Host {
       apart: [],
       known: NOTHING,
       watched: new Map(),
-      answers: new Map()
+      answers: new Map(),
+      before: new Map(),
+      paces: new Map()
     };
     this.lines.set(line.id, info);
     if (line.ref !== undefined) {
@@ -440,6 +639,7 @@ export class World implements Host {
   private take(info: Info): void {
     for (const entry of info.entries) this.detach(entry);
     info.entries = [];
+    this.late.delete(info);
     this.setWords(info, []);
     this.setApart(info, []);
     this.unsure.delete(info);
@@ -467,6 +667,7 @@ export class World implements Host {
       else this.unsure.delete(info);
       this.setWords(info, wordsIn(src, optionsFor(info)));
     }
+    const isAlike = !anyway && !line.fn && shapeOf(info.line.src) === shapeOf(line.src);
     info.line = line;
     info.parsed = parse(src, { words: this.scopes.wordsFor(line.idea), ...optionsFor(info) });
     if (line.fn) info.parsed = headOf(info.parsed);
@@ -479,9 +680,17 @@ export class World implements Host {
       const old = before[k];
       if (old && !anyway && this.keeps(old, now, line)) return old;
       if (old) this.detach(old);
-      return this.attach(new Entry(`${info.id}/${k}`, line, now.st), now.forAll);
+      const entry = this.attach(new Entry(`${info.id}/${k}`, line, now.st), now.forAll);
+      if (old && isAlike) entry.pace = old.pace;
+      return entry;
     });
     for (const gone of before.slice(said.length)) this.detach(gone);
+    if (info.entries.length === before.length && info.entries.every((e, k) => e === before[k])) return;
+    if (!isAlike) info.paces.clear();
+    // what it said was about something else, or about numbers that were written somewhere else in it
+    for (const question of info.before.keys()) {
+      if (!isAlike || !(isReading(question) || question.startsWith(VIEW))) info.before.delete(question);
+    }
   }
 
   /**
@@ -670,7 +879,11 @@ export class World implements Host {
 
   private mark(info: Info): void {
     info.rev++;
-    info.answers.clear();
+    const { answers, before } = info;
+    if (before.size > MOST_BEFORE) before.clear();
+    for (const [question, answer] of answers) before.set(keptAs(question), answer);
+    answers.clear();
+    this.late.delete(info);
     this.changed.add(info.id);
   }
 
@@ -689,6 +902,8 @@ export class World implements Host {
     for (const other of entry.asides.values()) this.unbind(other);
     entry.asides.clear();
     entry.failure = undefined;
+    // it may be about something easier now, unless that is only another number
+    if (!this.quick) entry.isHopeless = false;
     entry.fresh = false;
     entry.data = undefined;
     for (const dep of entry.deps) dep.users.delete(entry);
@@ -835,10 +1050,15 @@ export class World implements Host {
     this.onBehalfOf(info, () => {
       entry.binding = true;
       this.binding.push(entry);
-      try {
+      const bind = () => {
         this.settleRole(entry);
-        entry.bound = new Compiler(this, entry).bind();
+        return new Compiler(this, entry).bind();
+      };
+      try {
+        // what it means is found once, however little time somebody has who only wants its value
+        entry.bound = this.binding.length > 1 ? bind() : afresh(LONGEST, bind);
       } catch (e) {
+        if (e instanceof Disturbed) throw e;
         entry.failure = readable(e);
       } finally {
         this.binding.pop();
@@ -940,36 +1160,74 @@ export class World implements Host {
   }
 
   spend(work: number): void {
-    const before = this.work;
     this.work += work;
     if (this.work > MOST_WORK) {
       this.work = 0;
       throw new TooMany('That is too much to work out at once. Try a larger step.');
     }
-    if (Math.floor(before / STRETCH) !== Math.floor(this.work / STRETCH)) beat();
+    tick(work);
   }
 
   /** Brings an entry up to date, and everything it is built on before it. */
   settle(entry: Entry): void {
-    if (entry.fresh) return;
+    const isAgain = this.hasTime || (this.round && entry.round !== this.round);
+    if (!entry.fresh || (entry.error === LATE && isAgain)) {
+      try {
+        this.renew(entry);
+      } catch (e) {
+        // it was disturbed, and begins again
+        entry.fresh = false;
+        throw e;
+      }
+    }
+    if (entry.error === LATE) this.lateness++;
+  }
+
+  private renew(entry: Entry): void {
+    const wasLate = entry.error === LATE;
     this.tryToBind(entry);
     entry.error = entry.failure;
     entry.fresh = true;
+    entry.round = this.round;
     if (entry.role !== 'number') entry.value = entry.num = NaN;
     entry.data = undefined;
     const { bound } = entry;
     if (!bound) return;
+    let isLate = !this.hasTime && !entry.pace.fits(this.left);
     for (const dep of entry.deps) {
       this.settle(dep);
-      if (dep.error) entry.error ??= this.blame(dep);
+      if (dep.error === LATE) isLate = true;
+      else if (dep.error) entry.error ??= this.blame(dep);
     }
+    // one of them may have been late until now, and so was this
+    entry.fresh = true;
     if (entry.error) return;
+    if (isLate) {
+      entry.error = LATE;
+      return;
+    }
+    this.workOut(entry, bound);
+    // what they have worked out in the meantime was made without it
+    if (wasLate) for (const user of entry.users) this.outdate(user);
+  }
+
+  private workOut(entry: Entry, bound: Bound): void {
+    const start = performance.now();
     try {
-      afresh(LONGEST, () => this.evaluate(entry, bound));
+      const ms = entry.isHopeless ? HOPELESS : LONGEST;
+      afresh(this.hasTime ? ms : Math.min(ms, this.left), () => this.evaluate(entry, bound));
+      entry.pace.took(performance.now() - start);
+      entry.isHopeless = false;
     } catch (e) {
+      if (e instanceof Disturbed) throw e;
       const isOurs = !(e instanceof MathError) && !(e instanceof RangeError);
       if (isOurs && speed.on && bound.numeric.ok) this.settleSlowly(entry, bound, e);
-      else entry.error = readable(e);
+      else if (!(e instanceof TooLong)) entry.error = readable(e);
+      else {
+        entry.pace.missed(performance.now() - start);
+        entry.isHopeless ||= this.hasTime;
+        entry.error = this.hasTime ? e : LATE;
+      }
     }
   }
 
@@ -982,6 +1240,7 @@ export class World implements Host {
     try {
       afresh(LONGEST, () => this.evaluate(entry, bound));
     } catch (e) {
+      if (e instanceof Disturbed) throw e;
       entry.error = readable(e);
     }
   }
@@ -1022,6 +1281,27 @@ export class World implements Host {
 
 const FULL = 'reading';
 const QUICK = 'quick reading';
+const VIEW = 'view ';
+const isReading = (question: string): boolean => question === FULL || question === QUICK;
+/** Quick or not, there is only one that was the last. */
+const keptAs = (question: string): string => (question === QUICK ? FULL : question);
+
+/** The same for two lines when there are only other numbers in one of them, as while one is dragged. */
+const shapeOf = (src: string): string => src.replace(/[{}]/g, '').replace(/[-+−]?\d+(\.\d+)?/g, '0');
+
+/** What a line says as long as it is late: what is known by now, or else what it said before. */
+function late({ id, rev, entries }: Info, now: Reading, before: Reading | undefined): Reading {
+  // it is right as far as it goes
+  if (now.state !== 'error') return now;
+  const old = before?.state === 'ok' ? before.parts : [];
+  const parts = entries.map(outlineOf).map((part, k) => {
+    const was = old[k];
+    // numbers are never late, and what belongs to something else says nothing about this
+    const isSame = was && was.kind === part.kind && was.name === part.name && `${was.params}` === `${part.params}`;
+    return isSame && part.kind !== 'number' ? was : part;
+  });
+  return { id, rev, state: 'ok', parts, late: true };
+}
 
 const blank = ({ id, rev }: Info): Reading => ({
   id,

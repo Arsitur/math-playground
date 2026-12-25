@@ -9,7 +9,7 @@ import {
   type Matrix,
   type Value
 } from '../../value';
-import { dotOf, rowOf } from '../linalg';
+import { dotOf, lengthOf, rowOf } from '../linalg';
 import { totalOf } from '../total';
 import {
   inPlaceOf,
@@ -96,7 +96,7 @@ function paired(a: Args, read: (a: Args, i: number) => readonly number[]): numbe
 function similarity(a: Args): Value {
   const pairs = paired(a, (args, i) => args.entries(i));
   const [v, w] = [pairs.map(([x]) => x), pairs.map(([, y]) => y)];
-  const cosine = dotOf(v, w) / (Math.hypot(...v) * Math.hypot(...w));
+  const cosine = dotOf(v, w) / (lengthOf(v) * lengthOf(w));
   return Math.min(1, Math.max(-1, cosine));
 }
 
