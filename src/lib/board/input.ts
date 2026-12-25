@@ -209,7 +209,7 @@ export class Input {
     const at = this.#point(e);
     const path = e.composedPath();
     const on = underOf(path);
-    const now = performance.now();
+    const now = timeOf(e);
 
     // the right button opens the menu, and the ones at the side belong to the browser
     if (kind === 'mouse' && e.button > 1) return;
@@ -323,11 +323,11 @@ export class Input {
     if (e.pointerType === 'mouse') this.#mouse = at;
     const c = this.#contacts.get(e.pointerId);
     if (!c) {
-      if (kindOf(e) === 'pen') this.#pencilAt = performance.now();
+      if (kindOf(e) === 'pen') this.#pencilAt = timeOf(e);
       if (e.buttons === 0 && this.#contacts.size === 0) this.#hover(at, e);
       return;
     }
-    if (c.kind === 'pen') this.#pencilAt = performance.now();
+    if (c.kind === 'pen') this.#pencilAt = timeOf(e);
     const before = c.now;
     c.now = at;
     if (!c.moved && distance(at, c.start) > Math.max(slopOf(c.kind), 6)) {
@@ -340,7 +340,7 @@ export class Input {
       if (c.kind === 'touch' && !c.moved) c.now = before;
       else {
         this.desk.board.camera.panBy(at.x - before.x, at.y - before.y);
-        this.#trail.push({ at, time: performance.now() });
+        this.#trail.push({ at, time: timeOf(e) });
         if (this.#trail.length > 8) this.#trail.shift();
       }
     } else if (c.role === 'pinch') {
@@ -389,7 +389,7 @@ export class Input {
   #lift(e: PointerEvent, cancelled: boolean): void {
     const c = this.#contacts.get(e.pointerId);
     if (!c) return;
-    const now = performance.now();
+    const now = timeOf(e);
     // a pointer that was taken away does not say where it was
     if (!cancelled) c.now = this.#point(e);
     // as long as both fingers are there to be asked
@@ -416,7 +416,7 @@ export class Input {
       const alone = c.kind !== 'touch' || this.#touch.most === 1;
       const isTap = !cancelled && !c.moved && alone && e.button === 0 && now - c.since < LONG;
       if (isTap && this.desk.board.still) this.hooks.tap(c.now, underOf(e.composedPath()), c.kind);
-    } else if (c.role === 'pinch') this.#endPinch();
+    } else if (c.role === 'pinch') this.#endPinch(now);
 
     if (c.kind === 'touch' && this.#fingers().length === 0) {
       const { most, since, moved } = this.#touch;
@@ -583,14 +583,14 @@ export class Input {
     camera.set({ x: pinch.under.x - middle.x / z, y: pinch.under.y - middle.y / z, z });
   }
 
-  #endPinch(): void {
+  #endPinch(now: number): void {
     this.#pinch = null;
     const [left] = this.#fingers().filter((c) => c.role === 'pinch');
     if (!left) return;
     // the finger that stays goes on moving the paper from where it is
     left.role = 'pan';
     left.moved = true;
-    this.#trail = [{ at: left.now, time: performance.now() }];
+    this.#trail = [{ at: left.now, time: now }];
   }
 
   /** A trackpad pinch in Safari on a Mac. On an iPad the fingers have already done it. */
@@ -764,6 +764,15 @@ interface SafariGesture extends UIEvent {
 
 const kindOf = (e: PointerEvent): PointerKind =>
   e.pointerType === 'pen' ? 'pen' : e.pointerType === 'touch' ? 'touch' : 'mouse';
+
+/**
+ * When something has happened. A busy page hears of it a while later, and then two quick clicks are
+ * still a double click, and two slow ones that come at once are none.
+ */
+function timeOf(e: Event): number {
+  const now = performance.now();
+  return e.timeStamp > 0 && e.timeStamp < now ? e.timeStamp : now;
+}
 
 const between = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
 

@@ -385,6 +385,35 @@ test('zooms around the pointer and never past its limits', async ({ page, desk }
   await expect(page.getByRole('button', { name: '100%' })).toBeVisible();
 });
 
+test('two quick clicks go into something, however busy the page is', async ({ page, desk }) => {
+  const id = await desk.make('plane', { x: -200, y: -150, w: 400, h: 300, rows: ['y=x'] });
+  const { x, y, w, h } = await desk.place(id);
+  await page.mouse.move(x + w / 2, y + h / 2);
+  const inside = () => page.evaluate(() => window.playground.board.inside);
+  /** The page does nothing else for so long after the pointer went down for the first time. */
+  const busy = (ms: number) =>
+    page.evaluate((ms) => {
+      const wait = () => {
+        for (const end = performance.now() + ms; performance.now() < end; );
+      };
+      window.addEventListener('pointerdown', wait, { once: true, capture: true });
+    }, ms);
+  // nobody waits for the page between them
+  const click = () => [page.mouse.down(), page.mouse.up()];
+
+  // two that have nothing to do with each other, although the page hears of them at the same time
+  await busy(1200);
+  const first = click();
+  await page.waitForTimeout(700);
+  await Promise.all([...first, ...click()]);
+  expect(await inside()).toBeNull();
+  await page.waitForTimeout(500);
+
+  await busy(700);
+  await Promise.all([...click(), ...click()]);
+  expect(await inside()).toBe(id);
+});
+
 test.describe('with fingers', () => {
   test.use({ hasTouch: true, viewport: { width: 1180, height: 820 } });
 
