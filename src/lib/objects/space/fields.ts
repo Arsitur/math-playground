@@ -10,9 +10,9 @@ const IN_SPACE = { rest: 6, quick: 4 };
 const ON_FLOOR = { rest: 11, quick: 8 };
 
 /** An arrow at every point. Its colour says how strong it is there, and its length hints at it. */
-export function field({ f }: ViewOf<'field'>, { room, brush, quick }: Setting): Piece {
+export function field({ f }: ViewOf<'field'>, { room, brush, quick, rough }: Setting): Piece {
   const isFlat = f(0.1, 0.2, 0.3).length < 3;
-  const many = (isFlat ? ON_FLOOR : IN_SPACE)[quick ? 'quick' : 'rest'];
+  const many = (isFlat ? ON_FLOOR : IN_SPACE)[quick || rough > 1 ? 'quick' : 'rest'];
   const axes = isFlat ? [0, 1] : [0, 1, 2];
   // round numbers, so that they stay where they are when the box gets larger
   const spread = axes.map((k) => {

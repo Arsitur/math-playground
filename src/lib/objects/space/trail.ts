@@ -4,10 +4,12 @@ import type { V3 } from './lens';
 export type Course = (t: number) => V3 | null;
 
 export interface How {
-  /** Equal parts to begin with. Each of them is halved as often as it needs. */
+  /** Equal parts to begin with, a power of two. Each of them is halved as often as it needs. */
   parts?: number;
   /** How far the curve may be from the line that is drawn for it. */
   close?: number;
+  /** So many times coarser than that, for a first idea. It asks about some of the same places. */
+  rough?: number;
 }
 
 const DEEPEST = 10;
@@ -17,7 +19,17 @@ const JUMP = 0.03;
 const TINY = 0.008;
 
 /** A curve as places that follow one another, with a gap (null) wherever it stops or jumps. */
-export function trail(at: Course, from: number, to: number, { parts = 120, close = 0.0012 }: How = {}): (V3 | null)[] {
+export function trail(
+  course: Course,
+  from: number,
+  to: number,
+  { parts: most = 128, close: closest = 0.0012, rough = 1 }: How = {}
+): (V3 | null)[] {
+  const parts = Math.max(1, most / rough);
+  const close = closest * rough;
+  const deepest = Math.max(2, DEEPEST - Math.log2(rough));
+  /** Where it is after a part of the way. */
+  const at = (part: number): V3 | null => course(part === 1 ? to : from + (to - from) * part);
   const places: (V3 | null)[] = [];
   const gap = () => {
     if (places.length && places[places.length - 1]) places.push(null);
@@ -31,7 +43,7 @@ export function trail(at: Course, from: number, to: number, { parts = 120, close
       return;
     }
     const middle = (ta + tb) / 2;
-    if (depth >= DEEPEST) {
+    if (depth >= deepest) {
       if (!a || !b || apart(a, b) > JUMP) gap();
       if (b) places.push(b);
       return;
@@ -45,12 +57,11 @@ export function trail(at: Course, from: number, to: number, { parts = 120, close
     go(middle, m, tb, b, depth + 1);
   }
 
-  let last = at(from);
+  let last = at(0);
   if (last) places.push(last);
   for (let k = 1; k <= parts; k++) {
-    const [ta, tb] = [from + ((to - from) * (k - 1)) / parts, from + ((to - from) * k) / parts];
-    const next = at(tb);
-    go(ta, last, tb, next, 0);
+    const next = at(k / parts);
+    go((k - 1) / parts, last, k / parts, next, 0);
     last = next;
   }
   return places;

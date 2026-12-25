@@ -15,7 +15,13 @@ export type Sight =
   /** It is somewhere else. */
   | 'outside'
   /** It is nowhere: the root of a negative number, an equation without solutions. */
-  | 'nowhere';
+  | 'nowhere'
+  /** It is still being drawn. */
+  | 'soon'
+  /** It takes too long: only some of it was drawn, or all of it but not as fine as usual, or nothing. */
+  | 'partly'
+  | 'roughly'
+  | 'never';
 
 const ORDER: readonly Sight[] = ['seen', 'shadow', 'thin', 'outside', 'nowhere'];
 

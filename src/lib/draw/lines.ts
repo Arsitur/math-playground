@@ -21,9 +21,12 @@ export function curve({ f, along, name }: ViewOf<'curve'>, setting: Setting): Pi
       stroke(ctx, line(), b);
       drawHoles(ctx, traced.holes, b);
     },
-    near: (x, y) => {
-      const spot = nearest(traced, x, y);
-      return spot && { ...spot.at, says: [[name, spot.t], [other, f(spot.t)]] };
+    near(x, y) {
+      // a place that the line goes through, not one in between: what the function is there is known
+      const spot = nearest(traced, x, y, true);
+      if (!spot) return null;
+      const { at, t } = spot;
+      return { ...at, says: [[name, t], [other, along === 'x' ? frame.v(at.y) : frame.u(at.x)]] };
     },
     ...(along === 'x' && { over: f }),
     spots: spotsFor(traced.paths, frame),
@@ -107,9 +110,9 @@ const pairs = (all: Path): Path[] => Array.from({ length: all.length / 2 }, (_, 
 
 /** Round numbers on the axis of the input. A gap in a function is nearly always at one of them. */
 function roundPlaces(frame: Frame, along: 'x' | 'y'): number[] {
-  const { window: w, kx, ky } = frame;
+  const { window: w, kx, ky, rough } = frame;
   const [from, to, k] = along === 'x' ? [w.x0, w.x1, kx] : [w.y0, w.y1, ky];
-  const { major, minor } = ticksFor(from, to, 40 / k);
+  const { major, minor } = ticksFor(from, to, (40 * rough) / k);
   return [...major, ...minor];
 }
 
@@ -202,11 +205,15 @@ function drawHoles(ctx: Ctx, holes: readonly number[], b: Brush): void {
 
 // ---------------------------------------------------------------- finding places
 
-/** The place on some lines that is closest to a point, and the input it belongs to. */
+/**
+ * The place on some lines that is closest to a point, and the input it belongs to. With `isKnown`
+ * only the places count that the lines were made from.
+ */
 export function nearest(
   { paths, times }: Pick<Traced, 'paths'> & Partial<Traced>,
   x: number,
-  y: number
+  y: number,
+  isKnown = false
 ): { at: Omit<Near, 'says'>; t: number } | null {
   let best: { at: Omit<Near, 'says'>; t: number } | null = null;
   let closest = Infinity;
@@ -216,7 +223,8 @@ export function nearest(
       const isLast = k + 3 >= p.length;
       const [bx, by] = isLast ? [ax, ay] : [p[k + 2], p[k + 3]];
       const long = (bx - ax) ** 2 + (by - ay) ** 2;
-      const part = long ? Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / long)) : 0;
+      const along = long ? Math.max(0, Math.min(1, ((x - ax) * (bx - ax) + (y - ay) * (by - ay)) / long)) : 0;
+      const part = isKnown ? Math.round(along) : along;
       const [px, py] = [ax + (bx - ax) * part, ay + (by - ay) * part];
       const off = Math.hypot(x - px, y - py);
       if (off >= closest) continue;

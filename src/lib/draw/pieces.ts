@@ -139,12 +139,12 @@ function* columns(
 const MOST_TERMS = 2000;
 
 /** All the terms of a sequence that can be seen, when nobody has said where it stops. */
-export function termsIn(view: ViewOf<'dots'>, { window: w }: Frame): Pick<ViewOf<'dots'>, 'x' | 'y'> {
+export function termsIn(view: ViewOf<'dots'>, { window: w, rough }: Frame): Pick<ViewOf<'dots'>, 'x' | 'y'> {
   const { along, axis, more } = view;
   if (!more) return view;
   const [start, end] = along === 'x' ? [w.x0, w.x1] : [w.y0, w.y1];
   const from = Math.max(axis.from, Math.floor(start));
-  const step = Math.max(1, Math.ceil((end - from) / MOST_TERMS));
+  const step = Math.max(1, Math.ceil(((end - from) * rough) / MOST_TERMS));
   const x = Float64Array.from({ length: Math.max(0, Math.floor((end - from) / step) + 2) }, (_, k) => from + k * step);
   return { x, y: x.map(more) };
 }

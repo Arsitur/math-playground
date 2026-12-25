@@ -21,6 +21,14 @@ export function wordsFor(
       return { say: 'Out of sight.', show };
     case 'nowhere':
       return { say: isEquation ? 'No solutions found.' : 'Undefined everywhere here.' };
+    case 'soon':
+      return { say: 'Still being drawn.' };
+    case 'partly':
+      return { say: 'Some of it takes too long to draw.' };
+    case 'roughly':
+      return { say: 'Drawn only roughly, the rest takes too long.' };
+    case 'never':
+      return { say: 'This takes too long to draw.' };
     default:
       return undefined;
   }

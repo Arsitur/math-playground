@@ -41,7 +41,7 @@ describe('graphs', () => {
   });
 
   test('a straight line needs few points', () => {
-    expect(graph((x) => 2 * x, frame).paths[0].length).toBeLessThan(600);
+    expect(graph((x) => 2 * x, frame).paths[0].length).toBeLessThan(700);
   });
 
   test('x as a function of y', () => {

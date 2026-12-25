@@ -1,4 +1,4 @@
-import type { Frame } from './frame';
+import { pace, type Frame } from './frame';
 
 /** An unbroken line in board units: x, y, x, y … Just x, y when it is a single point. */
 export type Path = number[];
@@ -18,6 +18,8 @@ const FLAT = 0.12;
 const DEEPEST = 8;
 /** Where to stop looking for the exact end of a line, as a part of everything that is drawn. */
 const FINEST = 1e-7;
+/** The same for a first idea of it, for every time that is coarser: about a tenth of a pixel. */
+const ROUGHLY = 1 / 4096;
 /** Coordinates beyond this many pixels are only "far away". */
 const FAR = 20_000;
 /** How often a function may be asked. More than any picture needs; a wild one stays rough. */
@@ -33,39 +35,47 @@ export function graph(
   along: 'x' | 'y' = 'x',
   places: readonly number[] = []
 ): Traced {
-  const { window, w, h, grain } = frame;
+  const { window, kx, ky, grain } = frame;
   const flat = along === 'x';
   const [from, to] = flat ? [window.x0, window.x1] : [window.y0, window.y1];
-  const n = Math.max(2, Math.ceil((flat ? w : h) / (STEP * grain)));
-  const inputs = Array.from({ length: n + 1 }, (_, i) => (i === n ? to : from + ((to - from) * i) / n));
-  const inside = places.filter((u) => u > from && u < to);
-  if (inside.length) {
-    inputs.push(...inside);
-    inputs.sort((a, b) => a - b);
-  }
+  const inputs = [from, ...inputsBetween(from, to, (STEP * grain) / (flat ? kx : ky)), to];
+  const others = places.filter((u) => u > from && u < to);
+  const all = Float64Array.from([...inputs, ...others]).sort();
   const at = flat
     ? (u: number): Spot => ({ t: u, x: frame.x(u), y: frame.y(f(u)) })
     : (u: number): Spot => ({ t: u, x: frame.x(f(u)), y: frame.y(u) });
-  return new Walk(at, frame, to - from).through(inputs);
+  return new Walk(at, frame, to - from).through(all.filter((u, i) => u !== all[i - 1]));
+}
+
+/** Inputs about `step` apart, without the two ends. They are the same whatever the ends are. */
+function inputsBetween(from: number, to: number, step: number): number[] {
+  const apart = pace(step);
+  const [first, last] = [Math.floor(from / apart) + 1, Math.ceil(to / apart) - 1];
+  return Array.from({ length: Math.max(0, last - first + 1) }, (_, i) => (first + i) * apart);
 }
 
 /** How many pieces a path is first cut into. */
 const PIECES = 160;
 
-/** The path of a point while `t` goes from one end of `domain` to the other. */
+/**
+ * The path of a point while `t` goes from one end of `domain` to the other. With `isPart` they are
+ * not its real ends, only where somebody has stopped looking.
+ */
 export function path(
   f: (t: number) => readonly number[],
   frame: Frame,
-  [from, to]: readonly [number, number]
+  [from, to]: readonly [number, number],
+  isPart = false
 ): Traced {
   if (!Number.isFinite(to - from)) return { paths: [], times: [], holes: [] };
   const at = (t: number): Spot => {
     const p = f(t);
     return { t, x: frame.x(p[0]), y: frame.y(p[1]) };
   };
-  const inputs = Array.from({ length: PIECES + 1 }, (_, i) =>
-    i === PIECES ? to : from + ((to - from) * i) / PIECES
-  );
+  const n = Math.ceil(PIECES / frame.rough);
+  const inputs = isPart
+    ? [from, ...inputsBetween(from, to, (to - from) / n), to]
+    : Array.from({ length: n + 1 }, (_, i) => (i === n ? to : from + ((to - from) * i) / n));
   return new Walk(at, frame, to - from).through(inputs);
 }
 
@@ -92,15 +102,21 @@ class Walk {
   private readonly flat: number;
   private readonly far: number;
   private readonly tiny: number;
+  /** How close to a jump: a number has more digits than anybody can see. */
+  private readonly least: number;
+  private readonly deepest: number;
 
   constructor(
     private readonly find: (t: number) => Spot,
     private readonly frame: Frame,
     span: number
   ) {
-    this.flat = FLAT * frame.grain;
-    this.far = FAR * frame.grain;
-    this.tiny = Math.abs(span) * FINEST;
+    const { grain, rough } = frame;
+    this.flat = FLAT * grain;
+    this.far = FAR * grain;
+    this.tiny = Math.abs(span) * (rough > 1 ? rough * ROUGHLY : FINEST);
+    this.least = rough > 1 ? this.tiny : this.tiny / 1000;
+    this.deepest = Math.max(2, Math.round(DEEPEST - Math.log2(rough)));
   }
 
   private at(t: number): Spot {
@@ -108,7 +124,7 @@ class Walk {
     return this.find(t);
   }
 
-  through(inputs: readonly number[]): Traced {
+  through(inputs: ArrayLike<number>): Traced {
     const share = MOST / inputs.length;
     let a = this.at(inputs[0]);
     if (isThere(a)) this.to(a);
@@ -148,7 +164,7 @@ class Walk {
     }
     const m = this.between(a, b, 0.5);
     if (!isThere(m)) {
-      if (depth >= DEEPEST) {
+      if (depth >= this.deepest) {
         this.lift();
         this.to(b);
         return;
@@ -159,7 +175,7 @@ class Walk {
     }
     if (this.room < 0 || this.isStraight(a, m, b) || this.isOutOfSight(a, m, b)) {
       this.to(b);
-    } else if (depth >= DEEPEST) {
+    } else if (depth >= this.deepest) {
       this.leap(a, b);
     } else {
       this.step(a, m, depth + 1);
@@ -203,7 +219,7 @@ class Walk {
       if (isThere(m)) inside = m;
       else outside = m.t;
     }
-    const deeper = Math.min(depth + 1, DEEPEST);
+    const deeper = Math.min(depth + 1, this.deepest);
     if (isEnd) {
       if (inside !== a) this.step(a, inside, deeper);
       this.end = inside;
@@ -216,11 +232,11 @@ class Walk {
     if (inside !== b) this.step(inside, b, deeper);
   }
 
-  /** Marks the hole when the line goes on right where it stopped. */
+  /** Marks the hole when the line goes on right where it stopped, as far as that is known. */
   private close(start: Spot): void {
     const { end } = this;
     this.end = null;
-    if (!end || Math.abs(start.t - end.t) > 4 * this.tiny) return;
+    if (!end || this.frame.rough > 1 || Math.abs(start.t - end.t) > 4 * this.tiny) return;
     if (Math.hypot(start.x - end.x, start.y - end.y) > this.frame.grain / 2) return;
     this.holes.push((start.x + end.x) / 2, (start.y + end.y) / 2);
   }
@@ -229,12 +245,12 @@ class Walk {
   private leap(a: Spot, b: Spot): void {
     const whole = Math.hypot(b.x - a.x, b.y - a.y);
     let [l, r] = [a, b];
-    while (Math.abs(r.t - l.t) > this.tiny / 1000) {
+    while (Math.abs(r.t - l.t) > this.least) {
       const m = this.between(l, r, 0.5);
       if (m.t === l.t || m.t === r.t) break;
       if (!isThere(m)) {
-        this.border(l, m, DEEPEST);
-        this.border(m, r, DEEPEST);
+        this.border(l, m, this.deepest);
+        this.border(m, r, this.deepest);
         if (r !== b) this.to(b);
         return;
       }

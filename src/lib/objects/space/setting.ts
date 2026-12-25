@@ -10,15 +10,30 @@ export interface Setting {
   room: Room;
   names: SpaceObject['names'];
   brush: Brush;
+  /** What its line is called, when it has a name. */
+  name?: string;
   as?: MathRow['as'];
   /** How far a map has moved space, from 0 to 1. */
   progress: number;
   /** Something is moving: rather soon than perfect. */
   quick: boolean;
-  /** Into how many pieces a surface is cut along each side. */
-  detail: number;
+  /** How many times coarser than it should be it is for now, while a better one is on its way. */
+  rough: number;
+  /** How many surfaces there are. Together they are made of about as many pieces as one alone. */
+  surfaces: number;
   /** The one surface there is. What has only two coordinates lies on it. */
   ground: Ground | null;
+}
+
+/** Into how many pieces a surface is cut along each side, at rest and while something moves. */
+const FINE = 128;
+const QUICK = 60;
+
+export function detailOf({ quick, rough, surfaces }: Pick<Setting, 'quick' | 'rough' | 'surfaces'>): number {
+  const share = Math.sqrt(Math.max(1, surfaces));
+  if (quick) return Math.max(20, Math.round(QUICK / share));
+  // a coarse one has some of the corners of a fine one
+  return (8 * Math.max(3, Math.round(FINE / share / 8))) / rough;
 }
 
 /**

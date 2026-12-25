@@ -114,16 +114,13 @@ function bent(
     const [u, v] = f(x, y);
     return [x + (u - x) * progress, y + (v - y) * progress];
   };
-  const grid = once((): Grid => {
-    const lines: Path[] = [];
-    const axes: Path[] = [];
-    const across = (from: number, to: number, k: number, line: (at: number) => Path[]) => {
-      for (const x of ticksFor(from, to, BENT_CELL / k).major) (x ? lines : axes).push(...line(x));
-    };
-    across(w.x0, w.x1, kx, (x) => path((t) => on(x, t), frame, [w.y0, w.y1]).paths);
-    across(w.y0, w.y1, ky, (y) => path((t) => on(t, y), frame, [w.x0, w.x1]).paths);
-    return { lines: toPath2D(lines), axes: toPath2D(axes) };
-  });
+  const [lines, axes]: [Path[], Path[]] = [[], []];
+  const across = (from: number, to: number, k: number, line: (at: number) => Path[]) => {
+    for (const x of ticksFor(from, to, (BENT_CELL * frame.rough) / k).major) (x ? lines : axes).push(...line(x));
+  };
+  across(w.x0, w.x1, kx, (x) => path((t) => on(x, t), frame, [w.y0, w.y1], true).paths);
+  across(w.y0, w.y1, ky, (y) => path((t) => on(t, y), frame, [w.x0, w.x1], true).paths);
+  const grid = once((): Grid => ({ lines: toPath2D(lines), axes: toPath2D(axes) }));
   return {
     line: (ctx, brush) => paintGrid(ctx, grid(), brush),
     near(x, y) {

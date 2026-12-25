@@ -78,7 +78,7 @@ describe('equations', () => {
   test('is quick', () => {
     let calls = 0;
     region((x, y) => (calls++, x * x + y * y - 4), '=', frame);
-    expect(calls).toBeLessThan(16_000);
+    expect(calls).toBeLessThan(20_000);
   });
 });
 

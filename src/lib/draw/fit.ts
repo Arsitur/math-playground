@@ -1,6 +1,7 @@
 import type { P, Shape } from '../math/value';
 import type { View, ViewOf } from '../math/world-types';
 import { region } from './contour';
+import { Hurry, scattered } from './hurry';
 import { Frame, type Window } from './frame';
 
 export type Span = readonly [from: number, to: number];
@@ -16,7 +17,8 @@ export interface Fitted {
 const USUAL: Span = [-5, 5];
 /** Space around what is shown, as a part of its size. */
 const AIR = 0.09;
-const SAMPLES = 240;
+/** Values that are looked at along a line. */
+const SAMPLES = 256;
 
 /** A range that grows with every number it meets. */
 export class Extent {
@@ -41,9 +43,11 @@ export class Extent {
  * board, when it does; `w` and `h` are the size of the plane.
  */
 export function fit(
-  views: readonly View[],
+  all: readonly View[],
   { w, h, known }: { w: number; h: number; known?: Span }
 ): Fitted {
+  const hurry = new Hurry();
+  const views = all.map((view) => hurry.around(view));
   const [x, y] = [new Extent(), new Extent()];
   let even = false;
   let isOpen = true;
@@ -80,18 +84,23 @@ export function fit(
           [view.y.from, view.y.to]
         ]);
         break;
-      case 'trace':
-        add(boxOfTrace(view));
-        even ||= isRound(view);
+      case 'trace': {
+        const box = boxOfTrace(view);
+        add(box);
+        even ||= isRound(box);
         break;
+      }
       case 'shapes':
         add(boxOfShapes(view));
         even = true;
         break;
-      case 'implicit':
+      case 'implicit': {
         even = true;
-        add(boxOfEdge(view));
+        const box = boxOfEdge(view);
+        // half of an equation says nothing about where the other half is
+        if (!hurry.isOver) add(box);
         break;
+      }
       case 'map':
         even = true;
         add(boxOfMap(view));
@@ -146,8 +155,7 @@ export function evened({ x0, x1, y0, y1 }: Window, w: number, h: number): Window
 
 /** How low and how high a function goes, without the ends of its poles, and with the axis when it is near. */
 function heightsOf(f: (u: number) => number, [from, to]: Span): Span {
-  const ys = Float64Array.from({ length: SAMPLES + 1 }, (_, k) => f(from + ((to - from) * k) / SAMPLES));
-  const span = steadyRange(ys);
+  const span = steadyRange(scattered(SAMPLES + 1, (k) => f(from + ((to - from) * k) / SAMPLES)));
   return span[1] >= span[0] ? withZero(span) : [-1, 1];
 }
 
@@ -169,19 +177,14 @@ export function steadyRange(values: ArrayLike<number>): Span {
 }
 
 function boxOfTrace({ f, domain: [from, to] }: ViewOf<'trace'>): [Span, Span] | undefined {
-  const [xs, ys]: [number[], number[]] = [[], []];
-  for (let k = 0; k <= SAMPLES; k++) {
-    const [x, y] = f(from + ((to - from) * k) / SAMPLES);
-    if (!Number.isFinite(x + y)) continue;
-    xs.push(x);
-    ys.push(y);
-  }
-  return xs.length ? [steadyRange(xs), steadyRange(ys)] : undefined;
+  const all = scattered(SAMPLES + 1, (k) => f(from + ((to - from) * k) / SAMPLES));
+  const places = all.filter(([x, y]) => Number.isFinite(x + y));
+  if (!places.length) return undefined;
+  return [steadyRange(places.map(([x]) => x)), steadyRange(places.map(([, y]) => y))];
 }
 
 /** Both coordinates go about as far: more likely the path of a point than a graph. */
-function isRound(view: ViewOf<'trace'>): boolean {
-  const box = boxOfTrace(view);
+function isRound(box: readonly [Span, Span] | undefined): boolean {
   if (!box) return false;
   const [wide, tall] = box.map(([a, b]) => b - a);
   return wide < 4 * tall && tall < 4 * wide;

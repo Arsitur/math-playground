@@ -23,10 +23,10 @@ const VEIL = { one: 0.4, many: 0.86 };
 const TEXT = 17;
 
 /** One shape, or many that make up something larger. */
-export function shapes(view: ViewOf<'shapes'>, setting: Setting, name?: string): Piece {
+export function shapes(view: ViewOf<'shapes'>, setting: Setting): Piece {
   const { n, at } = view;
   if (!n) return {};
-  const { brush, as } = setting;
+  const { brush, as, name } = setting;
   const course = as === undefined || as === 'line' ? courseOf(view) : null;
   if (course) {
     const places = course.map((p) => (p.every(Number.isFinite) ? placed(setting, p) : null));

@@ -5,22 +5,21 @@ import { once, type Picture, type Setting } from './picture';
 import { paintImage } from './pieces';
 import { ticksFor } from './ticks';
 
-/** Pixels between two places where the height is worked out. */
+/** Pixels between two places where the height is worked out, more or less, and while it moves. */
 const SPACING = 3;
-const ROUGH = 7;
+const ROUGH = 6;
 
 /** A number at every point, as a map: warm where it is high, with lines of equal height. */
 export function height({ f }: ViewOf<'height'>, setting: Setting): Picture {
   const { frame, names, as, quick } = setting;
-  const gap = (quick ? ROUGH : SPACING) * frame.grain;
-  const cols = Math.max(2, Math.ceil(frame.w / gap)) + 1;
-  const rows = Math.max(2, Math.ceil(frame.h / gap)) + 1;
-  const [dx, dy] = [frame.w / (cols - 1), frame.h / (rows - 1)];
-  const v = new Float64Array(cols * rows);
-  for (let r = 0; r < rows; r++) {
-    for (let c = 0; c < cols; c++) v[r * cols + c] = f(frame.u(c * dx), frame.v(r * dy));
-  }
-  const heights: Heights = { cols, rows, dx, dy, v };
+  const { us, vs } = frame.places((quick ? ROUGH : SPACING) * frame.grain);
+  // the first row is at the top
+  vs.reverse();
+  const [cols, rows] = [us.length, vs.length];
+  const [x, y] = [frame.x(us[0]), frame.y(vs[0])];
+  const [dx, dy] = [frame.x(us[1]) - x, frame.y(vs[1]) - y];
+  const v = Float64Array.from({ length: cols * rows }, (_, k) => f(us[k % cols], vs[Math.floor(k / cols)]));
+  const heights: Heights = { cols, rows, dx, dy, x, y, v };
   const scale = scaleFor(v);
   const lines = once(() => {
     if (!scale || scale.high === scale.low) return [];
@@ -43,8 +42,8 @@ export function height({ f }: ViewOf<'height'>, setting: Setting): Picture {
           image.data[4 * k + 2] = bytes[at + 2];
           image.data[4 * k + 3] = 255;
         }
-        // the first and the last value belong to the very edge, not to the middle of a pixel
-        paintImage(ctx, image, -dx / 2, -dy / 2, cols * dx, rows * dy, {
+        // a value belongs to the middle of its pixel
+        paintImage(ctx, image, x - dx / 2, y - dy / 2, cols * dx, rows * dy, {
           smooth: true,
           opacity: 0.8 * b.opacity
         });
@@ -61,13 +60,13 @@ export function height({ f }: ViewOf<'height'>, setting: Setting): Picture {
         ctx.globalAlpha = 1;
       }
     }),
-    near(x, y) {
-      const [u, w] = [frame.u(x), frame.v(y)];
+    near(px, py) {
+      const [u, w] = [frame.u(px), frame.v(py)];
       const value = f(u, w);
       if (Number.isNaN(value)) return null;
       return {
-        x,
-        y,
+        x: px,
+        y: py,
         off: Infinity,
         says: [[names[0], u], [names[1], w], [setting.name ?? 'value', value]]
       };

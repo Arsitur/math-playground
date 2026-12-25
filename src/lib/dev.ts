@@ -4,11 +4,13 @@ import { readObjects } from './board/validate';
 import { layoutOf } from './objects/net/layout';
 import { mathNode } from './objects/note/doc';
 import { fitPlane } from './objects/plane/fit';
+import { scenes } from './objects/plane/scene.svelte';
 import { windowOf } from './objects/plane/window';
 import { findKind, kindOf, register } from './objects/registry';
 import { newRow } from './objects/rows/rows';
 import { waysFor } from './objects/see';
 import { Lens, Room } from './objects/space/lens';
+import { scenes as spaces } from './objects/space/scene.svelte';
 import { theme } from './theme/theme.svelte';
 
 /**
@@ -33,6 +35,8 @@ export const playground = {
   newRow,
   readObjects,
   register,
+  scenes,
+  spaces,
   waysFor,
   windowOf
 };

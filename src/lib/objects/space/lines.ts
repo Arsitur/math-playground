@@ -30,36 +30,38 @@ const orNull = (p: V3): V3 | null => (isThere(p) ? p : null);
 
 /** The path of a point. */
 export function trace({ f, domain }: ViewOf<'trace'>, setting: Setting): Piece {
-  const { brush, quick } = setting;
+  const { brush, quick, rough } = setting;
   const pen = new Pen();
   const places = trail((t) => orNull(placed(setting, f(t))), domain[0], domain[1], {
-    parts: quick ? 80 : 240,
-    close: quick ? 0.004 : 0.0012
+    parts: quick ? 64 : 256,
+    close: quick ? 0.004 : 0.0012,
+    rough
   });
   pen.path(places, { ink: pack(brush.color, brush.opacity), width: brush.width });
   return pen.piece;
 }
 
 /** `z = f(x)`, standing on its axis. */
-export function curve({ along, f }: ViewOf<'curve'>, { room, brush, quick }: Setting): Piece {
+export function curve({ along, f }: ViewOf<'curve'>, { room, brush, quick, rough }: Setting): Piece {
   const at = over(room, along);
   const axis = along === 'x' ? 0 : 1;
   const pen = new Pen();
   const places = trail((u) => orNull(at(u, f(u))), room.out(axis, -1), room.out(axis, 1), {
-    parts: quick ? 80 : 200
+    parts: quick ? 64 : 256,
+    rough
   });
   pen.path(places, { ink: pack(brush.color, brush.opacity), width: brush.width });
   return pen.piece;
 }
 
 /** What an integral adds up, standing on its axis. */
-export function area({ along, f, from, to }: ViewOf<'area'>, { room, brush, quick }: Setting): Piece {
+export function area({ along, f, from, to }: ViewOf<'area'>, { room, brush, quick, rough }: Setting): Piece {
   const at = over(room, along);
   const axis = along === 'x' ? 0 : 1;
   // only the part of it that is in the box
   const [low, high] = [Math.max(Math.min(from, to), room.out(axis, -1)), Math.min(Math.max(from, to), room.out(axis, 1))];
   if (!(low < high)) return {};
-  const parts = quick ? 60 : 160;
+  const parts = (quick ? 64 : 128) / rough;
   const sheets = new Sheets();
   for (let k = 0; k < parts; k++) {
     const [u, v] = [low + ((high - low) * k) / parts, low + ((high - low) * (k + 1)) / parts];

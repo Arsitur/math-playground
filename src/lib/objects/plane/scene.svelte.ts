@@ -2,14 +2,17 @@ import { SvelteMap } from 'svelte/reactivity';
 import { board, live } from '../../board/current.svelte';
 import type { Color, MathRow, PlaneObject } from '../../board/types';
 import { ticksOf, type AxesLook } from '../../draw/axes';
+import type { Draft } from '../../draw/draft';
 import { Frame } from '../../draw/frame';
-import type { Brush, Ctx, Near, Picture } from '../../draw/picture';
-import { brushFor, chosen, paintPlane, pictureOf } from '../../draw/plane';
-import { best, sightOf, type Sight } from '../../draw/sight';
+import type { Brush, Ctx, Near, Picture, Setting } from '../../draw/picture';
+import { brushFor, chosen, paintPlane } from '../../draw/plane';
+import { sightOf, type Sight } from '../../draw/sight';
 import { ticksFor } from '../../draw/ticks';
 import type { Grip, View } from '../../math/world-types';
 import { theme } from '../../theme/theme.svelte';
 import { written } from '../show';
+import { sightIn, Studio, unfinishedIn } from '../studio.svelte';
+import { onPlane } from './craft';
 import { windowOf } from './window';
 
 /** One thing on a plane, ready to be painted. */
@@ -21,6 +24,8 @@ export interface Drawn {
   view: View;
   picture: Picture;
   brush: Brush;
+  /** What draws it, when that takes a while. */
+  draft?: Draft<Setting, Picture>;
 }
 
 /** What somebody points at. */
@@ -43,16 +48,10 @@ export interface Held {
   color: Color;
 }
 
-interface Made {
-  frame: Frame;
-  /** Everything else it depends on. */
-  key: string;
-  quick: boolean;
-  picture: Picture;
-}
-
 /** No finer than this many places on a plane, however close somebody looks (square root). */
 const FINEST = 1100;
+/** What is not up to date any more, while something better is on its way. */
+const PALE = 0.3;
 
 /** The planes that are on the page now, by their objects. Their panels ask them what can be seen. */
 export const scenes = new SvelteMap<string, Scene>();
@@ -60,8 +59,7 @@ export const scenes = new SvelteMap<string, Scene>();
 /** What is on a plane and where. Follows the plane, the math on it and the theme. */
 export class Scene {
   readonly #plane: () => PlaneObject;
-  /** Pictures are kept for as long as what they show stays the same. */
-  readonly #made = new WeakMap<View, Made>();
+  readonly #studio = new Studio<Setting, Picture>(onPlane, {});
 
   /** How far maps have moved the plane, from 0 to 1. */
   progress = $state(1);
@@ -101,10 +99,13 @@ export class Scene {
 
   /** Everything there is to paint, back to front. */
   readonly drawn = $derived.by((): Drawn[] => {
-    const all = this.#rows.flatMap((row) => (row.hidden ? [] : this.#draw(row)));
+    const all = this.#studio.open(this.#rows, () => this.#rows.flatMap((row) => (row.hidden ? [] : this.#draw(row))));
     const edges = all.filter(({ view }) => view.edge);
     return edges.length ? [...edges, ...all.filter(({ view }) => !view.edge)] : all;
   });
+
+  /** What is not as it should be on it: still being drawn, only drawn roughly, or not at all. */
+  readonly unfinished = $derived(unfinishedIn(this.drawn));
 
   /** There is a map on it, which can be played. */
   readonly moves = $derived(this.drawn.some(({ view }) => view.k === 'map'));
@@ -134,7 +135,12 @@ export class Scene {
   /** What can be seen of a row. Undefined when there is nothing to draw, or when it is hidden. */
   sight(row: string): Sight | undefined {
     const own = this.drawn.filter((drawn) => drawn.row.id === row);
-    return best(own.map(({ view, picture }) => sightOf(view, picture, this.frame, this.#names[1])));
+    return sightIn(own, ({ view, picture }) => sightOf(view, picture, this.frame, this.#names[1]));
+  }
+
+  /** Nobody looks at it any more. */
+  stop(): void {
+    this.#studio.stop();
   }
 
   /**
@@ -191,27 +197,17 @@ export class Scene {
     const name = live.read(row.id).parts.find((part) => part.name)?.name;
     const color = colorOf(row);
     const { width, opacity, chosen: isChosen } = row;
-    return views.map((view) => ({
-      row,
-      color,
-      name,
-      view,
-      picture: this.#picture(view, name, row.as),
-      brush: brushFor(theme.colors, color, { width, opacity, isChosen }, view.member)
-    }));
-  }
-
-  #picture(view: View, name: string | undefined, as: MathRow['as']): Picture {
     const { frame } = this;
-    const names = this.#names;
-    const progress = view.k === 'map' ? this.progress : 1;
     const quick = live.moving;
-    const key = [name, as, progress, ...names].join();
-    const known = this.#made.get(view);
-    if (known?.frame === frame && known.key === key && (quick || !known.quick)) return known.picture;
-    const picture = pictureOf(view, { frame, names, name, as, progress, quick });
-    this.#made.set(view, { frame, key, quick, picture });
-    return picture;
+    return views.map((view, i) => {
+      const progress = view.k === 'map' ? this.progress : 1;
+      const setting = { frame, names, name, as: row.as, progress, quick };
+      const key = [name, row.as, progress, ...names].join();
+      const { picture, draft, isOld } = this.#studio.show(view, row.id, i, setting, key);
+      const brush = brushFor(theme.colors, color, { width, opacity, isChosen }, view.member);
+      if (isOld) brush.opacity *= PALE;
+      return { row, color, name, view, picture, brush, draft };
+    });
   }
 }
 

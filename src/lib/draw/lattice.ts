@@ -1,8 +1,8 @@
-import type { Frame } from './frame';
+import { pace, type Frame } from './frame';
 
 /*
- * Nodes are a quarter of a pixel apart. A function is first asked in cells of 8 pixels, then where
- * it matters in squares of 2, and only where it ends in smaller ones.
+ * Nodes are about a quarter of a pixel apart. A function is first asked in cells of 8 pixels, then
+ * where it matters in squares of 2, and only where it ends in smaller ones.
  */
 export const UNIT = 0.25;
 export const CELL = 32;
@@ -29,10 +29,18 @@ const WAYS = [
 const NEAR = 0.02;
 const LEAST = Number.MIN_VALUE;
 
-/** A function of two numbers on a frame, asked at the nodes of a lattice, each of them once. */
+/**
+ * A function of two numbers on a frame, asked at the nodes of a lattice, each of them once. It
+ * reaches a little further than the frame, up to the next cell on every side.
+ */
 export class Lattice {
   readonly cols: number;
   readonly rows: number;
+  /** From one node to the next, in the units of the axes, and how many it is from 0 to the first. */
+  readonly #du: number;
+  readonly #dv: number;
+  readonly #left: number;
+  readonly #top: number;
   /** Values at the corners of the squares, and which of them are known. */
   readonly #values: Float64Array;
   readonly #known: Uint8Array;
@@ -49,9 +57,14 @@ export class Lattice {
     readonly frame: Frame,
     size: (x: number, y: number) => number = () => 1
   ) {
+    const { x0, x1, y0, y1 } = frame.window;
     const side = CELL * UNIT * frame.grain;
-    this.cols = Math.max(1, Math.round(frame.w / side)) * CELL;
-    this.rows = Math.max(1, Math.round(frame.h / side)) * CELL;
+    const [wide, high] = [pace(side / frame.kx), pace(side / frame.ky)];
+    const [left, top] = [Math.floor(x0 / wide), Math.ceil(y1 / high)];
+    this.cols = Math.max(1, Math.ceil(x1 / wide) - left) * CELL;
+    this.rows = Math.max(1, top - Math.floor(y0 / high)) * CELL;
+    [this.#du, this.#left] = [wide / CELL, left * CELL];
+    [this.#dv, this.#top] = [high / CELL, top * CELL];
     const nodes = (this.cols / SQUARE + 1) * (this.rows / SQUARE + 1);
     this.#values = new Float64Array(nodes);
     this.#known = new Uint8Array(nodes);
@@ -71,9 +84,9 @@ export class Lattice {
     all.sort((a, b) => Math.abs(b.v) - Math.abs(a.v));
     const [{ v, i, j }] = all;
     this.#crumb = CRUMB * Math.abs(v);
-    if (Math.abs(v) <= DUST * size(this.frame.u(this.x(i)), this.frame.v(this.y(j)))) {
+    if (Math.abs(v) <= DUST * size(this.u(i), this.v(j))) {
       const top = all.slice(0, 5);
-      const noises = top.filter(({ v, i, j }) => this.isNoise(this.x(i), this.y(j), v));
+      const noises = top.filter(({ v, i, j }) => this.#isNoise(this.u(i), this.v(j), v));
       if (noises.length > top.length / 2) this.#crumb = Infinity;
     }
     for (const { v, i, j } of all) if (Math.abs(v) <= this.#crumb) this.#known[this.#node(i, j)] = 0;
@@ -84,14 +97,27 @@ export class Lattice {
     return (j / SQUARE) * (this.cols / SQUARE + 1) + i / SQUARE;
   }
 
-  // ——— places, in board units from the corner of the frame ———
+  // ——— places, in the units of the axes, and in board units from the corner of the frame ———
+
+  u(i: number): number {
+    return (this.#left + i) * this.#du;
+  }
+
+  v(j: number): number {
+    return (this.#top - j) * this.#dv;
+  }
 
   x(i: number): number {
-    return (i / this.cols) * this.frame.w;
+    return this.frame.x(this.u(i));
   }
 
   y(j: number): number {
-    return (j / this.rows) * this.frame.h;
+    return this.frame.y(this.v(j));
+  }
+
+  /** So many board units away from a place, given in the units of the axes. */
+  #beside(u: number, v: number, [dx, dy]: readonly [number, number], far: number): readonly [number, number] {
+    return [u + (dx * far) / this.frame.kx, v - (dy * far) / this.frame.ky];
   }
 
   key(i: number, j: number): number {
@@ -117,37 +143,42 @@ export class Lattice {
   }
 
   #ask(i: number, j: number): number {
-    const [x, y] = [this.x(i), this.y(j)];
-    const v = this.clean(x, y);
+    const [u, v] = [this.u(i), this.v(j)];
+    const value = this.clean(u, v);
     // a node right on a place where it comes up to 0 and turns back: it is not above 0 at all
-    if (v === 0 && WAYS.every(([dx, dy]) => this.clean(x + NEAR * dx, y + NEAR * dy) < 0)) return -LEAST;
-    return v;
+    if (value === 0 && WAYS.every((way) => this.clean(...this.#beside(u, v, way, NEAR)) < 0)) return -LEAST;
+    return value;
   }
 
-  at(x: number, y: number): number {
-    const v = this.f(this.frame.u(x), this.frame.v(y));
-    return Number.isFinite(v) ? v : NaN;
+  /** What there is at a place, given in the units of the axes. */
+  of(u: number, v: number): number {
+    const value = this.f(u, v);
+    return Number.isFinite(value) ? value : NaN;
   }
 
   /** The same, and exactly 0 where only rounding is left. */
-  clean(x: number, y: number): number {
-    const v = this.at(x, y);
-    if (!(Math.abs(v) <= this.#crumb) || v === 0) return v;
-    return this.#crumb === Infinity || this.isNoise(x, y, v) ? 0 : v;
+  clean(u: number, v: number): number {
+    const value = this.of(u, v);
+    if (!(Math.abs(value) <= this.#crumb) || value === 0) return value;
+    return this.#crumb === Infinity || this.#isNoise(u, v, value) ? 0 : value;
+  }
+
+  /** What there is at a place, given in board units. */
+  at(x: number, y: number): number {
+    return this.of(this.frame.u(x), this.frame.v(y));
   }
 
   /** A step this small hardly changes a function. What was lost in rounding is different every time. */
-  isNoise(x: number, y: number, v: number): boolean {
+  #isNoise(u: number, v: number, value: number): boolean {
     const step = ASIDE * Math.max(this.frame.w, this.frame.h);
-    return WAYS.some(([dx, dy]) => Math.abs(this.at(x + dx * step, y + dy * step) - v) > 0.3 * Math.abs(v));
+    return WAYS.some((way) => Math.abs(this.of(...this.#beside(u, v, way, step)) - value) > 0.3 * Math.abs(value));
   }
 
   /** Whether both sides are the same all over some area, and not only along a line. */
   get isFlat(): boolean {
     const isZero = (i: number, j: number) => {
       if (this.value(i, j) !== 0) return false;
-      const [x, y] = [this.x(i), this.y(j)];
-      return WAYS.some(([dx, dy]) => this.clean(x + 0.4 * dx, y + 0.4 * dy) === 0);
+      return WAYS.some((way) => this.clean(...this.#beside(this.u(i), this.v(j), way, 0.4)) === 0);
     };
     const half = CELL / 2;
     for (let j = 0; j <= this.rows; j += CELL) {

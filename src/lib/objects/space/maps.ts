@@ -20,7 +20,7 @@ type Place = readonly number[];
  */
 export function moved(view: ViewOf<'map'>, setting: Setting): Piece {
   const { m, f, steps } = view;
-  const { progress, room, brush, quick } = setting;
+  const { progress, room, brush, quick, rough } = setting;
   const isFlat = (m ? m.rows : f(0.1, 0.2, 0.3).length) < 3;
   const n = isFlat ? 2 : 3;
 
@@ -57,7 +57,7 @@ export function moved(view: ViewOf<'map'>, setting: Setting): Piece {
     const isOnFloor = isFlat || (along !== 2 && still[2] === 0);
     const look = looks[isAxis ? 'axis' : isOnFloor ? 'floor' : 'wall'];
     if (square) pen.line(at(from), at(end), look);
-    else pen.path(trail((t) => orNull(at(t)), from, end, { parts: quick ? 12 : 32, close: 0.003 }), look);
+    else pen.path(trail((t) => orNull(at(t)), from, end, { parts: quick ? 16 : 32, close: 0.003, rough }), look);
   };
   for (const along of axes) {
     const others = axes.filter((k) => k !== along);

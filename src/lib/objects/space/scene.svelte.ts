@@ -2,6 +2,9 @@ import { SvelteMap } from 'svelte/reactivity';
 import { board, live } from '../../board/current.svelte';
 import type { Color, MathRow, Point, SpaceObject } from '../../board/types';
 import { mix } from '../../draw/colors';
+import type { Draft } from '../../draw/draft';
+import { memoryOf } from '../../draw/memory';
+import { Breath } from '../../draw/patience';
 import type { Ctx } from '../../draw/picture';
 import { brushFor } from '../../draw/plane';
 import { fontOf } from '../../draw/shapes';
@@ -10,18 +13,19 @@ import { ticksFor } from '../../draw/ticks';
 import type { Grip, View, ViewOf } from '../../math/world-types';
 import { theme } from '../../theme/theme.svelte';
 import { colorOf } from '../plane/scene.svelte';
+import { sightIn, Studio, unfinishedIn } from '../studio.svelte';
 import { axesOf, floorGrid, NAME, NUMBER, ticksAlong } from './axes';
 import type { Bundle, Ink, Shot } from './card/painter';
+import { faded } from './carried';
+import { inSpace } from './craft';
 import { Lens, Room, type V3 } from './lens';
 import { groundOf, shownOf } from './looks';
 import { pack, Pen, type Piece, type Word } from './model';
-import { alongRay, meetsBlock, meetsLevel, meetsSkin, onCurve, onShapes } from './near';
-import { better, pieceOf } from './pieces';
+import { alongRay, amongKnown, meetsBlock, meetsLevel, meetsSkin, onCurve, onShapes } from './near';
 import { placed, type Setting } from './setting';
 import { sightOf } from './sight';
 import { stage } from './stage.svelte';
 import { trail } from './trail';
-import { Workshop } from './workshop';
 
 /** One thing in a space, ready to be painted. */
 export interface Drawn {
@@ -31,6 +35,8 @@ export interface Drawn {
   name?: string;
   view: View;
   piece: Piece;
+  /** What draws it, when that takes a while. */
+  draft?: Draft<Setting, Piece>;
 }
 
 /** What somebody points at. */
@@ -67,15 +73,6 @@ export interface Mood {
   isBusy(): boolean;
 }
 
-interface Made {
-  /** Everything it depends on. */
-  key: string;
-  room: Room;
-  ground: Setting['ground'];
-  quick: boolean;
-  piece: Piece;
-}
-
 /** Close enough to a line or a point to mean it, in CSS pixels. */
 const REACH = 16;
 
@@ -87,9 +84,7 @@ function slopeAt(f: (u: number) => number, u: number, half: number): number {
 
 /** What lies on the one surface there is, when it has only two coordinates. */
 const LIES: ReadonlySet<View['k']> = new Set(['trace', 'shapes']);
-/** Into how many pieces a surface is cut along each side, at rest and while something moves. */
-const FINE = 128;
-const ROUGH = 60;
+const NOWHERE: V3 = [NaN, NaN, NaN];
 
 /** The spaces that are on the page now, by their objects. Their panels ask them what can be seen. */
 export const scenes = new SvelteMap<string, Scene>();
@@ -98,14 +93,12 @@ export const scenes = new SvelteMap<string, Scene>();
 export class Scene {
   readonly #space: () => SpaceObject;
   readonly #mood: Mood;
-  readonly #made = new WeakMap<View, Made>();
-  readonly #workshop = new Workshop();
+  readonly #studio = new Studio<Setting, Piece>(inSpace, {});
+  readonly #breath = new Breath();
   #bundle: Bundle | null = null;
 
   /** How far maps have moved space, from 0 to 1. */
   progress = $state(1);
-  /** Goes up when something looks better than before, although nothing has changed. */
-  #polished = $state(0);
   /** Where the pointer is, in board units from the corner of the space. */
   pointer = $state.raw<Point | null>(null);
   /** The point that is being dragged. */
@@ -145,20 +138,19 @@ export class Scene {
 
   readonly drawn = $derived.by((): Drawn[] => {
     const all = this.#shown.flatMap(({ views }) => views);
-    this.#workshop.only(new Set(all));
-    const surfaces = all.filter(({ k }) => k === 'height' || k === 'sheet').length;
-    return this.#shown.flatMap(({ row, views }) => {
-      const color = colorOf(row);
-      const name = live.read(row.id).parts.find((part) => part.name)?.name;
-      return views.map((view) => ({
-        row,
-        color,
-        name,
-        view,
-        piece: this.#piece(view, row, color, name, Math.max(1, surfaces))
-      }));
-    });
+    const surfaces = Math.max(1, all.filter(({ k }) => k === 'height' || k === 'sheet').length);
+    return this.#studio.open(this.#rows, () =>
+      this.#shown.flatMap(({ row, views }) => this.#draw(row, views, surfaces))
+    );
   });
+
+  /** What is not as it should be in it: still being drawn, only drawn roughly, or not at all. */
+  readonly unfinished = $derived(unfinishedIn(this.drawn));
+
+  /** The one surface takes long to work out. */
+  readonly #isGroundSlow = $derived(
+    this.drawn.some(({ view, draft }) => draft && view.k === 'height' && view.f === this.#ground)
+  );
 
   /** There is a map in it, which can be played. */
   readonly moves = $derived(this.drawn.some(({ view }) => view.k === 'map'));
@@ -183,12 +175,23 @@ export class Scene {
 
   /** What can be seen of a row. Undefined when there is nothing to draw, or when it is hidden. */
   sight(row: string): Sight | undefined {
-    return sightOf(this.drawn.filter((drawn) => drawn.row.id === row), this.room);
+    const own = this.drawn.filter((drawn) => drawn.row.id === row);
+    return sightIn(own, ({ view, piece }) => sightOf(view, piece, this.room));
   }
 
   /** Where something is that has two or three coordinates. */
   place(p: readonly number[], as?: MathRow['as']): V3 {
-    return placed({ room: this.room, ground: this.#ground, as }, p);
+    const { room } = this;
+    const ground = this.#ground;
+    return placed({ room, ground: ground && this.#isGroundSlow ? memoryOf(ground, NaN).more : ground, as }, p);
+  }
+
+  /** The same for one of many, all of which are drawn: nowhere when that takes long and is not known yet. */
+  #known(p: readonly number[], as?: MathRow['as']): V3 {
+    const ground = this.#ground;
+    if (!ground || !this.#isGroundSlow || p.length > 2 || as === 'floor') return this.place(p, as);
+    const z = memoryOf(ground, NaN).known(p[0], p[1]);
+    return z === undefined ? NOWHERE : placed({ room: this.room, ground: () => z }, p);
   }
 
   readonly hit = $derived.by((): Hit | null => {
@@ -234,14 +237,18 @@ export class Scene {
     let least = reach;
     const isHidden = (at: V3) => first < Infinity && lens.project(at)[2] < lens.project(alongRay(ray, first))[2] - 0.03;
     for (const drawn of this.drawn) {
-      const { view, row } = drawn;
+      const { view, row, draft } = drawn;
       if (view.k === 'trace') {
-        const found = onCurve((t) => this.place(view.f(t), row.as), view.domain, lens, x, y);
+        const known = draft && memoryOf<readonly number[]>(view.f, NOWHERE);
+        const f = known ? known.one : view.f;
+        const found = known
+          ? amongKnown(known.all(), (p) => this.#known(p, row.as), lens, x, y)
+          : onCurve((t) => this.place(f(t), row.as), view.domain, lens, x, y);
         if (!found || found.off > least || isHidden(found.at)) continue;
         least = found.off;
-        hit = { drawn, at: found.at, says: [[view.name, found.what], ...this.#coordinates(view.f(found.what))] };
+        hit = { drawn, at: found.at, says: [[view.name, found.what], ...this.#coordinates(f(found.what))] };
       } else if (view.k === 'shapes') {
-        const found = onShapes(view, (p) => this.place(p, row.as), lens, x, y);
+        const found = onShapes(view, (p) => this.#known(p, row.as), lens, x, y);
         if (!found || found.off > least || isHidden(found.at)) continue;
         least = found.off;
         const [axis] = view.axes;
@@ -254,10 +261,13 @@ export class Scene {
     const flat = hit ? undefined : this.drawn.find(({ view }) => view.k === 'field');
     const at = flat && meetsLevel(ray, room.base[2]);
     if (flat && at) {
-      const f = (flat.view as ViewOf<'field'>).f(room.out(0, at[0]), room.out(1, at[1]));
-      const strength = Math.hypot(...f);
-      if (f.length === 2 && Number.isFinite(strength)) {
-        return { drawn: flat, at, says: [...this.#coordinates(f), ['length', strength]] };
+      const { f } = flat.view as ViewOf<'field'>;
+      const [x, y] = [room.out(0, at[0]), room.out(1, at[1])];
+      const slowly = () => this.#breath.ask(() => memoryOf<readonly number[]>(f, NOWHERE).more(x, y), () => NOWHERE);
+      const arrow = flat.draft ? slowly() : f(x, y);
+      const strength = Math.hypot(...arrow);
+      if (arrow.length === 2 && Number.isFinite(strength)) {
+        return { drawn: flat, at, says: [...this.#coordinates(arrow), ['length', strength]] };
       }
     }
     return hit;
@@ -265,24 +275,24 @@ export class Scene {
 
   #onSurface(drawn: Drawn, at: V3): Hit {
     const { room } = this;
-    const { view, name } = drawn;
+    const { view, name, draft } = drawn;
     const names = this.#names;
     if (view.k !== 'height') return { drawn, at, says: this.#coordinates(room.numbers(at)) };
     const { f } = view;
     // at round numbers: nobody wants to know what happens at 1.98374
     const [x, y] = [0, 1].map((k) => this.round(room.out(k, at[k]), k, at));
-    const z = f(x, y);
+    const z = draft ? this.#breath.ask(() => memoryOf(f, NaN).more(x, y), () => NaN) : f(x, y);
     if (!Number.isFinite(z)) return { drawn, at, says: this.#coordinates(room.numbers(at)) };
     const says: [string, number][] = [
       [names[0], x],
       [names[1], y]
     ];
-    if (this.#mood.isInside()) {
+    if (this.#mood.isInside() && !draft) {
       const slopes = [0, 1].map((k) => slopeAt((u) => (k ? f(x, u) : f(u, y)), k ? y : x, room.half[k]));
       slopes.forEach((slope, k) => Number.isFinite(slope) && says.push([`slope along ${names[k]}`, slope]));
     }
     says.push([name ?? names[2], z]);
-    return { drawn, at: room.place([x, y, z]), says, on: f };
+    return { drawn, at: room.place([x, y, z]), says, on: draft ? undefined : f };
   }
 
   #onColumn(drawn: Drawn, { x, y, h }: ViewOf<'cells'>, at: V3): Hit {
@@ -345,7 +355,7 @@ export class Scene {
           const p = along ? room.place([x, u, on(x, u)]) : room.place([u, y, on(u, y)]);
           return Number.isFinite(p[2]) ? p : null;
         };
-        pen.path(trail(course, room.out(along, -1), room.out(along, 1), { parts: 60 }), look);
+        pen.path(trail(course, room.out(along, -1), room.out(along, 1), { parts: 64 }), look);
       }
     }
     pen.dot(at, pack(colors.paper), 6.5);
@@ -396,9 +406,9 @@ export class Scene {
     this.#bundle.paint(ctx as CanvasRenderingContext2D, this.#shot(ctx));
   };
 
-  /** Gives back what the card holds for it. */
+  /** Nobody looks at it any more: gives back what the card holds for it. */
   free(): void {
-    this.#workshop.stop();
+    this.#studio.stop();
     this.#bundle?.free();
     this.#bundle = null;
   }
@@ -424,44 +434,22 @@ export class Scene {
     };
   }
 
-  #piece(view: View, row: MathRow, color: Color, name: string | undefined, surfaces: number): Piece {
+  #draw(row: MathRow, views: readonly View[], surfaces: number): Drawn[] {
     const { room } = this;
     const names = this.#names;
-    const quick = live.moving;
-    const progress = view.k === 'map' ? this.progress : 1;
-    const ground = LIES.has(view.k) ? this.#ground : null;
-    if (view.k === 'solid') void this.#polished;
+    const color = colorOf(row);
+    const name = live.read(row.id).parts.find((part) => part.name)?.name;
     const { width, opacity, chosen, as } = row;
-    const key = [color, theme.name, width, opacity, chosen, as, name, progress, surfaces, ...names].join();
-    const known = this.#made.get(view);
-    if (
-      known?.key === key &&
-      known.room === room &&
-      known.ground === ground &&
-      (quick || !known.quick)
-    ) {
-      return known.piece;
-    }
-    const setting: Setting = {
-      room,
-      names,
-      brush: brushFor(theme.colors, color, { width, opacity, isChosen: chosen }, view.member),
-      as,
-      progress,
-      quick,
-      detail: Math.max(20, Math.round((quick ? ROUGH : FINE) / Math.sqrt(surfaces))),
-      ground
-    };
-    const piece = pieceOf(view, setting, name);
-    this.#made.set(view, { key, room, ground, quick, piece });
-    const work = better(view, setting);
-    if (work) {
-      this.#workshop.begin(view, work, (piece) => {
-        this.#made.set(view, { key, room, ground, quick, piece });
-        this.#polished++;
-      });
-    }
-    return piece;
+    const quick = live.moving;
+    return views.map((view, i) => {
+      const progress = view.k === 'map' ? this.progress : 1;
+      const brush = brushFor(theme.colors, color, { width, opacity, isChosen: chosen }, view.member);
+      const ground = LIES.has(view.k) ? this.#ground : null;
+      const setting = { room, names, name, as, brush, progress, quick, rough: 1, surfaces, ground };
+      const key = [color, theme.name, width, opacity, chosen, as, name, progress, surfaces, ...names].join();
+      const { picture, draft, isOld } = this.#studio.show(view, row.id, i, setting, key);
+      return { row, color, name, view, piece: isOld ? faded(picture) : picture, draft };
+    });
   }
 }
 

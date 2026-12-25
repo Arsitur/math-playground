@@ -70,6 +70,13 @@ export function meetsLevel(ray: Ray, height: number): V3 | null {
 
 const SAMPLES = 400;
 
+/** How far from a pointer a place is on the picture. */
+function offFrom(at: V3, lens: Lens, x: number, y: number): number {
+  if (!at.every((u) => Math.abs(u) <= 1 + 1e-6)) return Infinity;
+  const [px, py] = lens.project(at);
+  return Math.hypot(px - x, py - y);
+}
+
 /** The place on a curve that is closest on the picture. `what` is where on its way it is. */
 export function onCurve(
   place: (t: number) => V3,
@@ -78,12 +85,7 @@ export function onCurve(
   x: number,
   y: number
 ): Found<number> | null {
-  const off = (t: number): number => {
-    const at = place(t);
-    if (!at.every((u) => Math.abs(u) <= 1 + 1e-6)) return Infinity;
-    const [px, py] = lens.project(at);
-    return Math.hypot(px - x, py - y);
-  };
+  const off = (t: number): number => offFrom(place(t), lens, x, y);
   const step = (to - from) / SAMPLES;
   let [best, least] = [NaN, Infinity];
   for (let k = 0; k <= SAMPLES; k++) {
@@ -101,6 +103,23 @@ export function onCurve(
   const t = (a + b) / 2;
   const isBetter = off(t) <= least;
   return { at: place(isBetter ? t : best), off: Math.min(off(t), least), what: isBetter ? t : best };
+}
+
+/** The same for a curve whose places take long to work out: the closest of those that are known. */
+export function amongKnown(
+  all: Iterable<readonly [t: number, p: readonly number[]]>,
+  place: (p: readonly number[]) => V3,
+  lens: Lens,
+  x: number,
+  y: number
+): Found<number> | null {
+  let best: Found<number> | null = null;
+  for (const [t, p] of all) {
+    const at = place(p);
+    const off = offFrom(at, lens, x, y);
+    if (off < (best?.off ?? Infinity)) best = { at, off, what: t };
+  }
+  return best;
 }
 
 /** More of them than this are not looked at one by one. */
@@ -139,9 +158,7 @@ export function onShapes(
       const p = middleOf(shape);
       if (!p) continue;
       const u = place(p);
-      if (!u.every((c) => Math.abs(c) <= 1 + 1e-6)) continue;
-      const [px, py] = lens.project(u);
-      const off = Math.hypot(px - x, py - y);
+      const off = offFrom(u, lens, x, y);
       if (off < (best?.off ?? Infinity)) best = { at: u, off, what: { i, shape, p } };
     }
   }

@@ -18,6 +18,8 @@ export interface Weave {
   net: readonly [s: Thread, t: Thread, height: Thread];
   /** Rather soon than perfect. */
   quick?: boolean;
+  /** Only a first idea of it, from as few places as possible. */
+  coarse?: boolean;
 }
 
 /** Corners and triangles of a surface that is being made. */
@@ -111,12 +113,24 @@ const SUSPICIOUS = 0.3;
 /** Closer than that they still may, when their own neighbours are so much closer together. */
 const NOTICED = 0.03;
 const TIMES = 3;
+/** Between two places on the way that are closer than this it goes straight. */
+const STRAIGHT = 0.25;
+
+/**
+ * An edge is halved at least and at most so many times to find where the surface leaves the box or
+ * ends, and so many times to find out whether it jumps.
+ */
+const ROUNDS = {
+  fine: { least: 4, most: 16, jump: 34 },
+  quick: { least: 2, most: 9, jump: 34 },
+  coarse: { least: 0, most: 5, jump: 5 }
+};
 
 /**
  * Makes triangles out of a surface. Where it leaves the box or ends, it is cut off exactly there,
  * and where it jumps there is a gap: a steep place has no hole, and a pole gets no wall.
  */
-export function drape(cloth: Cloth, { cols, rows, net, quick = false }: Weave): Skin {
+export function drape(cloth: Cloth, { cols, rows, net, quick = false, coarse = false }: Weave): Skin {
   const wide = cols + 1;
   const nodes = wide * (rows + 1);
   const seam = new Seam(nodes + 8 * (cols + rows));
@@ -125,6 +139,8 @@ export function drape(cloth: Cloth, { cols, rows, net, quick = false }: Weave): 
   const ids = new Int32Array(nodes).fill(-1);
   const here = new Float64Array(3);
   const [ds, dt] = [1 / cols, 1 / rows];
+  // with large steps neighbours are far apart anyway
+  const suspicious = coarse ? 3 * SUSPICIOUS : SUSPICIOUS;
 
   for (let j = 0, node = 0; j <= rows; j++) {
     for (let i = 0; i <= cols; i++, node++) {
@@ -152,7 +168,7 @@ export function drape(cloth: Cloth, { cols, rows, net, quick = false }: Weave): 
     to[0] = at[q] - at[p];
     to[1] = at[q + 1] - at[p + 1];
     to[2] = at[q + 2] - at[p + 2];
-    if (!(longest(to) < SUSPICIOUS)) return false;
+    if (!(longest(to) < suspicious)) return false;
     if (last < 2 || !(isFirst || isLast)) return true;
     // at an end, as a parabola through three of them would go on
     const far = isFirst ? node + 2 * step : node - 2 * step;
@@ -211,20 +227,40 @@ export function drape(cloth: Cloth, { cols, rows, net, quick = false }: Weave): 
   /** For edges that are cut: the last corner before the gap, and the first one after it. */
   const cuts = new Map<number, readonly [before: number, after: number]>();
   const place = new Float64Array(3);
-  const rounds = quick ? 9 : 16;
+  const rounds = ROUNDS[coarse ? 'coarse' : quick ? 'quick' : 'fine'];
 
-  /** The place of an edge where it leaves the box, coming from `a`, which is inside. */
-  function last(s0: number, t0: number, s1: number, t1: number, a: number, b: number): number {
-    for (let k = 0; k < rounds; k++) {
+  /**
+   * The place of an edge where it leaves the box, coming from `a`, which is inside. `node`: one
+   * that is close, for whoever has no time to look which way is up right there.
+   */
+  function last(s0: number, t0: number, s1: number, t1: number, a: number, b: number, node: number): number {
+    const at = (m: number, to: Float64Array) => cloth(s0 + (s1 - s0) * m, t0 + (t1 - t0) * m, to);
+    at(a, near1);
+    at(b, near2);
+    const isStraight = () => distance(near1, near2) < STRAIGHT;
+    for (let k = 0; k < rounds.most && !(k >= rounds.least && isStraight()); k++) {
       const m = (a + b) / 2;
-      cloth(s0 + (s1 - s0) * m, t0 + (t1 - t0) * m, place);
-      if (whereabouts(place)) b = m;
-      else a = m;
+      at(m, place);
+      if (whereabouts(place)) {
+        b = m;
+        near2.set(place);
+      } else {
+        a = m;
+        near1.set(place);
+      }
     }
-    const [s, t] = [s0 + (s1 - s0) * a, t0 + (t1 - t0) * a];
-    cloth(s, t, place);
-    here.set(place);
-    return corner(here, s, t);
+    // the rest of the way is as good as straight, so it leaves the box right where the line does
+    let part = 0;
+    if (isStraight()) {
+      part = 1;
+      for (let c = 0; c < 3; c++) {
+        const side = Math.sign(near2[c]);
+        if (side * near2[c] > 1) part = Math.min(part, (side - near1[c]) / (near2[c] - near1[c]));
+      }
+    }
+    for (let c = 0; c < 3; c++) here[c] = near1[c] + (near2[c] - near1[c]) * part || near1[c];
+    const m = a + (b - a) * part;
+    return corner(here, s0 + (s1 - s0) * m, t0 + (t1 - t0) * m, coarse ? node : -1);
   }
 
   /** Whether it jumps between two places. Halving a steep place makes it flat, a jump stays. */
@@ -233,7 +269,7 @@ export function drape(cloth: Cloth, { cols, rows, net, quick = false }: Weave): 
     cloth(s0, t0, near1);
     cloth(s1, t1, near2);
     const start = distance(near1, near2);
-    for (let k = 0; k < 34; k++) {
+    for (let k = 0; k < rounds.jump; k++) {
       const m = (a + b) / 2;
       cloth(s0 + (s1 - s0) * m, t0 + (t1 - t0) * m, place);
       if (!Number.isFinite(place[0] + place[1] + place[2])) return [a, b];
@@ -260,18 +296,18 @@ export function drape(cloth: Cloth, { cols, rows, net, quick = false }: Weave): 
       cloth(s0 + (s1 - s0) * t, t0 + (t1 - t0) * t, place);
       return whereabouts(place) === 0;
     };
-    const from = (a: number, b: number) => last(s0, t0, s1, t1, a, b);
+    const from = (a: number, b: number, node = -1) => last(s0, t0, s1, t1, a, b, node);
     if (!codes[a] && !codes[b]) {
       const gap = tear(s0, t0, s1, t1);
       if (!gap) return null;
-      const at = (t: number, end: number) => {
-        if (!inside(t)) return from(end, t);
+      const at = (t: number, end: number, node: number) => {
+        if (!inside(t)) return from(end, t, node);
         here.set(place);
-        return corner(here, s0 + (s1 - s0) * t, t0 + (t1 - t0) * t);
+        return corner(here, s0 + (s1 - s0) * t, t0 + (t1 - t0) * t, coarse ? node : -1);
       };
-      found = [at(gap[0], 0), at(gap[1], 1)];
-    } else if (!codes[a]) found = [from(0, 1), -1];
-    else if (!codes[b]) found = [-1, from(1, 0)];
+      found = [at(gap[0], 0, a), at(gap[1], 1, b)];
+    } else if (!codes[a]) found = [from(0, 1, a), -1];
+    else if (!codes[b]) found = [-1, from(1, 0, b)];
     else {
       // it comes from beyond one side and leaves on the other: what is in between can be seen
       let [low, high] = [0, 1];
@@ -312,7 +348,7 @@ export function drape(cloth: Cloth, { cols, rows, net, quick = false }: Weave): 
     if (codes[a] || codes[b]) return;
     const d = lengths[edge];
     if (d >= NOTICED) {
-      if (d >= SUSPICIOUS) return;
+      if (d >= suspicious) return;
       const before = k ? lengths[edge - step] : 0;
       const after = k < last - 1 ? lengths[edge + step] : 0;
       if (d > TIMES * (before > after ? before : after)) return;

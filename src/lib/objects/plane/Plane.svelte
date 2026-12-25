@@ -13,6 +13,7 @@ and pulled longer along one of its axes.
   import { theme } from '../../theme/theme.svelte';
   import Mover from '../Mover.svelte';
   import Readout from '../Readout.svelte';
+  import Unfinished from '../Unfinished.svelte';
   import { Explorer } from './explorer';
   import Labels from './Labels.svelte';
   import { pointing } from './pointing.svelte';
@@ -175,7 +176,10 @@ and pulled longer along one of its axes.
     taken = false;
     grip = null;
   });
-  onDestroy(() => explorer.stop());
+  onDestroy(() => {
+    explorer.stop();
+    scene.stop();
+  });
 
   // ——— painting what is pointed at ———
 
@@ -245,6 +249,7 @@ and pulled longer along one of its axes.
   {#if scene.moves && (over || inside || selected || scene.progress < 1)}
     <Mover progress={scene.progress} steps={scene.steps} onprogress={(p) => (scene.progress = p)} />
   {/if}
+  <Unfinished what={scene.unfinished} />
 </div>
 
 <style>

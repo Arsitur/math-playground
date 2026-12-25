@@ -6,9 +6,7 @@ import type { ViewOf } from '../../math/world-types';
 import { drape, NO_THREAD, type Cloth, type Thread } from './drape';
 import type { Room, V3 } from './lens';
 import { dyed, pack, Pen, type Dyed, type Piece, type Skin } from './model';
-import type { Setting } from './setting';
-import { solid } from './solid';
-import { touchingIn } from './touching';
+import { detailOf, type Setting } from './setting';
 
 /** How much of what is behind a surface it hides. */
 export const VEIL = 0.86;
@@ -41,7 +39,8 @@ const throughout = (room: Room, axis: number, step?: number): Thread => {
 
 /** `z = f(x, y)`: a surface over the floor. */
 export function height({ f }: ViewOf<'height'>, setting: Setting): Piece {
-  const { room, detail, quick, as } = setting;
+  const { room, as, quick } = setting;
+  const detail = detailOf(setting);
   const { mid, half } = room;
   const cloth: Cloth = (s, t, to) => {
     const [u, v] = [2 * s - 1, 2 * t - 1];
@@ -57,7 +56,8 @@ export function height({ f }: ViewOf<'height'>, setting: Setting): Piece {
     net: hasLevels
       ? [NO_THREAD, NO_THREAD, throughout(room, 2, step)]
       : [across(room, 0), across(room, 1), NO_THREAD],
-    quick
+    quick,
+    coarse: setting.rough > 1
   });
   const skins = [clothed(skin, setting, hasLevels ? LEVELS : NET)];
   return hasLevels ? { skins, ...floorLevels(f, setting, step) } : { skins };
@@ -65,7 +65,8 @@ export function height({ f }: ViewOf<'height'>, setting: Setting): Piece {
 
 /** A surface that two numbers draw. */
 export function sheet({ f, u, v }: ViewOf<'sheet'>, setting: Setting): Piece {
-  const { room, detail, quick } = setting;
+  const { room, quick } = setting;
+  const detail = detailOf(setting);
   const { mid, half } = room;
   const [wide, high] = [u[1] - u[0], v[1] - v[0]];
   const cloth: Cloth = (s, t, to) => {
@@ -76,22 +77,21 @@ export function sheet({ f, u, v }: ViewOf<'sheet'>, setting: Setting): Piece {
     cols: detail,
     rows: detail,
     net: [threadOver(u[0], wide, partStep(wide)), threadOver(v[0], high, partStep(high)), NO_THREAD],
-    quick
+    quick,
+    coarse: setting.rough > 1
   });
   return { skins: [clothed(skin, setting, NET)] };
 }
 
-/**
- * Where both sides of an equation are the same, or everything inside. It takes a while, so it comes
- * in slices: `parts` is how many little cubes there are along each side of the box.
- */
-export function* body({ f, op }: ViewOf<'solid'>, setting: Setting, parts: number): Generator<undefined, Piece> {
-  const { room, brush, quick } = setting;
-  // three kinds of lines instead of two: fewer of each
+/** The lines on the surface of a body: three kinds instead of two, so there are fewer of each. */
+export function netOver(room: Room): readonly [Thread, Thread, Thread] {
   const [a, b, c] = [0, 1, 2].map((axis) => throughout(room, axis, netStep(room, axis, 8)));
-  const net = [a, b, c] as const;
-  const skin = yield* solid({ f, op }, room, parts, net, quick);
-  const { points } = touchingIn({ f, op }, room);
+  return [a, b, c];
+}
+
+/** The surface of a body, and the points where both sides of its equation only touch. */
+export function dressed(skin: Skin, points: readonly V3[], setting: Setting): Piece {
+  const { brush } = setting;
   const pen = new Pen();
   for (const at of points) pen.dot(at, pack(brush.color, brush.opacity), 2.2 * brush.width);
   return {
@@ -137,13 +137,14 @@ const levelStep = (room: Room): number => netStep(room, 2, 12);
 
 /** The same level lines on the floor: a map of the surface above it. */
 function floorLevels(f: (x: number, y: number) => number, setting: Setting, step: number): Piece {
-  const { room, detail, brush } = setting;
-  const parts = Math.min(detail, 96);
+  const { room, brush } = setting;
+  // the corners of the surface, once more
+  const parts = detailOf(setting);
   const nodes = parts + 1;
   const v = new Float64Array(nodes * nodes);
   for (let j = 0, node = 0; j < nodes; j++) {
-    const y = room.out(1, (2 * j) / parts - 1);
-    for (let i = 0; i < nodes; i++, node++) v[node] = f(room.out(0, (2 * i) / parts - 1), y);
+    const y = room.out(1, 2 * (j * (1 / parts)) - 1);
+    for (let i = 0; i < nodes; i++, node++) v[node] = f(room.out(0, 2 * (i * (1 / parts)) - 1), y);
   }
   const pen = new Pen();
   const look = { ink: pack(brush.color, 0.75 * brush.opacity), width: 1.25 };

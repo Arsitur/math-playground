@@ -7,7 +7,7 @@ import { finish, solid } from '../../../src/lib/objects/space/solid';
 const room = new Room({ x: [-2, 2], y: [-2, 2], z: [-2, 2] }, true);
 type F = (x: number, y: number, z: number) => number;
 const made = (f: F, op: Relation = '=', parts = 24, quick = false) =>
-  finish(solid({ f, op }, room, parts, undefined, quick));
+  finish(solid({ f, op }, room, parts, { quick }));
 
 const corners = ({ at }: Skin) =>
   Array.from({ length: at.length / 3 }, (_, i) => [...at.subarray(3 * i, 3 * i + 3)].map((u) => 2 * u));
@@ -132,11 +132,19 @@ describe('working in slices', () => {
     let calls = 0;
     let most = 0;
     let last = 0;
-    const work = solid({ f: (x, y, z) => (calls++, ball(x, y, z)), op: '<' }, room, 48);
-    while (!work.next().done) {
+    let slices = 0;
+    // somebody whose time is always over
+    const isOver = () => true;
+    const work = solid({ f: (x, y, z) => (calls++, ball(x, y, z)), op: '<' }, room, 48, { isOver });
+    let step = work.next();
+    for (; !step.done; step = work.next()) {
       most = Math.max(most, calls - last);
       last = calls;
+      slices++;
     }
-    expect(most).toBeLessThan(3000);
+    expect(slices).toBeGreaterThan(49 ** 3);
+    expect(most).toBeLessThan(300);
+    // and in the end it is the same
+    expect(step.value).toEqual(made(ball, '<', 48));
   });
 });

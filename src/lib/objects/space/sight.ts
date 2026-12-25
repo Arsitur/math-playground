@@ -1,23 +1,20 @@
-import { best, type Sight } from '../../draw/sight';
+import { Hurry } from '../../draw/hurry';
+import type { Sight } from '../../draw/sight';
 import type { View } from '../../math/world-types';
 import type { Room } from './lens';
 import type { Piece } from './model';
 import { boxOf } from './range';
-import { touchingIn } from './touching';
 
 /** Whether there is anything in a picture. What is outside of the box has been cut off already. */
-const isSeen = ({ skins = [], strokes, dots, blocks }: Piece): boolean =>
+export const isSeen = ({ skins = [], strokes, dots, blocks }: Piece): boolean =>
   skins.some(({ skin }) => skin.index.length > 0) || !!strokes?.n || !!dots?.n || !!blocks?.n;
 
-/** What can be seen of some views that belong together. Undefined when there are none. */
-export const sightOf = (all: readonly { view: View; piece: Piece }[], room: Room): Sight | undefined =>
-  best(
-    all.map(({ view, piece }) => {
-      if (isSeen(piece)) return 'seen';
-      if (view.k === 'solid' && touchingIn(view, room).isMore) return 'thin';
-      return isAnywhere(view, room) ? 'outside' : 'nowhere';
-    })
-  );
+/** What can be seen of a view with this picture. */
+export const sightOf = (view: View, piece: Piece, room: Room): Sight => (isSeen(piece) ? 'seen' : seenOf(view, room));
+
+/** The same when there is nothing in its picture. */
+export const seenOf = (view: View, room: Room): Sight =>
+  isAnywhere(new Hurry().around(view), room) ? 'outside' : 'nowhere';
 
 const PARTS = 24;
 

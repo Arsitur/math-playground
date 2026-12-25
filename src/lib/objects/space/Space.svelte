@@ -11,6 +11,7 @@ in the hand, and the wheel or two fingers come closer.
   import type { Point, SpaceObject } from '../../board/types';
   import Mover from '../Mover.svelte';
   import Readout from '../Readout.svelte';
+  import Unfinished from '../Unfinished.svelte';
   import { Explorer } from './explorer';
   import Points from './Points.svelte';
   import { Scene, scenes } from './scene.svelte';
@@ -121,6 +122,7 @@ in the hand, and the wheel or two fingers come closer.
 >
   <Canvas box={object} paint={scene.paint} />
   {#if stage.problem}<p>{stage.problem}</p>{/if}
+  <Unfinished what={scene.unfinished} />
   <Points {object} {scene} awake={over || inside || selected} />
   {#if near}<Readout {near} size={object} color={scene.hit?.drawn.color} />{/if}
   {#if scene.moves && (over || inside || selected || scene.progress < 1)}

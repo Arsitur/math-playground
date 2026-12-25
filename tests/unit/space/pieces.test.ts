@@ -3,7 +3,7 @@ import { brushFor } from '../../../src/lib/draw/plane';
 import { Room, type Ranges, type V3 } from '../../../src/lib/objects/space/lens';
 import { groundOf, looksOf, shownOf } from '../../../src/lib/objects/space/looks';
 import type { Blocks, Piece, Skin, Strokes } from '../../../src/lib/objects/space/model';
-import { better, pieceOf } from '../../../src/lib/objects/space/pieces';
+import { pieceOf } from '../../../src/lib/objects/space/pieces';
 import type { Setting } from '../../../src/lib/objects/space/setting';
 import type { View } from '../../../src/lib/math/world-types';
 import { Sheet } from '../eval/sheet';
@@ -41,7 +41,9 @@ function setting(more: Partial<Setting> = {}, range = CUBE): Setting {
     brush: brushFor(colors, 'blue'),
     progress: 1,
     quick: false,
-    detail: 48,
+    rough: 1,
+    // so many that each is made of 48 pieces along its sides
+    surfaces: 7,
     ground: null,
     ...more
   };
@@ -57,7 +59,7 @@ function views(...lines: string[]): readonly View[] {
 const draw = (lines: string[], more?: Partial<Setting>, range?: Ranges): Piece => {
   const all = views(...lines);
   expect(all, lines.at(-1)).toHaveLength(1);
-  return pieceOf(all[0], setting(more, range), 'v');
+  return pieceOf(all[0], setting({ name: 'v', ...more }, range));
 };
 
 const numbersOf = ({ skins = [], strokes, dots, blocks }: Piece): number[] => [
@@ -213,25 +215,6 @@ describe('lines', () => {
     expect(at({ ground, as: 'floor' })[2]).toBeCloseTo(0);
     expect(at({})[2]).toBeCloseTo(0);
     expect(groundOf([height, height])).toBeNull();
-  });
-});
-
-describe('a body', () => {
-  it('becomes finer a little at a time', () => {
-    const [view] = views('x^2 + y^2 + z^2 = 9');
-    const { room } = setting();
-    const real = (piece: Piece) => volumeOf(piece.skins![0].skin, [0, 0, 0]) * room.half[0] ** 3;
-    const wanted = 36 * Math.PI;
-    const rough = Math.abs(real(pieceOf(view, setting())) - wanted);
-    const work = better(view, setting())!;
-    let slices = 0;
-    let step = work.next();
-    for (; !step.done; step = work.next()) slices++;
-    expect(slices).toBeGreaterThan(20);
-    const fine = Math.abs(real(step.value) - wanted);
-    expect(fine).toBeLessThan(rough);
-    expect(fine / wanted).toBeLessThan(0.005);
-    expect(better(views('f(x,y) = x y')[0], setting())).toBeNull();
   });
 });
 

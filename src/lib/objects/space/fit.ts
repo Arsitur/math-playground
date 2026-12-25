@@ -1,10 +1,11 @@
 import { board, live } from '../../board/current.svelte';
 import type { MathRow, SpaceObject } from '../../board/types';
 import type { Span } from '../../draw/fit';
+import { Hurry } from '../../draw/hurry';
 import type { View } from '../../math/world-types';
 import type { Eye, Ranges } from './lens';
 import { shownOf } from './looks';
-import { boxOf, fit, goodEye, type Fitted } from './range';
+import { boxOf, fit, goodEye, type Box, type Fitted } from './range';
 
 type Names = SpaceObject['names'];
 
@@ -24,16 +25,28 @@ const known = (rows: readonly Pick<MathRow, 'id'>[], names: Names): (Span | unde
 
 /** Shows all there is in a space, as large as it can be. */
 export function fitSpace(space: SpaceObject): void {
-  const { range, even } = fit(viewsOf(space), known(space.rows, space.names));
+  const { range, even } = fit(hurried(viewsOf(space)), known(space.rows, space.names));
   const eye = { ...space.eye, zoom: 1 };
   board.update<SpaceObject>(space.id, { range, even: even && space.even, eye }, 'Fit');
 }
 
+/** Somebody waits for all of it, so what takes too long has to do without the rest. */
+function hurried(views: readonly View[]): View[] {
+  const hurry = new Hurry();
+  return views.map((view) => hurry.around(view));
+}
+
+/** Where to look at a line, and how far each of its views goes. */
+function measured(line: string, names: Names): Fitted & { views: readonly View[]; boxes: (Box | undefined)[] } {
+  const views = hurried(shownOf(live.view(line, names)));
+  const boxes = views.map(boxOf);
+  return { ...fit(views, known([{ id: line }], names), boxes), views, boxes };
+}
+
 /** What a new space that shows one line is like. */
 export function bestForLine(line: string, names: Names): Fitted & { eye: Eye } {
-  const views = shownOf(live.view(line, names));
-  const fitted = fit(views, known([{ id: line }], names));
-  return { ...fitted, eye: goodEye(views, fitted) };
+  const { range, even, views } = measured(line, names);
+  return { range, even, eye: goodEye(views, { range, even }) };
 }
 
 /** Of a surface that joins others, so much of its heights should be seen. */
@@ -41,10 +54,9 @@ const SEEN = 0.35;
 
 /** What a space has to show when a line joins it: more than now, if the line would be cut off. */
 export function widenedFor(space: SpaceObject, line: string, names: Names): Ranges | null {
-  const { range } = bestForLine(line, names);
+  const { range, boxes } = measured(line, names);
   const now = space.range;
   const both = (a: Span, b: Span): [number, number] => [Math.min(a[0], b[0]), Math.max(a[1], b[1])];
-  const boxes = shownOf(live.view(line, names)).map(boxOf);
   if (boxes.every((box) => box === undefined)) {
     // it is over all of the floor already, and maybe far above it
     const [from, to] = range.z;

@@ -64,20 +64,28 @@ export interface Body {
   op: Relation;
 }
 
-/** Steps of work between two looks at the clock. */
-const STRIDE = 512;
+/** Whether something that takes a while should stop now, and go on later. It is asked very often. */
+export type IsOver = () => boolean;
+const NEVER: IsOver = () => false;
+
+export interface Cut {
+  /** Where lines run over it, along each axis. */
+  net?: readonly [Thread, Thread, Thread];
+  /** Rather soon than perfect. */
+  quick?: boolean;
+  isOver?: IsOver;
+}
 
 /**
  * The surface where F is 0, and for an inequality the whole body, closed where the box cuts it.
- * It stops from time to time, so that nothing else has to wait for it. `parts` is how many little
+ * It stops when it is told to, so that nothing else has to wait for it. `parts` is how many little
  * cubes there are along each side of the box.
  */
 export function* solid(
   { f, op }: Body,
   room: Room,
   parts: number,
-  net: readonly [Thread, Thread, Thread] = [NO_THREAD, NO_THREAD, NO_THREAD],
-  quick = false
+  { net = [NO_THREAD, NO_THREAD, NO_THREAD], quick = false, isOver = NEVER }: Cut = {}
 ): Generator<undefined, Skin> {
   const n = parts + 1;
   const { mid, half } = room;
@@ -92,8 +100,10 @@ export function* solid(
   const along = Float64Array.from({ length: n }, (_, i) => place(i));
   for (let k = 0, node = 0; k < n; k++) {
     for (let j = 0; j < n; j++) {
-      for (let i = 0; i < n; i++, node++) values[node] = at(along[i], along[j], along[k]);
-      if ((j * n) % STRIDE < n) yield;
+      for (let i = 0; i < n; i++, node++) {
+        values[node] = at(along[i], along[j], along[k]);
+        if (isOver()) yield;
+      }
     }
   }
   // where there is nothing, there is no body either
@@ -228,7 +238,6 @@ export function* solid(
   /** How far the eight corners of a cube are from its first one. */
   const corners = [0, 1, n, n + 1, n * n, n * n + 1, n * n + n, n * n + n + 1];
   const ids = new Int32Array(12);
-  let work = 0;
   for (let k = 0; k < parts; k++) {
     // edges of the layer after the next one: what was there belongs to the one before
     made.fill(NONE, 3 * n * n * ((k + 1) & 1), 3 * n * n * (((k + 1) & 1) + 1));
@@ -249,16 +258,12 @@ export function* solid(
               const [c, axis] = EDGES[edge];
               const [di, dj, dk] = [c & 1, (c >> 1) & 1, c >> 2];
               ids[edge] = crossing(node + di + dj * n + dk * n * n, axis, i + di, j + dj, k + dk);
-              work += 8;
             }
             if (ids[edge] < 0) isThere = false;
           }
           if (isThere) seam.triangle(ids[triangles[t]], ids[triangles[t + 1]], ids[triangles[t + 2]]);
         }
-        if (work > STRIDE) {
-          work = 0;
-          yield;
-        }
+        if (isOver()) yield;
       }
     }
   }
@@ -320,8 +325,8 @@ export function* solid(
               ])
             );
           }
+          if (isOver()) yield;
         }
-        if ((t * parts) % STRIDE < parts) yield;
       }
     }
   }

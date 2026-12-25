@@ -1,7 +1,10 @@
+import { beat, ifQuick } from '../math/clock';
 import type { ViewOf } from '../math/world-types';
 import { on, speedRamp } from './colors';
 import type { Frame } from './frame';
+import { toPath2D } from './lines';
 import { once, type Brush, type Ctx, type Picture, type Setting } from './picture';
+import type { Path } from './sample';
 import { ticksFor } from './ticks';
 
 /** An arrow with a solid tip. A short one gets a smaller tip, so it never points the wrong way. */
@@ -33,8 +36,9 @@ export function drawArrow(
 }
 
 /** Places for arrows: round numbers, so that they stay where they are when the plane is moved. */
-function lattice(frame: Frame, gap: number): { us: number[]; vs: number[]; cell: number } {
-  const { window: w, kx, ky } = frame;
+function lattice(frame: Frame, about: number): { us: number[]; vs: number[]; cell: number } {
+  const { window: w, kx, ky, rough } = frame;
+  const gap = about * rough;
   const stepped = (from: number, to: number, k: number) => {
     const { major, step } = ticksFor(from - gap / k, to + gap / k, gap / k);
     return { places: major, size: step * k };
@@ -80,7 +84,7 @@ export function field({ f }: ViewOf<'field'>, { frame, names, quick }: Setting):
       if (!Number.isFinite(strength)) return null;
       return { x, y, off: Infinity, says: [[names[0], a], [names[1], b], ['length', strength]] };
     },
-    through: (x, y) => flow((u, v) => f(u, v), frame, x, y)
+    through: following((u, v) => f(u, v), frame)
   };
 }
 
@@ -88,21 +92,18 @@ export function field({ f }: ViewOf<'field'>, { frame, names, quick }: Setting):
 export function slopes({ f }: ViewOf<'slopes'>, { frame, names, quick }: Setting): Picture {
   const { us, vs, cell } = lattice(frame, quick ? 32 : 22);
   const half = cell * 0.3;
-  const lines = once(() => {
-    const all = new Path2D();
-    for (const v of vs) {
-      for (const u of us) {
-        const slope = f(u, v);
-        if (Number.isNaN(slope)) continue;
-        const [x, y] = [frame.x(u), frame.y(v)];
-        const [dx, dy] = Number.isFinite(slope) ? [frame.kx, -slope * frame.ky] : [0, 1];
-        const k = half / Math.hypot(dx, dy);
-        all.moveTo(x - dx * k, y - dy * k);
-        all.lineTo(x + dx * k, y + dy * k);
-      }
+  const pieces: Path[] = [];
+  for (const v of vs) {
+    for (const u of us) {
+      const slope = f(u, v);
+      if (Number.isNaN(slope)) continue;
+      const [x, y] = [frame.x(u), frame.y(v)];
+      const [dx, dy] = Number.isFinite(slope) ? [frame.kx, -slope * frame.ky] : [0, 1];
+      const k = half / Math.hypot(dx, dy);
+      pieces.push([x - dx * k, y - dy * k, x + dx * k, y + dy * k]);
     }
-    return all;
-  });
+  }
+  const lines = once(() => toPath2D(pieces));
   return {
     line(ctx, b) {
       ctx.globalAlpha = 0.75 * b.opacity;
@@ -118,21 +119,30 @@ export function slopes({ f }: ViewOf<'slopes'>, { frame, names, quick }: Setting
       const [u, v] = [frame.u(x), frame.v(y)];
       return { x, y, off: Infinity, says: [[names[0], u], [names[1], v], ['slope', slope]] };
     },
-    through: (x, y) => flow((u, v) => [1, f(u, v)], frame, x, y)
+    through: following((u, v) => [1, f(u, v)], frame)
   };
 }
 
 /** Steps of this many pixels, and at most so many in each direction. */
 const STRIDE = 3;
 const STEPS = 1200;
+/** A line that follows the pointer has to be there at once (ms). */
+const AT_ONCE = 60;
+
+type Field = (u: number, v: number) => readonly number[];
+
+/** The line through a place, as long as that is quick enough to follow the pointer. */
+function following(f: Field, frame: Frame): Picture['through'] {
+  let isSlow = false;
+  return (x, y) => {
+    const line = isSlow ? undefined : ifQuick(AT_ONCE, () => flow(f, frame, x, y), () => undefined);
+    isSlow = !line;
+    return line;
+  };
+}
 
 /** Follows a field from a point, forwards and backwards. */
-export function flow(
-  f: (u: number, v: number) => readonly number[],
-  frame: Frame,
-  x: number,
-  y: number
-): Path2D {
+export function flow(f: Field, frame: Frame, x: number, y: number): Path2D {
   const { w, h, kx, ky } = frame;
   /** Direction at a place, as a step of one pixel. */
   const towards = (px: number, py: number): [number, number] => {
@@ -146,6 +156,7 @@ export function flow(
     let [px, py] = [x, y];
     line.moveTo(px, py);
     for (let k = 0; k < STEPS; k++) {
+      beat();
       const [a1, b1] = towards(px, py);
       const [a2, b2] = towards(px + (s / 2) * a1, py + (s / 2) * b1);
       const [a3, b3] = towards(px + (s / 2) * a2, py + (s / 2) * b2);

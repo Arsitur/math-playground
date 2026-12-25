@@ -1,8 +1,8 @@
 /** Which part of space shows some views well, and from where. */
 import { cornersOf, Extent, steadyRange, withZero, type Span } from '../../draw/fit';
+import { scattered } from '../../draw/hurry';
 import { ticksFor } from '../../draw/ticks';
 import type { View, ViewOf } from '../../math/world-types';
-import { NO_THREAD } from './drape';
 import { Room, type Eye, type Ranges, type V3 } from './lens';
 import { finish, solid } from './solid';
 import { touchingIn } from './touching';
@@ -22,14 +22,17 @@ const [TALL, LOW] = [1.6, 0.16];
 
 export type Box = readonly [x: Span | undefined, y: Span | undefined, z: Span | undefined];
 
-/** `known` tells where a name runs on the board, for each of the three axes. */
-export function fit(views: readonly View[], known: readonly (Span | undefined)[] = []): Fitted {
+/**
+ * `known` tells where a name runs on the board, for each of the three axes, and `boxes` how far
+ * each of the views goes.
+ */
+export function fit(
+  views: readonly View[],
+  known: readonly (Span | undefined)[] = [],
+  boxes: readonly (Box | undefined)[] = views.map(boxOf)
+): Fitted {
   const [x, y, z] = [new Extent(), new Extent(), new Extent()];
-  const add = (box: Box | undefined): void => {
-    if (!box) return;
-    [x, y, z].forEach((extent, k) => extent.add(...(box[k] ?? [])));
-  };
-  for (const view of views) add(boxOf(view));
+  for (const box of boxes) box?.forEach((span, k) => [x, y, z][k].add(...(span ?? [])));
 
   // what stands on one axis needs some floor on both sides of it
   const besides = ({ span }: Extent): Span => {
@@ -37,7 +40,7 @@ export function fit(views: readonly View[], known: readonly (Span | undefined)[]
     return [-wide, wide];
   };
   const isStanding = views.some(({ k }) => k === 'strips' || k === 'dots' || k === 'area' || k === 'curve' || k === 'ticks');
-  const others = views.some((view) => boxOf(view)?.every(Boolean));
+  const others = boxes.some((box) => box?.every(Boolean));
   const [across, along] = [
     x.span ?? known[0] ?? (isStanding && !others ? besides(y) : USUAL),
     y.span ?? known[1] ?? (isStanding && !others ? besides(x) : USUAL)
@@ -114,12 +117,13 @@ export function boxOf(view: View): Box | undefined {
       const [low, high] = steadyRange(view.h);
       return [span(view.x), span(view.y), [Math.min(0, low), Math.max(0, high)]];
     }
-    case 'trace':
-      return boxOfPlaces(sampled((t) => t, view.domain, 240), (t) => view.f(t));
+    case 'trace': {
+      const [from, to] = view.domain;
+      return boxOfPlaces(scattered(241, (k) => view.f(from + ((to - from) * k) / 240)));
+    }
     case 'sheet': {
-      const all = Array.from({ length: 24 * 24 }, (_, k) => k);
       const at = ([a, b]: Span, part: number) => a + ((b - a) * part) / 23;
-      return boxOfPlaces(all, (k) => view.f(at(view.u, k % 24), at(view.v, Math.floor(k / 24))));
+      return boxOfPlaces(scattered(24 * 24, (k) => view.f(at(view.u, k % 24), at(view.v, Math.floor(k / 24)))));
     }
     case 'shapes':
       return boxOfShapes(view);
@@ -136,11 +140,11 @@ export function boxOf(view: View): Box | undefined {
   }
 }
 
-const sampled = (f: (u: number) => number, [from, to]: Span, parts = 120): Float64Array =>
-  Float64Array.from({ length: parts + 1 }, (_, k) => f(from + ((to - from) * k) / parts));
+const sampled = (f: (u: number) => number, [from, to]: Span, parts = 120): readonly number[] =>
+  scattered(parts + 1, (k) => f(from + ((to - from) * k) / parts));
 
-function boxOfPlaces(all: ArrayLike<number>, at: (t: number) => readonly number[]): Box | undefined {
-  const places = Array.from(all, at).filter((p) => p.every(Number.isFinite));
+function boxOfPlaces(all: readonly (readonly number[])[]): Box | undefined {
+  const places = all.filter((p) => p.every(Number.isFinite));
   if (!places.length) return undefined;
   const spans = [0, 1, 2].map((k) =>
     places[0].length > k ? steadyRange(places.map((p) => p[k])) : undefined
@@ -228,10 +232,9 @@ const PARTS = 40;
 
 /** How low and how high a function goes over a part of the floor. */
 function heightsOf(f: (x: number, y: number) => number, [x0, x1]: Span, [y0, y1]: Span): Span {
-  const all: number[] = [];
-  for (let j = 0; j <= PARTS; j++) {
-    for (let i = 0; i <= PARTS; i++) all.push(f(x0 + ((x1 - x0) * i) / PARTS, y0 + ((y1 - y0) * j) / PARTS));
-  }
+  const at = (from: number, to: number, k: number) => from + ((to - from) * k) / PARTS;
+  const nodes = PARTS + 1;
+  const all = scattered(nodes * nodes, (k) => f(at(x0, x1, k % nodes), at(y0, y1, Math.floor(k / nodes))));
   const span = steadyRange(all);
   return span[1] >= span[0] ? withZero(span) : [-1, 1];
 }
@@ -246,7 +249,7 @@ export function goodEye(views: readonly View[], { range, even }: Fitted): Eye {
   const room = new Room(range, even);
   const all = views.filter((view): view is ViewOf<'solid'> => view.k === 'solid');
   if (!all.length) return USUAL_EYE;
-  const skins = all.map(({ f, op }) => finish(solid({ f, op }, room, 9, [NO_THREAD, NO_THREAD, NO_THREAD], true)));
+  const skins = all.map(({ f, op }) => finish(solid({ f, op }, room, 9, { quick: true })));
   let [best, most] = [USUAL_EYE, 0];
   for (const theta of TURNS) {
     const eye = { ...USUAL_EYE, theta };

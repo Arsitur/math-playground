@@ -1,4 +1,5 @@
 import type { Relation } from '../math/world-types';
+import { clipArea, clipLine } from './clip';
 import type { Frame } from './frame';
 import { CELL, Lattice, SQUARE, type Corner } from './lattice';
 import type { Path } from './sample';
@@ -36,15 +37,19 @@ export function region(
   const { lines, points } = touching(lattice, isEquation ? 'both' : 'below');
   edge.push(...lines);
   if (isEquation && lattice.isFlat) {
-    const isIn = (x: number, y: number) => {
-      const v = lattice.clean(frame.x(x), frame.y(y));
-      return Number.isNaN(v) ? NaN : v === 0 ? -1 : 1;
+    const isIn = (u: number, v: number) => {
+      const value = lattice.clean(u, v);
+      return Number.isNaN(value) ? NaN : value === 0 ? -1 : 1;
     };
     const area = new Tracer(new Lattice(isIn, frame), 'below', true).trace();
     edge.push(...area.edge);
     inside.push(...area.inside);
   }
-  return { edge, points, inside };
+  return {
+    edge: edge.flatMap((line) => clipLine(line, frame)),
+    points,
+    inside: inside.map((area) => clipArea(area, frame)).filter((area) => area.length)
+  };
 }
 
 /** Where the line, or the end of the function, cuts a side of a square. */
@@ -168,7 +173,7 @@ class Tracer {
     if (zeros.length === 2) link(zeros[0], zeros[1]);
     if (zeros.length === 4) {
       // the line passes twice: on which sides of the middle?
-      const middle = this.lattice.at(...this.place(i + size / 2, j + size / 2));
+      const middle = this.lattice.of(this.lattice.u(i + size / 2), this.lattice.v(j + size / 2));
       const isJoined = middle < 0 === values[0] < 0;
       link(zeros[0], zeros[isJoined ? 1 : 3]);
       link(zeros[2], zeros[isJoined ? 3 : 1]);
@@ -190,15 +195,14 @@ class Tracer {
   }
 
   private findCut(from: Corner, to: Corner): Cut {
-    const [x0, y0] = this.place(...from);
-    const [x1, y1] = this.place(...to);
-    const at = (t: number) => this.lattice.at(x0 + (x1 - x0) * t, y0 + (y1 - y0) * t);
-    const cut = (t: number, isZero: boolean): Cut => ({
-      x: x0 + (x1 - x0) * t,
-      y: y0 + (y1 - y0) * t,
-      isZero,
-      next: []
-    });
+    const { lattice } = this;
+    const [u0, v0, u1, v1] = [lattice.u(from[0]), lattice.v(from[1]), lattice.u(to[0]), lattice.v(to[1])];
+    const place = (t: number) => [u0 + (u1 - u0) * t, v0 + (v1 - v0) * t] as const;
+    const at = (t: number) => lattice.of(...place(t));
+    const cut = (t: number, isZero: boolean): Cut => {
+      const [u, v] = place(t);
+      return { x: lattice.frame.x(u), y: lattice.frame.y(v), isZero, next: [] };
+    };
     let [l, r, vl, vr] = [0, 1, this.value(...from), this.value(...to)];
     if (Number.isNaN(vl + vr)) {
       const isLeft = Number.isNaN(vr);
@@ -306,11 +310,14 @@ export interface Heights {
   /** Distance between two nodes. */
   dx: number;
   dy: number;
+  /** Where the first one is. */
+  x?: number;
+  y?: number;
   v: Float64Array;
 }
 
 /** The lines of equal height, between the nodes of a grid. As single pieces: x, y, x, y each. */
-export function level({ cols, rows, dx, dy, v }: Heights, height: number): number[] {
+export function level({ cols, rows, dx, dy, x = 0, y = 0, v }: Heights, height: number): number[] {
   const pieces: number[] = [];
   const ends: number[] = [];
   for (let r = 0; r + 1 < rows; r++) {
@@ -325,7 +332,7 @@ export function level({ cols, rows, dx, dy, v }: Heights, height: number): numbe
       if (p < 0 !== t < 0) ends.push(c, r + p / (p - t));
       if (ends.length === 8 && (p + q + s + t < 0) !== p < 0) ends.push(...ends.splice(0, 2));
       for (let e = 0; e + 3 < ends.length; e += 4) {
-        pieces.push(ends[e] * dx, ends[e + 1] * dy, ends[e + 2] * dx, ends[e + 3] * dy);
+        pieces.push(x + ends[e] * dx, y + ends[e + 1] * dy, x + ends[e + 2] * dx, y + ends[e + 3] * dy);
       }
     }
   }

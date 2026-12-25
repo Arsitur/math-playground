@@ -55,8 +55,8 @@ export interface Picture {
   near?(x: number, y: number): Near | null;
   /** The value over a place on the first axis, for planes that share it. */
   over?(u: number): number;
-  /** The line that passes through a place, for fields. */
-  through?(x: number, y: number): Path2D;
+  /** The line that passes through a place, for fields. Undefined when that takes too long. */
+  through?(x: number, y: number): Path2D | undefined;
   /** Where its name can stand, the best place first. */
   spots?: readonly Spot[];
   /** Its lines, for names that keep clear of them. */
