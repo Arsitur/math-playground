@@ -2,7 +2,7 @@
 
 An endless board where the math is alive.
 
-Write `dx = 0.5` and `t = 0 -> 8`, and `t` really runs from 0 to 8 in steps of `dx`. Write
+Write `dt = 0.5` and `t = 0 -> 8`, and `t` really runs from 0 to 8 in steps of `dt`. Write
 `sum v(t) dt` under it, and thin strips are added up. Put them on a plane if you want to see them.
 Then make the step smaller, and everything that depends on it follows.
 
