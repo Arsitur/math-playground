@@ -167,6 +167,7 @@ const TABLE: readonly (readonly [typed: string, latex: string])[] = [
   ['v_1+3', 'v_{1}+3'],
   ['lim_x->0 sin(x)/x', '\\lim_{x\\to0}\\frac{\\sin\\left(x\\right)}{x}'],
   ['rect(x,0,dx,x^2)', '\\operatorname{rect}\\left(x,0,dx,x^2\\right)'],
+  ['tr(A)', '\\operatorname{tr}\\left(A\\right)'],
   ['d/dx x^3', '\\frac{d}{dx}x^3'],
   ['df/dx', '\\frac{df}{dx}'],
   ['x in [0,3]', 'x\\in\\left[0,3\\right]'],

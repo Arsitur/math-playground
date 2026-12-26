@@ -85,16 +85,20 @@ function inOrder(found: Found[]): Found[] {
  * distracting. The sign comes from the side of a plane that avoids all the usual directions: axes
  * and diagonals, along which eigenvectors like to lie, are well inside.
  */
+export function sideOf(v: readonly number[]): 1 | -1 {
+  let side = 0;
+  let weight = 1;
+  for (const x of v) {
+    side += x * weight;
+    weight *= 1 + Math.SQRT2;
+  }
+  return side < 0 ? -1 : 1;
+}
+
 function settled(v: Complex[]): Complex[] {
   const size = Math.sqrt(v.reduce((s, z) => s + z.re * z.re + z.im * z.im, 0));
   if (v.every((z) => z.im === 0)) {
-    let side = 0;
-    let weight = 1;
-    for (const z of v) {
-      side += z.re * weight;
-      weight *= 1 + Math.SQRT2;
-    }
-    const k = side < 0 ? -size : size;
+    const k = size * sideOf(v.map((z) => z.re));
     return v.map((z) => real(z.re === 0 ? 0 : z.re / k));
   }
   // complex: turn it until its largest entry is a positive real number

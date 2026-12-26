@@ -365,7 +365,7 @@ function inPlainerFunctions(y: Ex, v: string): Ex | null {
   return equal(swapped, y) ? null : swapped;
 }
 const COMPOSED = new Set(['sec', 'csc', 'cot', 'max', 'min', 'clamp']);
-const HYPERBOLIC_TOO = new Set([...COMPOSED, 'sinh', 'cosh', 'tanh']);
+const HYPERBOLIC_TOO = new Set([...COMPOSED, 'sinh', 'cosh', 'tanh', 'coth', 'sech', 'csch']);
 
 /** arctan(tan x) is x and ln(1 + tan^2 x) is -2 ln |cos x|, up to a constant. */
 function withoutTangent(x: Ex): Ex {
@@ -650,6 +650,9 @@ const TABLE: Readonly<Record<string, (u: Ex, ...more: Ex[]) => Ex | null>> = {
   sinh: (u) => fn('cosh', u),
   cosh: (u) => fn('sinh', u),
   tanh: (u) => fn('ln', fn('cosh', u)),
+  coth: (u) => logOfSize(fn('sinh', u)),
+  sech: (u) => fn('arctan', fn('sinh', u)),
+  csch: (u) => logOfSize(fn('tanh', scale(HALF, u))),
   ln: (u) => sub(mul(u, fn('ln', u)), u),
   log: (u, b) => sub(mul(u, fn('log', u, b)), div(u, fn('ln', b))),
   arcsin: (u) => add(mul(u, fn('arcsin', u)), sqrt(sub(ONE, two(u)))),
@@ -684,6 +687,12 @@ const POWERS: Readonly<Record<string, (u: Ex) => Ex>> = {
   'tan^-1': (u) => logOfSize(fn('sin', u)),
   'tan^2': (u) => sub(fn('tan', u), u),
   'cot^2': (u) => negate(add(fn('cot', u), u)),
+  'cosh^-1': (u) => fn('arctan', fn('sinh', u)),
+  'sinh^-1': (u) => logOfSize(fn('tanh', scale(HALF, u))),
   'cosh^-2': (u) => fn('tanh', u),
-  'tanh^2': (u) => sub(u, fn('tanh', u))
+  'sinh^-2': (u) => negate(fn('coth', u)),
+  'sech^2': (u) => fn('tanh', u),
+  'csch^2': (u) => negate(fn('coth', u)),
+  'tanh^2': (u) => sub(u, fn('tanh', u)),
+  'coth^2': (u) => sub(u, fn('coth', u))
 };

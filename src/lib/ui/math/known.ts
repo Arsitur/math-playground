@@ -6,9 +6,16 @@ import { findKind } from '../../objects/registry';
  * Names made of several letters that are defined on the board right now: `loss`, `cost`. While
  * such a name is typed, nothing inside it may turn into a sign.
  */
-export function knownNames(): ReadonlySet<string> {
+export const knownNames = (): ReadonlySet<string> => defined((name) => name.length > 1);
+
+/** The names of one letter. */
+export const knownLetters = (): ReadonlySet<string> => defined((name) => name.length === 1);
+
+function defined(isMeant: (name: string) => boolean): ReadonlySet<string> {
   const names = new Set<string>();
-  for (const object of board.objects.values()) for (const name of namesIn(object)) names.add(name);
+  for (const object of board.objects.values()) {
+    for (const name of namesIn(object)) if (isMeant(name)) names.add(name);
+  }
   return names;
 }
 
@@ -18,7 +25,7 @@ function namesIn(object: BoardObject): readonly string[] {
   let names = found.get(object);
   if (!names) {
     const lines = findKind(object.type)?.lines?.(object) ?? [];
-    names = lines.flatMap(({ src }) => wordsDefined(src));
+    names = lines.flatMap(({ src }) => namesDefined(src));
     found.set(object, names);
   }
   return names;
@@ -26,7 +33,6 @@ function namesIn(object: BoardObject): readonly string[] {
 
 /** `loss=…`, `gain\left(x\right)=…`, `speed_{0}=…`, also after a comma. */
 const DEFINES =
-  /(?:^|,)\s*([A-Za-z]{2,})\s*(?:_(?:\{[^{}]*\}|\w))?\s*(?:\\left\((?:(?!\\right).)*\\right\)|\([^()]*\))?\s*(?:=|\\in(?![a-z]))/g;
+  /(?:^|,)\s*([A-Za-z]+)\s*(?:_(?:\{[^{}]*\}|\w))?\s*(?:\\left\((?:(?!\\right).)*\\right\)|\([^()]*\))?\s*(?:=|\\in(?![a-z]))/g;
 
-export const wordsDefined = (latex: string): string[] =>
-  [...latex.matchAll(DEFINES)].map((m) => m[1]);
+const namesDefined = (latex: string): string[] => [...latex.matchAll(DEFINES)].map((m) => m[1]);

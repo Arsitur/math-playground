@@ -675,9 +675,10 @@ export class Grammar {
           callable = false;
           break;
         case 'num':
-          // x2 is what x_2 looks like when typed in a hurry
+          // x2 is what x_2 looks like when typed in a hurry, but n2^n is n times 2^n
           if (node.k !== 'sym' || !callable || tok.gap || !/^\d+$/.test(tok.raw)) return node;
           if (FIXED.has(node.name) || this.toks[this.i - 1].t !== 'name') return node;
+          if (isPowerOfName(this.toks[this.i + 1])) return node;
           this.i++;
           node = this.place({ k: 'index', of: node, sub: [numeral(tok)] }, start);
           break;
@@ -963,6 +964,12 @@ function quantitiesIn(tree: Node): Set<string> {
   look(tree);
   return found;
 }
+
+/** `^n` and `^{-x}`, but not `^2` or the `^T` that turns a vector over. */
+const isPowerOfName = (tok: Tok | undefined): boolean =>
+  tok?.t === 'script' &&
+  tok.up &&
+  tok.list.some((t) => (t.t === 'name' || t.t === 'letter' || t.t === 'word') && t.name !== 'T');
 
 /** Whether brackets after it could be those of a call: `f`, `f_1`, `f'`, `f^{-1}`, `f^2`, `df/dx`. */
 export function isNameLike(node: Node): boolean {

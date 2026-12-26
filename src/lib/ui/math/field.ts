@@ -42,6 +42,8 @@ export interface FieldOptions extends FieldEvents {
   display?: boolean;
   /** Names defined on the board right now. */
   known?: () => ReadonlySet<string> | undefined;
+  /** The ones of a single letter. */
+  letters?: () => ReadonlySet<string>;
   /** Reads pasted text that is not LaTeX. Null when it cannot. */
   fromText?: (text: string) => string | null;
 }
@@ -138,7 +140,7 @@ export class Field {
     field.onScrollIntoView = () => {};
 
     this.#formula = new Formula(field);
-    this.#typist = new Typist(this.#formula, options.known);
+    this.#typist = new Typist(this.#formula, options.known, options.letters);
     this.#sink = field.shadowRoot!.querySelector<HTMLElement>('[part=keyboard-sink]')!;
     this.#latex = options.latex;
     this.#formula.set(options.latex);

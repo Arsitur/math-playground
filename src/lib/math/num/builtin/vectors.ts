@@ -30,6 +30,7 @@ import {
   transpose
 } from '../linalg';
 import { cross, div, dot, length } from '../ops';
+import { svd } from '../svd';
 import {
   entriesIn,
   inPlaceOf,
@@ -158,6 +159,13 @@ function reshape(a: Args): Value {
   throw new MathError(`${plural(d.length, 'number')} cannot be put into ${wanted}.`);
 }
 
+/** Three matrices with A = U S Vᵀ. */
+function decomposed(a: Args): Value {
+  const { u, s, v } = svd(a.matrix(0));
+  const stretch = matrix(s.length, s.length, s.flatMap((x, i) => s.map((_, j) => (i === j ? x : 0))));
+  return list([u, stretch, v]);
+}
+
 const fill = (x: number) => (a: Args): Value => {
   if (!a.has(1)) return vector(new Array<number>(a.whole(0)).fill(x));
   return filled(a.whole(0, 1, WIDEST), a.whole(1, 1, WIDEST), x);
@@ -188,6 +196,7 @@ export const vectors: Table = {
       kernel: (a) => list(kernel(a.matrix(0)).map(column)),
       eigenvalues,
       eigenvectors: (a) => list(eigen(a.square(0)).vectors.map(direction)),
+      svd: decomposed,
       row: (a) => entry(a.matrix(0), [a.all[1]]),
       column: columnAt,
       solve

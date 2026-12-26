@@ -8,7 +8,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { Field, type Caret, type FieldEvents } from './field';
-  import { knownNames } from './known';
+  import { knownLetters, knownNames } from './known';
 
   interface Props {
     /** LaTeX. */
@@ -58,6 +58,7 @@
       label,
       display,
       known: knownNames,
+      letters: knownLetters,
       change: (latex) => onchange?.(latex),
       enter: (atStart) => onenter?.(atStart),
       exit: (way, x) => onexit?.(way, x),

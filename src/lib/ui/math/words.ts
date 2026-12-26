@@ -37,7 +37,7 @@ const learn = (names: string, bond: Bond, latex = '', greek = false): void => {
 };
 
 for (const { name, tex } of NAMES) if (tex) learn(name, 'alone', tex);
-learn('sin cos tan cot sec csc sinh cosh tanh arcsin arccos arctan ln log exp sqrt', 'glue');
+learn('sin cos tan cot sec csc sinh cosh tanh coth arcsin arccos arctan ln log exp sqrt', 'glue');
 learn('alpha beta gamma delta zeta theta iota kappa lambda pi rho sigma tau upsilon', 'glue', '', true);
 learn('omega Gamma Delta Theta Lambda Pi Sigma Upsilon Phi Psi Omega', 'glue', '', true);
 learn('mu nu xi eta chi psi Xi', 'alone', '', true);
@@ -73,7 +73,10 @@ const ordinary = new Set(
 );
 
 /** Functions without a command of their own. They turn upright when their bracket opens. */
-const plain = new Set(NAMES.filter((n) => !n.tex && !words.has(n.name)).map((n) => n.name));
+const plain = new Set([
+  ...NAMES.filter((n) => !n.tex && !words.has(n.name)).map((n) => n.name),
+  ...['tr', 'eig', 'sgn']
+]);
 
 const functions = new Set(NAMES.filter((n) => n.tex && n.name !== 'sqrt').map((n) => n.name));
 functions.add('lim');

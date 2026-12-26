@@ -96,6 +96,9 @@ const EXAMPLES: Record<string, readonly Example[]> = {
   sinh: [[(E - 1 / E) / 2, 1]],
   cosh: [[(E + 1 / E) / 2, 1]],
   tanh: [[1, 100]],
+  coth: [[2, Math.atanh(0.5)], [oo, 0]],
+  sech: [[1, 0], [0, 1000]],
+  csch: [[0.5, Math.asinh(2)], [oo, 0]],
   arcsinh: [[1, Math.sinh(1)]],
   arccosh: [[1, Math.cosh(1)], [NaN, 0]],
   arctanh: [[0.5, Math.tanh(0.5)]],
@@ -161,6 +164,7 @@ const EXAMPLES: Record<string, readonly Example[]> = {
     [L(col(0, 1), col(1, 0)), M([2, 0], [0, 3])],
     [L(L(HALF, z(0, -HALF)), L(HALF, z(0, HALF))), M([0, -1], [1, 0])]
   ],
+  svd: [[L(M([0, 1], [1, 0]), M([3, 0], [0, 2]), M([0, 1], [1, 0])), M([2, 0], [0, 3])]],
   identity: [[M([1, 0], [0, 1]), 2]],
   diag: [[M([1, 0], [0, 2]), 1, 2], [M([1, 0], [0, 2]), v(1, 2)], [v(1, 4), M([1, 2], [3, 4])]],
   rotation: [

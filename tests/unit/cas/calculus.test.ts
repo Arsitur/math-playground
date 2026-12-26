@@ -80,7 +80,8 @@ describe('differentiate', () => {
   test.each([
     'sqrt(x)', 'cbrt(x)', 'root(x, 5)', 'exp(x)', 'ln(x)', 'log(x)', 'log(x, 2)', 'log(3, x)', 'abs(x)',
     'sin(x)', 'cos(x)', 'tan(x)', 'cot(x)', 'sec(x)', 'csc(x)', 'arcsin(x)', 'arccos(x)', 'arctan(x)',
-    'arctan(x, y)', 'arctan(y, x)', 'sinh(x)', 'cosh(x)', 'tanh(x)', 'arcsinh(x)', 'arccosh(x)',
+    'arctan(x, y)', 'arctan(y, x)', 'sinh(x)', 'cosh(x)', 'tanh(x)', 'coth(x)', 'sech(x)', 'csch(x)',
+    'arcsinh(x)', 'arccosh(x)',
     'arctanh(x)', 'erf(x)', 'gauss(x)', 'gauss(x, y, 2)', 'gauss(1, x, 2)', 'gausscdf(x)', 'relu(x)',
     'sigmoid(x)', 'softplus(x)', 'gelu(x)', 'step(x)', 'sign(x)', 'clamp(x, -1, 1)', 'min(x, 1)',
     'max(x, y, 0.5)',

@@ -352,7 +352,8 @@ others are tried with functions everybody knows.
 | `[1,2,3] + 1` | lists work member by member: [2, 3, 4] |
 | `relu(v)`, `sin(v)` | functions of a number act on every entry |
 | `softmax(v)` | over the whole vector |
-| `eigenvalues(A)`, `eigenvectors(A)` | |
+| `eigenvalues(A)`, `eigenvectors(A)`, `eig(A)`, `tr(A)` | `eig` and `tr` are short for `eigenvalues` and `trace` |
+| `svd(A)` | a list of three matrices `U`, `S`, `V` with `A = U S V^T` |
 | `reshape(v, 2, 3)` | the same numbers row by row, 2 by 3 |
 
 A function of several numbers accepts a vector: if `L(x, y)` then `L(w)` works for `w = (3, 2)`.

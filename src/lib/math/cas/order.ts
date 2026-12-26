@@ -22,7 +22,7 @@ export const isNudge = (name: string): boolean =>
   /^d+([a-zA-Z]|theta|phi|alpha|beta|rho|omega|[a-zA-Z]_\w+)$/.test(name);
 
 /** Functions in the order they are usually listed. */
-const FUNCTIONS = ['ln', 'log', 'sin', 'cos', 'tan', 'cot', 'sec', 'csc', 'sinh', 'cosh', 'tanh'];
+const FUNCTIONS = 'ln log sin cos tan cot sec csc sinh cosh tanh coth sech csch'.split(' ');
 
 export class Order {
   private readonly main: ReadonlySet<string>;

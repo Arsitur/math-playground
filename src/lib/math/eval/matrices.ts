@@ -142,7 +142,7 @@ function multipliesVectors(node: Node): boolean {
 }
 const hasLetter = (node: Node): boolean => isLikeVector(flatName(node) ?? '') || children(node).some(hasLetter);
 
-const ONLY_MATRICES = new Set(['det', 'trace', 'inv', 'transpose', 'rank', 'rref', 'kernel', 'eigenvalues', 'eigenvectors']);
+const ONLY_MATRICES = new Set(['det', 'trace', 'inv', 'transpose', 'rank', 'rref', 'kernel', 'eigenvalues', 'eigenvectors', 'svd']);
 
 /** Whether something in there is only ever done with matrices or vectors: `A^T`, `det A`, `‖v‖`. */
 export function isAboutArrays(node: Node): boolean {

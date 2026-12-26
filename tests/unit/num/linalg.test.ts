@@ -17,6 +17,7 @@ import {
   solveMany,
   transpose
 } from '../../../src/lib/math/num/linalg';
+import { svd } from '../../../src/lib/math/num/svd';
 import { matrix, type Matrix } from '../../../src/lib/math/value';
 import { dice, near, nearPoint } from './helpers';
 
@@ -361,5 +362,54 @@ describe('eigenvalues', () => {
 
   it('undefined in, undefined out', () => {
     expect(values(M([NaN, 0], [0, 1]))).toEqual([NaN, NaN]);
+  });
+});
+
+describe('singular values', () => {
+  const diagonal = (s: readonly number[]): Matrix =>
+    matrix(s.length, s.length, s.flatMap((x, i) => s.map((_, j) => (i === j ? x : 0))));
+
+  function check(a: Matrix, tolerance = 1e-13): number[] {
+    const { u, s, v } = svd(a);
+    const k = Math.min(a.rows, a.cols);
+    expect([u.rows, u.cols, s.length, v.rows, v.cols]).toEqual([a.rows, k, k, a.cols, k]);
+    closeTo(matMul(transpose(u), u), identity(k), tolerance);
+    closeTo(matMul(transpose(v), v), identity(k), tolerance);
+    const size = Math.max(...a.d.map(Math.abs)) || 1;
+    const again = matMul(matMul(u, diagonal(s)), transpose(v));
+    closeTo(mapMatrix(again, (x) => x / size), mapMatrix(a, (x) => x / size), tolerance);
+    expect(s).toEqual([...s].sort((p, q) => q - p));
+    expect(Math.min(...s)).toBeGreaterThanOrEqual(0);
+    return s;
+  }
+
+  it('turn, stretch, turn', () => {
+    const s = check(M([3, 0], [4, 5]));
+    near(s[0], Math.sqrt(45), 1e-15);
+    near(s[1], Math.sqrt(5), 1e-15);
+    expect(svd(M([0, -1], [1, 0]))).toEqual({ u: M([0, -1], [1, 0]), s: [1, 1], v: identity(2) });
+  });
+
+  it('what is flattened away is 0', () => {
+    expect(check(M([1, 2], [2, 4]))[1]).toBe(0);
+    expect(check(M([1, 2, 3], [4, 5, 6], [7, 8, 9]))[2]).toBe(0);
+    expect(check(M([0, 0, 0], [0, 0, 0]))).toEqual([0, 0]);
+  });
+
+  it('of any shape and size', () => {
+    const roll = dice(5);
+    for (const [m, n] of [[1, 1], [1, 5], [5, 1], [2, 3], [3, 2], [4, 4], [6, 20], [20, 6], [30, 30]]) {
+      for (const size of [1, 1e200, 1e-200]) check(mapMatrix(randomMatrix(m, n, roll), (x) => x * size));
+    }
+  });
+
+  it('is quick enough at 100 by 100', () => {
+    const start = performance.now();
+    check(randomMatrix(100, 100, dice(8)), 1e-12);
+    expect(performance.now() - start).toBeLessThan(3000);
+  });
+
+  it('undefined in, undefined out', () => {
+    expect(svd(M([NaN, 0], [0, 1])).s).toEqual([NaN, NaN]);
   });
 });

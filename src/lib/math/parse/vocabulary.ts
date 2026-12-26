@@ -12,7 +12,7 @@ const NONE: ReadonlySet<string> = new Set();
 
 /** Functions that are recognised in the middle of other letters: `xlnx`, `rcos\theta`. */
 const GLUE = set(
-  'sin cos tan cot sec csc sinh cosh tanh arcsin arccos arctan ln log exp sqrt'
+  'sin cos tan cot sec csc sinh cosh tanh coth arcsin arccos arctan ln log exp sqrt'
 );
 /** Words that contain a function or a Greek letter by accident. */
 const ORDINARY = set(
@@ -21,8 +21,8 @@ const ORDINARY = set(
 );
 /** Greek names that are part of too many other words. */
 const SHORT = set('mu nu xi eta chi psi Xi Pi');
-/** What `tg(x)` could also be: t times g(x). */
-const DOUBTFUL = set('tg sh ch th lg');
+/** What `tg(x)` could also be: t times g(x). And `tr(x)` is t r x, unless it is upright. */
+const DOUBTFUL = set('tg sh ch th lg tr');
 /** Subscripts of counting names are places in a table, `A_{ij}`. These are words. */
 const LABELS = set('in min lim');
 export const isLabel = (run: string): boolean => LABELS.has(run);

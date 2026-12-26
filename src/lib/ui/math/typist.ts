@@ -174,7 +174,9 @@ export class Typist {
   constructor(
     readonly formula: Formula,
     /** Names defined on the board right now. */
-    readonly known: () => ReadonlySet<string> | undefined = () => undefined
+    readonly known: () => ReadonlySet<string> | undefined = () => undefined,
+    /** The ones of a single letter. */
+    readonly letters: () => ReadonlySet<string> = () => new Set()
   ) {}
 
   /** Forgets how the formula was typed. For when it was changed or the caret was moved. */
@@ -727,13 +729,19 @@ export class Typist {
     if (pieces) {
       this.#show({ ...run, pieces, spaced: run.spaced && isSign(run.text) });
       this.#run = null;
-    } else if (next === 'open' && !run.pieces && isPlainFunction(run.text)) {
+    } else if (next === 'open' && !run.pieces && isPlainFunction(run.text) && !this.#isProduct(run.text)) {
       this.formula.remove(run.from, run.to);
       this.formula.insert(`\\operatorname{${run.text}}`);
     } else if (next === 'space' && !this.#mayLeave()) {
       // remembered in case an `=` follows: `max = 3`
       this.#run = run;
     }
+  }
+
+  /** `tr(2)` with a `t` and an `r` on the board. */
+  #isProduct(text: string): boolean {
+    const letters = this.letters();
+    return text.length === 2 && [...text].every((letter) => letters.has(letter));
   }
 
   /** The run the caret is right after, also when a space was typed since. */

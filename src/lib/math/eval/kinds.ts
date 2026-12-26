@@ -37,7 +37,7 @@ const RESULTS: readonly (readonly [Kind, string])[] = [
   ['number', 'dot norm det trace rank area length argmax entropy crossentropy similarity mse angle'],
   ['vector', 'unit proj row column solve softmax onehot center point'],
   ['matrix', 'inv transpose rref identity rotation diag outer eigenvectors'],
-  ['list', 'sort reverse hist shuffle eigenvalues kernel']
+  ['list', 'sort reverse hist shuffle eigenvalues kernel svd']
 ];
 const RESULT = new Map(RESULTS.flatMap(([kind, names]) => names.split(' ').map((n) => [n, kind])));
 

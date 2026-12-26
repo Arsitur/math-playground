@@ -30,7 +30,7 @@ import { atomsOf, labelLatex, nameLatex, nudgeOf } from './spelling';
 import { isLabel } from './vocabulary';
 
 /** `\sin^{2}\left(x\right)` is how people write (sin x)^2. */
-const TRIG = new Set('sin cos tan cot sec csc sinh cosh tanh'.split(' '));
+const TRIG = new Set('sin cos tan cot sec csc sinh cosh tanh coth sech csch'.split(' '));
 
 /** Puts pieces of LaTeX next to each other, with a space where a command would swallow a letter. */
 export function join(...parts: string[]): string {
