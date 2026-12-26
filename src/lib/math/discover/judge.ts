@@ -9,12 +9,13 @@ import { certain } from '../cas';
 import { formatNumber } from '../format';
 import { MathError } from '../value';
 import type { Verdict } from '../world-types';
-import { signOf, Trial, type Claim, type Outcome } from './claim';
+import { CLOSE, signOf, Trial, type Claim, type Outcome } from './claim';
 import { bothSides, compareKnown } from './known';
 import { DENSE, follow, type Course } from './line';
 import { asSolutions, exactly, listed, solutionsOf, textOf, type Place } from './places';
-import { pointsFor } from './points';
+import { FRIENDLY, pointsFor } from './points';
 import { either, inWords, stretchesOf } from './regions';
+import { roundingOf } from './rounding';
 import { named } from './written';
 
 export type { Claim } from './claim';
@@ -22,9 +23,8 @@ export type { Claim } from './claim';
 /** Milliseconds for one claim. Without formulas it may come again with every frame of a drag. */
 const PATIENCE = 150;
 const QUICK_PATIENCE = 30;
-
-/** How close two sides have to be to count as equal. Sums and integrals are not known any better. */
-const CLOSE = 1e-9;
+/** With areas, limits and endless sums in it. */
+const LONG_PATIENCE = 1500;
 
 export function judge(claim: Claim): Verdict {
   try {
@@ -35,12 +35,17 @@ export function judge(claim: Claim): Verdict {
   }
 }
 
+/** Whether both sides are worked out in a few steps, without an area or an endless sum in them. */
+export const isQuick = ({ trees, names }: Claim): boolean => !!trees && !!roundingOf(trees, names);
+
 function judgeOpen(claim: Claim): Verdict {
   const { op, names, trees, whole = [] } = claim;
-  const trial = new Trial(claim, trees ? PATIENCE : QUICK_PATIENCE);
   const shown = trees ? certain(op, trees.left, trees.right) : null;
   // however long the proof took, there is time for a look
   if (shown !== null) return proven(claim, new Trial(claim, QUICK_PATIENCE), shown);
+  const trial = trees
+    ? new Trial(claim, PATIENCE, LONG_PATIENCE, roundingOf(trees, names))
+    : new Trial(claim, QUICK_PATIENCE);
   if (names.length > 1) return forSeveral(claim, trial);
   return whole.includes(names[0]) ? forWhole(claim, trial) : forOne(claim, trial);
 }
@@ -66,11 +71,15 @@ function proven(claim: Claim, trial: Trial, isTrue: boolean): Verdict {
 
 // -------------------------------------------------------------------- what tests can say
 
+/** Fewer values than that say nothing about all the others. */
+const SEVERAL = 5;
+
 /** Nothing that was tried spoke against it. */
-const tested = ({ defined, problem }: Trial): Verdict =>
-  defined
-    ? { is: 'always', by: 'test', say: `true for all ${defined} values tried` }
-    : { is: 'unknown', say: problem ?? 'not defined for anything tried' };
+function tested({ defined, problem }: Trial): Verdict {
+  if (!defined) return { is: 'unknown', say: problem ?? 'not defined for anything tried' };
+  if (defined >= SEVERAL) return { is: 'always', by: 'test', say: `true for all ${defined} values tried` };
+  return { is: 'unknown', say: `true for the ${defined === 1 ? 'only value' : `${defined} values`} tried` };
+}
 
 /** `with a = 1, b = 1 it is 4 and 2` */
 function example({ names }: Claim, { at, left, right }: Outcome): string {
@@ -123,7 +132,7 @@ function forSeveral(claim: Claim, trial: Trial): Verdict {
     if (trial.isPast(0.9) || (wrong && hasHeld)) break;
     const now = trial.run(at);
     const sign = signOf(now, CLOSE);
-    if (sign === undefined) continue;
+    if (sign === undefined || now.isLost) continue;
     if (sign < 0) below ??= now;
     if (sign > 0) above ??= now;
     if (trial.holds(sign)) hasHeld = true;
@@ -153,13 +162,17 @@ function meet(trial: Trial, from: Outcome, to: Outcome): boolean {
 
 function forOne(claim: Claim, trial: Trial): Verdict {
   const { op, names } = claim;
+  const holds = trial.holds.bind(trial);
   const isOrder = op !== '~' && op !== 'in';
   const exact = isOrder ? solutionsOf(claim, trial) : null;
   if (exact && op === '=') return solved(names[0], exact, true);
   const course = follow((x) => trial.run([x]), {
     equal: (exact ?? []).map(({ at }) => at),
     isAll: exact !== null,
-    isPast: (share) => trial.isPast(share)
+    isPast: (share) => trial.isPast(share),
+    isApproached: () => trial.isApproached,
+    isMeasured: trial.isMeasured,
+    isTooMany: (signs) => piecesOf(signs.map(holds)) > MOST_STRETCHES
   });
   return alongTheLine(claim, trial, course, exact);
 }
@@ -193,7 +206,7 @@ function alongTheLine(claim: Claim, trial: Trial, course: Course, exact: Place[]
   if (op === '=' && points.length && points.length === stretches.length) {
     return solved(name, usual(points).map((x) => exactly(x, claim)), false);
   }
-  const wrong = firstWrong(claim, trial);
+  const wrong = firstWrong(trial, course);
   if (!stretches.length) {
     // it takes many places to find a solution, and some to say that there may be none
     const isUnsure = course.isShort && (op === '=' || trial.defined < FEW);
@@ -218,26 +231,28 @@ function alongTheLine(claim: Claim, trial: Trial, course: Course, exact: Place[]
     }
   }
   if (wrong && (course.isVague || stretches.length > MOST_STRETCHES)) return notAlways(claim, wrong);
-  return { is: 'sometimes', by, say: `true for ${inWords(stretches, shown, write)}`, counter };
+  const about = course.isVague || course.isRough ? 'about ' : '';
+  return { is: 'sometimes', by, say: `true for ${about}${inWords(stretches, shown, write)}`, counter };
 }
 
 /**
  * The solutions worth listing. Far out it is only looked at here and there, so a wave gives a few
- * of its many zeros there, and those say nothing.
+ * of its many zeros there, and those say nothing. Next to 0 it is the same.
  */
 function usual(xs: readonly number[]): readonly number[] {
-  const close = xs.filter((x) => Math.abs(x) <= DENSE);
+  const close = xs.filter((x) => Math.abs(x) <= DENSE && (x === 0 || Math.abs(x) >= 1 / DENSE));
   return close.length && xs.length - close.length > 3 ? close : xs;
 }
 
-function firstWrong(claim: Claim, trial: Trial): Outcome | undefined {
-  for (const at of pointsFor(claim.names, [])) {
-    const now = trial.run(at);
-    const sign = signOf(now, CLOSE);
-    if (sign !== undefined && !trial.holds(sign)) return now;
-    if (trial.isPast(2)) return undefined;
-  }
-  return undefined;
+/** How many times a yes comes after a no, or first of all. */
+const piecesOf = (answers: readonly boolean[]): number =>
+  answers.filter((is, i) => is && !answers[i - 1]).length;
+
+/** A place where it is not true, if possible one that can be checked in one's head. */
+function firstWrong(trial: Trial, { tried }: Course): Outcome | undefined {
+  const wrong = tried.filter(({ sign }) => sign !== undefined && !trial.holds(sign)).map(({ x }) => x);
+  const x = FRIENDLY.find((x) => wrong.includes(x)) ?? wrong[0];
+  return x === undefined ? undefined : trial.run([x]);
 }
 
 // -------------------------------------------------------------------- one open whole number
@@ -265,7 +280,7 @@ function forWhole(claim: Claim, trial: Trial): Verdict {
     const now = trial.run([n]);
     // 200! is too large for a computer, and larger than anything it is compared with
     const sign = signOf(now, CLOSE) ?? (n > COUNTED ? now.beyond : undefined);
-    if (sign === undefined) continue;
+    if (sign === undefined || now.isLost) continue;
     const holds = trial.holds(sign);
     if (!holds) wrong ??= now;
     tries.push({ n, holds });

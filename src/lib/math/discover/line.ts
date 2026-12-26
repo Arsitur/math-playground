@@ -7,7 +7,7 @@
  */
 
 import { randomFrom } from '../cas/sample';
-import { signOf, type Outcome, type Sign } from './claim';
+import { distance, signOf, type Outcome, type Sign } from './claim';
 
 export interface Stop {
   readonly x: number;
@@ -16,12 +16,16 @@ export interface Stop {
 }
 
 export interface Course {
+  /** The places it was tried at first, the most telling ones in front. No sign where that is in doubt. */
+  readonly tried: readonly Stop[];
   /** Every place where something changes, from left to right. */
   readonly stops: readonly Stop[];
   /** Before the first stop, between every two, after the last one. */
   readonly between: readonly Sign[];
   /** There was no time to find out where exactly it changes. */
   readonly isVague: boolean;
+  /** Where it changes there are places nobody can tell anything about. */
+  readonly isRough: boolean;
   /** There was no time to look everywhere. */
   readonly isShort: boolean;
 }
@@ -33,6 +37,12 @@ interface Look {
   readonly isAll: boolean;
   /** Whether this share of the time there is has passed. */
   readonly isPast: (share: number) => boolean;
+  /** Whether areas, limits or endless sums are a part of it. Those take long, and are not exact. */
+  readonly isApproached: () => boolean;
+  /** Whether it is known how much of a gap may be rounding. */
+  readonly isMeasured: boolean;
+  /** Whether so many separate pieces are too many to say where each of them begins and ends. */
+  readonly isTooMany: (signs: readonly Sign[]) => boolean;
 }
 
 export function follow(run: (x: number) => Outcome, look: Look): Course {
@@ -52,8 +62,14 @@ interface Sample {
   readonly gap: number;
   readonly size: number;
   readonly sign: Sign;
+  /** How much of the gap may be rounding. */
+  readonly rest?: number;
+  /** There is nothing else left of it. */
+  readonly isLost?: boolean;
   /** Part of a whole stretch where the two are equal. */
   readonly isFlat?: boolean;
+  /** Nobody could tell what it is there. */
+  readonly isUnknown?: boolean;
 }
 /** Where something changes, and the closest places on either side that were looked at. */
 interface Edge {
@@ -61,15 +77,21 @@ interface Edge {
   readonly inside: Sample;
   readonly outside: Sample;
 }
+/** Where a stretch ends on which the two are equal, and a place behind it. */
+type End = Pick<Edge, 'x' | 'outside'>;
 /** `sign` at `x`, and `after` right behind it. */
 interface Mark extends Stop {
   readonly after: Sign;
 }
 
 class Walk {
-  private tolerance = EXACT;
+  /** Neither side is known to the last digits. */
+  private isLoose = false;
   private isVague = false;
+  private isRough = false;
   private isShort = false;
+  /** Of the stretches on which the two are equal, by the last place on them. */
+  private readonly ends = new Map<number, End>();
 
   constructor(
     private readonly run: (x: number) => Outcome,
@@ -77,56 +99,109 @@ class Walk {
   ) {}
 
   course(): Course {
-    const samples = this.settled(this.withDips(this.samples()));
-    if (!samples.length) return { stops: [], between: [undefined], isVague: true, isShort: true };
-    const marks: Mark[] = [];
-    samples.forEach((p, i) => {
+    const first = this.samples();
+    const samples = this.settled(this.withDips([...first].sort(fromLeft)));
+    const signs = new Map(samples.map(({ x, sign }) => [x, sign]));
+    const tried = first.map(({ x, sign }) => ({ x, sign: signs.get(x) === sign ? sign : undefined }));
+    if (!samples.length) {
+      return { tried, stops: [], between: [undefined], isVague: true, isRough: true, isShort: true };
+    }
+    // to find each end takes many more tries
+    if (this.look.isApproached() && this.look.isTooMany(samples.filter(isWide).map(({ sign }) => sign))) {
+      this.isVague = true;
+    }
+    const marks: Mark[][] = [];
+    const nearest = samples.map((p, i) => ({ p, i })).sort((a, b) => Math.abs(a.p.x) - Math.abs(b.p.x));
+    // in case there is no time for all of them
+    for (const { p, i } of nearest) {
       const inner: Mark[] = [];
       const q = samples[i + 1];
       const after = q ? this.changes(p, q, inner) : p.sign;
-      marks.push({ x: p.x, sign: p.sign, after }, ...inner);
-    });
+      marks[i] = [{ x: p.x, sign: p.sign, after }, ...inner];
+    }
     const stops: Stop[] = [];
     const between = [samples[0].sign];
-    for (const { x, sign, after } of marks) {
+    for (const { x, sign, after } of marks.flat()) {
       const before = between[between.length - 1];
       if (sign === before && after === before) continue;
       stops.push({ x, sign });
       between.push(after);
     }
-    return { stops, between, isVague: this.isVague, isShort: this.isShort };
+    const { isRough, isShort } = this;
+    // a handful of places says nothing about the ones between them
+    const isVague = this.isVague || (isShort && first.length < CLOSEST);
+    return { tried, stops, between, isVague, isRough, isShort };
   }
 
-  private at(x: number, tolerance = this.tolerance): Sample {
-    const { gap, size, beyond } = this.run(x);
+  /** How close the two have to be at `x`, relative to their size, to be the same number. */
+  private roomAt(x: number): number {
+    if (!this.isLoose) return EXACT;
+    const size = Math.abs(x);
+    // 1 + x has lost most digits of a tiny x
+    const lost = size && (8 * Number.EPSILON) / size;
+    return Math.max(lost, Math.min(ROUGHER, ROUGH / Math.min(1, size)));
+  }
+
+  private at(x: number, tolerance = this.roomAt(x)): Sample {
+    const { gap, size, rest, beyond, isUnknown, isLost } = this.run(x);
     if (beyond) {
       // next to 1/0 there are ordinary numbers, next to e^1000 there are not
       const next = this.run(x + 1e-6 * Math.max(1, Math.abs(x)));
       if (next.beyond === beyond) return { x, gap: beyond * Number.MAX_VALUE, size: 0, sign: beyond };
     }
-    return { x, gap, size, sign: signOf({ gap, size }, tolerance) };
+    const sign = signOf({ gap, size, rest }, tolerance);
+    const isSmall = sign && tolerance > 0 && Math.abs(gap) <= 1e-3 * size && !this.look.isMeasured;
+    return { x, gap, size, rest, sign: isSmall && this.isRounding(x) ? 0 : sign, isUnknown, isLost };
+  }
+
+  /** What it is with this many times as much room for rounding. */
+  private roughly(s: Sample, times: number): Sign {
+    return signOf({ ...s, rest: times * (s.rest ?? 0) }, times * this.roomAt(s.x));
+  }
+
+  /** Next to a pole the last digit of x itself makes more of a difference than the gap there is. */
+  private isRounding(x: number): boolean {
+    const [here, next] = [this.run(x), this.run(x * (1 + 4 * Number.EPSILON))];
+    const moved = [distance(here.left, next.left), distance(here.right, next.right)];
+    return moved.some((by) => by !== null && by >= Math.abs(here.gap));
+  }
+
+  /** Whether there is no more time for something that takes long. */
+  private isLate(): boolean {
+    if (this.isVague || !this.look.isApproached()) return this.isVague;
+    return (this.isVague = this.look.isPast(1));
   }
 
   // ---------------------------------------------------------------- looking around
 
+  /** The most telling places first. */
   private samples(): Sample[] {
     const { equal, isPast } = this.look;
     const out = new Map<number, Sample>();
     for (const x of equal) out.set(x, { ...this.at(x), gap: 0, sign: 0 });
     for (const x of [...around(equal), ...PLACES]) {
-      if (isPast(0.5)) {
+      // far away an area takes much longer, and says less. Right next to 0 it has no digits left
+      const isApproached = this.look.isApproached();
+      if (isPast(isApproached && Math.abs(x) > FAR ? 0.2 : 0.5)) {
         this.isShort = true;
         break;
       }
-      if (!out.has(x) && !equal.some((c) => isNext(x, c))) out.set(x, this.at(x));
+      if (isApproached && x && Math.abs(x) < 1 / FAR) continue;
+      if (out.has(x) || equal.some((c) => isNext(x, c))) continue;
+      const there = this.at(x);
+      if (there.isUnknown) this.isShort = true;
+      else if (!there.isLost) out.set(x, there);
     }
-    const all = [...out.values()].sort((a, b) => a.x - b.x);
+    if (this.look.isMeasured) return [...out.values()];
+    const all = withZeros([...out.values()]);
     // differences that never quite vanish are rounding, and then a smaller one means nothing
     const rough = all.filter(({ gap, size, sign }) => sign && Math.abs(gap) <= ROUGH * size);
-    if (rough.length < ENOUGH_ROUGH) return all;
-    const isSame = (s: Sample): boolean => !signOf(s, Math.abs(s.x) > FAR ? ROUGHER : ROUGH);
-    this.tolerance = all.every(isSame) ? ROUGHER : ROUGH;
-    return all.map((s) => ({ ...s, sign: signOf(s, this.tolerance) }));
+    if (rough.length < ENOUGH_ROUGH && !this.look.isApproached()) return all;
+    this.isLoose = true;
+    const signAt = (s: Sample, isGenerous: boolean): Sign =>
+      signOf(s, isGenerous && Math.abs(s.x) > FAR ? ROUGHER : this.roomAt(s.x));
+    const isSame = all.every((s) => !signAt(s, true));
+    return all.map((s) => ({ ...s, sign: signAt(s, isSame) }));
   }
 
   /** With another sample wherever it comes down to zero and turns back, like (x - 1)^2 does. */
@@ -138,6 +213,9 @@ class Walk {
       if (!m.sign || a.sign !== m.sign || b.sign !== m.sign || Math.abs(m.x) > DENSE) continue;
       const low = Math.abs(m.gap);
       if (low >= Math.abs(a.gap) || low > Math.abs(b.gap) || this.look.isPast(0.75)) continue;
+      // on level ground only rounding goes up and down
+      const isLevel = (s?: Sample): boolean => !!s && Math.abs(Math.abs(s.gap) - low) <= 1e-9 * low;
+      if ((isLevel(a) && isLevel(samples[i - 2] ?? b)) || (isLevel(b) && isLevel(samples[i + 2] ?? a))) continue;
       const found = this.bottom(a, m, b);
       if (found && found.x !== m.x) out.push(found);
       else if (found) out[out.indexOf(m)] = found;
@@ -180,7 +258,7 @@ class Walk {
       let j = i;
       while (out[j + 1]?.sign === 0) j++;
       const [before, after] = [out[i - 1], out[j + 1]];
-      if (j > i && this.isStretch(out[i], out[j], before, after)) {
+      if (j > i && this.isStretch(out, i, j)) {
         for (let k = i; k <= j; k++) out[k] = { ...out[k], isFlat: true };
       } else if (j > i) {
         const run = out.slice(i, j + 1);
@@ -195,23 +273,61 @@ class Walk {
     return out;
   }
 
-  private isStretch(first: Sample, last: Sample, before?: Sample, after?: Sample): boolean {
-    const strict = this.tolerance;
-    const ends = (tolerance: number): (Edge | undefined)[] => {
-      const is = ({ gap, size }: Sample): boolean => signOf({ gap, size }, tolerance) === 0;
-      return [before && this.edge(first, before, is), after && this.edge(last, after, is)];
-    };
-    const near = ends(strict);
-    const wide = ends(1000 * strict);
-    const length = (near[1]?.x ?? Infinity) - (near[0]?.x ?? -Infinity);
-    return near.every((end, i) => {
-      if (!end) return true;
-      // e^(-x) is not zero for large x, there only are no numbers that small
-      if (end.outside.size > 0 && end.outside.size < 1e-290) return false;
-      const other = wide[i]!.x;
-      const room = Math.min(length, Math.abs(end.x) + Math.abs(other));
-      return Math.abs(end.x - other) <= 0.02 * room + 1e-9;
-    });
+  /** Whether the two are equal all the way from the i-th place to the j-th. */
+  private isStretch(samples: readonly Sample[], i: number, j: number): boolean {
+    const from = i > 0 ? this.endOf(samples[i], samples.slice(0, i).reverse()) : undefined;
+    const to = j + 1 < samples.length ? this.endOf(samples[j], samples.slice(j + 1)) : undefined;
+    if (from === null || to === null) return false;
+    // everything close to the 0 of x^4 + 1 = 1 is one place
+    if (from && to && !(to.x - from.x > 0.5 * (samples[j].x - samples[i].x))) return false;
+    if (from) this.ends.set(samples[i].x, from);
+    if (to) this.ends.set(samples[j].x, to);
+    return true;
+  }
+
+  /**
+   * Where a stretch ends on which the two are equal, looking at the places beyond the `last` one on
+   * it. Close to the end a difference is too small to be told from none, but how fast it shrinks on
+   * the way there shows where it began. In tanh x = 1 it never does: null.
+   */
+  private endOf(last: Sample, beyond: readonly Sample[]): End | null {
+    const isOff = (s: Sample, times: number): boolean => this.roughly(s, times) !== 0;
+    const straight = this.straightEnd(beyond.filter((s) => isOff(s, 100)));
+    if (straight) return straight;
+    const edges: Edge[] = [];
+    for (const factor of [1, 32, 1024]) {
+      const k = beyond.findIndex((s) => isOff(s, factor));
+      if (k < 0) return null;
+      edges.push(this.edge(beyond[k - 1] ?? last, beyond[k], (s) => !isOff(s, factor)));
+    }
+    const { outside } = edges[0];
+    // e^(-x) is not zero for large x, there only are no numbers that small
+    if (outside.size > 0 && outside.size < 1e-290) return null;
+    const [a, b, c] = edges.map(({ x }) => x);
+    if (Math.abs(a - c) <= 1e-9 * Math.abs(a)) return { x: a, outside };
+    // the digits only run out next to a pole, and beyond that there is nothing
+    const nothing = edges[2].outside;
+    if (nothing.sign === undefined) return { x: tidy(c, Math.abs(a - c)), outside: nothing };
+    const shrinks = (a - b) / (b - c);
+    if (!(shrinks < 0.7)) return null;
+    const x = a + ((a - b) * shrinks) / (1 - shrinks);
+    return { x: tidy(x, Math.abs(a - x)), outside };
+  }
+
+  /** The same with only a few tries, when the difference grows in proportion to the way from the end. */
+  private straightEnd([near, far]: readonly Sample[]): End | null {
+    if (!this.look.isApproached()) return null;
+    let isStraight = false;
+    for (let i = 0; i < 9 && near?.sign && near.sign === far?.sign && !this.isLate(); i++) {
+      const x = near.x - (near.gap * (far.x - near.x)) / (far.gap - near.gap);
+      const reach = near.x - x;
+      const next = this.at(x + 0.1 * reach);
+      const isNothing = Math.abs(0.1 * near.gap) <= 10 * this.roomAt(next.x) * near.size;
+      if (isNothing) return isStraight ? { x: tidy(x, 0.01 * Math.abs(reach)), outside: near } : null;
+      isStraight = Math.abs(next.gap - 0.1 * near.gap) <= 0.005 * Math.abs(near.gap);
+      [near, far] = [next, near];
+    }
+    return null;
   }
 
   // ---------------------------------------------------------------- between two neighbours
@@ -220,10 +336,11 @@ class Walk {
   private changes(p: Sample, q: Sample, marks: Mark[]): Sign {
     if (p.sign === q.sign && !p.sign) {
       if (p.sign === undefined || (p.isFlat && q.isFlat)) return p.sign;
-      return this.at(p.x + 0.41 * (q.x - p.x)).sign;
+      const inside = this.at(p.x + 0.41 * (q.x - p.x));
+      return inside.isUnknown ? p.sign : inside.sign;
     }
     if (p.sign === q.sign) return p.sign;
-    if (this.look.isPast(1)) {
+    if (this.isLate() || this.look.isPast(1)) {
       this.isVague = true;
       return p.sign;
     }
@@ -257,7 +374,7 @@ class Walk {
 
   private fromZero(p: Sample, q: Sample, marks: Mark[]): Sign {
     if (p.isFlat) {
-      const { x, outside } = this.edge(p, q, isEqual);
+      const { x, outside } = this.ends.get(p.x) ?? this.edge(p, q, isEqual);
       const inner: Mark[] = [];
       const after = this.changes(outside, q, inner);
       marks.push({ ...this.stopAt(x), after }, ...inner);
@@ -269,7 +386,7 @@ class Walk {
 
   private toZero(p: Sample, q: Sample, marks: Mark[]): Sign {
     if (q.isFlat) {
-      const { x, outside } = this.edge(q, p, isEqual);
+      const { x, outside } = this.ends.get(q.x) ?? this.edge(q, p, isEqual);
       const after = this.changes(p, outside, marks);
       marks.push({ ...this.stopAt(x), after: 0 });
       return after;
@@ -281,6 +398,10 @@ class Walk {
   /** From one side of zero to the other: through zero, or with a jump. */
   private crossing(p: Sample, q: Sample, marks: Mark[]): Sign {
     const { l, r, hole } = this.narrow(p, q);
+    if (hole?.isUnknown) {
+      marks.push({ ...this.stopAt(this.edge(p, q, (s) => s.sign === p.sign).x), after: q.sign });
+      return p.sign;
+    }
     if (hole) {
       const after = this.changes(l, hole, marks);
       const inner: Mark[] = [];
@@ -335,8 +456,8 @@ class Walk {
     return ordered();
   }
 
-  /** Where a yes turns into a no. */
-  private edge(yes: Sample, no: Sample, is: (s: Sample) => boolean): Edge {
+  /** Where a yes turns into a no. `hair`: this much further is the same place. */
+  private edge(yes: Sample, no: Sample, is: (s: Sample) => boolean, hair = 0): Edge {
     // most of the time one of the two is the very place, such as the 0 in √x
     const step = 1e-9 * (no.x - yes.x);
     const first = this.at(yes.x + step);
@@ -344,17 +465,35 @@ class Walk {
     const last = this.at(no.x - step);
     if (is(last)) return { x: no.x, inside: last, outside: no };
     let [inside, outside] = [first, last];
-    for (let i = 0; i < 80; i++) {
+    const isApproached = this.look.isApproached();
+    const least = isApproached ? Math.max(hair, 2 * Math.abs(step)) : 0;
+    for (let i = 0; i < 80 && !this.isLate(); i++) {
       const x = (inside.x + outside.x) / 2;
       const size = Math.max(Math.abs(inside.x), Math.abs(outside.x));
-      if (Math.abs(inside.x - outside.x) <= 4e-16 * size) break;
+      if (Math.abs(inside.x - outside.x) <= (isApproached ? 1e-10 : 4e-16) * size) break;
       if (x === inside.x || x === outside.x) break;
       const s = this.at(x);
+      if (s.isUnknown) return this.edgeAround(s, inside, outside, is, least);
       if (is(s)) inside = s;
       else outside = s;
     }
-    const room = Math.abs(inside.x - outside.x) + 10 * this.tolerance * Math.abs(inside.x);
-    return { x: shortest(inside.x, room), inside, outside };
+    const room = Math.abs(inside.x - outside.x) + 10 * (this.isLoose ? ROUGH : EXACT) * Math.abs(inside.x);
+    return { x: tidy(inside.x, room + least), inside, outside };
+  }
+
+  /** The same when nobody can tell what is at `hidden`, as for the sum of sin(nx)/n next to 2π. */
+  private edgeAround(hidden: Sample, inside: Sample, outside: Sample, is: (s: Sample) => boolean, hair: number): Edge {
+    this.isRough = true;
+    for (let i = 0; i < 5 && !this.isLate(); i++) {
+      const before = this.at((inside.x + hidden.x) / 2);
+      if (!before.isUnknown && !is(before)) return this.edge(inside, before, is, hair);
+      if (!before.isUnknown) inside = before;
+      const after = this.at((hidden.x + outside.x) / 2);
+      if (!after.isUnknown && is(after)) return this.edge(after, outside, is, hair);
+      if (!after.isUnknown) outside = after;
+    }
+    const x = tidy((inside.x + outside.x) / 2, 0.51 * Math.abs(outside.x - inside.x) + hair);
+    return { x, inside, outside };
   }
 
   private readonly stopAt = (x: number): Stop => ({ x, sign: this.at(x).sign });
@@ -384,6 +523,21 @@ class Walk {
   }
 }
 
+const fromLeft = (a: Sample, b: Sample): number => a.x - b.x;
+/**
+ * Where both sides are 0 at the same place, rounding is all that is left of them, and there is nothing
+ * it could be compared with. But the numbers around it are much larger.
+ */
+function withZeros(samples: readonly Sample[]): Sample[] {
+  const sorted = [...samples].sort(fromLeft);
+  const zeros = sorted.filter((s, i) => {
+    const around = Math.min(sorted[i - 1]?.size ?? 0, sorted[i + 1]?.size ?? 0);
+    return s.sign && Math.abs(s.gap) <= EXACT * around;
+  });
+  return samples.map((s) => (zeros.includes(s) ? { ...s, gap: 0, sign: 0 } : s));
+}
+/** Not just a single place, such as a solution of an equation. */
+const isWide = (s: Sample): boolean => s.sign !== 0 || !!s.isFlat;
 const isDefined = (s: Sample): boolean => s.sign !== undefined;
 const isEqual = (s: Sample): boolean => s.sign === 0;
 /** Of two places that came out equal, the one where it is more so. */
@@ -391,6 +545,15 @@ const flatter = (a: Sample, b: Sample): Sample => {
   const [p, q] = [a, b].map((s) => Math.abs(s.gap) / (s.size || 1));
   return p < q || (p === q && Math.abs(a.x) <= Math.abs(b.x)) ? a : b;
 };
+
+/** What the end of a stretch probably is: 0, a short number or a part of a turn. */
+function tidy(x: number, room: number): number {
+  if (Math.abs(x) <= room) return 0;
+  const short = shortest(x, room);
+  const turn = (Math.round((12 * x) / Math.PI) * Math.PI) / 12;
+  const isShort = short === Number(short.toPrecision(3));
+  return !isShort && Math.abs(turn - x) <= room ? turn : short;
+}
 
 /** A short number that is no farther away than `room`, if there is one. */
 function shortest(x: number, room: number): number {
@@ -405,6 +568,8 @@ function shortest(x: number, room: number): number {
 
 /** Between -10 and 10 nothing wider than about 0.2 is missed. */
 export const DENSE = 10;
+/** So many places are tried before those between the whole numbers. */
+const CLOSEST = 2 * DENSE + 3;
 const ENOUGH_ROUGH = 6;
 
 /** The most telling places first, in case there is no time for all of them. */
@@ -417,7 +582,7 @@ const PLACES: readonly number[] = (() => {
   const others = Array.from({ length: 8 * DENSE }, (_, i) => i / 4 - DENSE + 0.09 + 0.08 * next());
   const far = Array.from({ length: 26 }, (_, i) => DENSE * 1.557 ** (i + 1)).flatMap(both);
   const tiny = Array.from({ length: 16 }, (_, i) => 0.1 / 10 ** (i / 2)).flatMap(both);
-  return [...new Set([0.5, -0.5, ...wholes, ...others, ...quarters, 100, -100, ...far, ...tiny])];
+  return [...new Set([0.5, -0.5, ...wholes, ...others, ...quarters, FAR, -FAR, ...tiny, ...far])];
 })();
 
 const isNext = (x: number, c: number): boolean => Math.abs(x - c) <= 1e-9 * Math.max(1, Math.abs(c));

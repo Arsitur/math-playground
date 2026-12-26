@@ -1,6 +1,6 @@
 /** Numbers that make a claim true, as exact as they can be had, and how to say which they are. */
 
-import { div, mul, neg, num, sym, type Node } from '../ast';
+import { div, mul, neg, num, sym, type Node, type Num } from '../ast';
 import { certain, decimal, solve, substitute } from '../cas';
 import { formatNumber } from '../format';
 import { toLatex } from '../parse';
@@ -42,24 +42,31 @@ export function exactly(at: number, { trees, names, op }: Claim): Place {
   if (!trees || op === '~' || op === 'in') return { at };
   const [name] = names;
   for (const tree of nearby(at)) {
+    if (isTurn(at, decimal(tree))) return { at, exact: tree };
     const [left, right] = [trees.left, trees.right].map((side) => substitute(side, name, tree));
     if (certain('=', left, right)) return { at: decimal(tree), exact: tree };
   }
   return { at };
 }
 
+/** Nothing is a part of a turn down to the last digit by chance. Algebra may not get there. */
+const isTurn = (x: number, turn: number): boolean =>
+  !Number.isInteger(turn) && turn !== Number(turn.toPrecision(12)) && Math.abs(x - turn) <= 4e-16 * Math.abs(x);
+
 function* nearby(x: number): Generator<Node> {
   const size = Math.abs(x);
   if (size === 0) return yield num(0);
-  for (const [unit, most] of [[1, 1000], [Math.PI, 60]] as const) {
+  for (const [unit, most] of [[1, 1000], [Math.PI, 60], [1 / Math.PI, 60]] as const) {
     const found = fraction(size / unit, 1e-11, most);
     if (!found) continue;
-    const [p, q] = found;
-    const above = unit === 1 ? num(p) : p === 1 ? sym('pi') : mul(num(p), sym('pi'));
-    const tree = q === 1 ? above : div(above, num(q));
+    const [above, below] = found.map((n) => num(n));
+    const turns = (n: Num): Node => (n.v === 1 ? sym('pi') : mul(n, sym('pi')));
+    const tree = unit < 1 ? div(above, turns(below)) : over(unit === 1 ? above : turns(above), below);
     yield x < 0 ? neg(tree) : tree;
   }
 }
+
+const over = (above: Node, below: Num): Node => (below.v === 1 ? above : div(above, below));
 
 /** Longer formulas are left to the decimals, and so are those with large numbers in them. */
 const LONGEST = 14;

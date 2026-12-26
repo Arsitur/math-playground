@@ -1,7 +1,7 @@
 /** Finding out what numbers and equations have to say. */
 
 export { differences, isUndefined } from './claim';
-export { judge, type Claim } from './judge';
+export { isQuick, judge, type Claim } from './judge';
 export { isMet } from './known';
 export { pattern } from './pattern';
 export { textOf } from './places';

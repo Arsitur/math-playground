@@ -5,7 +5,7 @@
 
 import { randomFrom } from '../cas/sample';
 
-const FRIENDLY: readonly number[] = [1, 2, 3, -1, 0, 0.5, -2, 4, 5, 10, -0.5, -3, 1.5];
+export const FRIENDLY: readonly number[] = [1, 2, 3, -1, 0, 0.5, -2, 4, 5, 10, -0.5, -3, 1.5];
 const FRIENDLY_WHOLE: readonly number[] = [1, 2, 3, 0, 4, 5, 6, 7, 10, 12];
 /** How many combinations of friendly values, and how many of any others. */
 const MOST_FRIENDLY = 170;

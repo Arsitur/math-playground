@@ -1,9 +1,10 @@
-import { COUNTING, flatName, num, sub, sym, walk, type CmpOp, type Node } from '../ast';
+import { call, COUNTING, flatName, num, sub, sym, walk, type CmpOp, type Node } from '../ast';
 import { certain, substitute } from '../cas';
 import { afresh, ifQuick } from '../clock';
-import { isMet, judge, shrink } from '../discover';
+import { isMet, isQuick, judge, shrink, type Claim } from '../discover';
 import { formatNumber, nameOf, valueText } from '../format';
 import { isNudge, spelled } from '../names';
+import { real } from '../num/builtins';
 import { limit } from '../num/calculus';
 import { MathError, type Value } from '../value';
 import type { Verdict } from '../world-types';
@@ -11,6 +12,7 @@ import { everyMember, sizeOf } from './axis';
 import type { Bound, Entry, Locals, Sides } from './entry';
 import { besides, countingIn, isIdentity, TRYING, tryMatrices } from './matrices';
 import { fitting, nudgesOf, piecesAt } from './nudges';
+import { plotted, PROBES } from './plot';
 import { literal } from './roles';
 import { forSomeFunctions } from './samples';
 import { NoFormula, unfold } from './unfold';
@@ -64,6 +66,28 @@ export function aboutFunctions(
   if (wrong >= 0) entry.always = all[wrong] && named(all[wrong], ops.length > 1 ? wrong : undefined);
   else entry.always = all.find((verdict) => verdict?.by === 'test') ?? all[0];
   return entry.always;
+}
+
+/** Whether somebody wrote down what the built-in function of that name does anyway. */
+export function isBuiltIn(world: World, entry: Entry): boolean {
+  const { name, params, body, line } = entry;
+  if (!name || !body || !Object.hasOwn(real, name)) return false;
+  let tree: Node;
+  try {
+    tree = unfold(body, line, world, { free: params, numbers: true });
+  } catch (e) {
+    if (e instanceof NoFormula) return false;
+    throw e;
+  }
+  const f = plotted(world, entry, entry.bound!, params.map((_, k) => k));
+  // a claim says nothing about places where one of the two is undefined, such as the 0 in x/|x|
+  const isAlike = PROBES.every((u) => {
+    const at = params.map((_, k) => u * (1 + 0.37 * k));
+    return Number.isNaN(f(...at)) === Number.isNaN(real[name](...at));
+  });
+  const trees = { left: tree, right: call(name, ...params.map(sym)) };
+  const claim: Claim = { op: '=', left: (at) => f(...at), right: (at) => real[name](...at), names: params, trees };
+  return isAlike && (!!certain('=', trees.left, trees.right) || (isQuick(claim) && judge(claim).is === 'always'));
 }
 
 /** `dS = 2ax dx` is true when only `x` moves, and the reader may have thought of `a` as well. */

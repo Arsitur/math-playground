@@ -11,7 +11,7 @@ import { parse, toLatex } from '../parse';
 import { isFn, isShape, list, type Shape } from '../value';
 import type { Hint, Line, Part, Problem, Reading, Verdict } from '../world-types';
 import { snapshot } from './axis';
-import { aboutFunctions, verdictOf } from './claims';
+import { aboutFunctions, isBuiltIn, verdictOf } from './claims';
 import type { Entry } from './entry';
 import {
   formulaOf,
@@ -161,7 +161,10 @@ function partFor(world: World, entry: Entry, quick: boolean): Part {
 
     case 'function': {
       const part: Part = { kind: 'function', name, params: [...entry.params], axes: [] };
-      if (builtin(name!)) part.notes = [`replaces the built-in ${name}`];
+      if (builtin(name!)) {
+        const isSame = !open && !quick && isBuiltIn(world, entry);
+        part.notes = [`${isSame ? 'the same as' : 'replaces'} the built-in ${name}`];
+      }
       return quick ? part : { ...part, exact: clearer(world, entry, entry.params) };
     }
 

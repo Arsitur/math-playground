@@ -1,6 +1,8 @@
 /** An equation or inequality, tried out at one point after another. */
 
 import type { CmpOp, Node } from '../ast';
+import { within } from '../clock';
+import { timesApproached } from '../num/calculus';
 import { compare, same, truthy } from '../num/ops';
 import {
   isComplex,
@@ -10,8 +12,10 @@ import {
   isShape,
   isVector,
   MathError,
+  NotFound,
   type Value
 } from '../value';
+import type { Rounding } from './rounding';
 
 export interface Claim {
   op: CmpOp;
@@ -42,15 +46,27 @@ export interface Outcome {
   readonly gap: number;
   /** How large the two sides are, against which a gap is large or small. */
   readonly size: number;
+  /** How much of the gap may be nothing but rounding, where that is known. */
+  readonly rest?: number;
+  /** There is nothing else left of it, and too much to tell anything from. */
+  readonly isLost?: boolean;
   /**
    * The sign of the gap when one side is infinite. Close to `1/0` that means nothing, but where a
    * side has merely become too large for a computer it is the answer.
    */
   readonly beyond?: -1 | 1;
+  /** There may be a value, but nobody could tell. */
+  readonly isUnknown?: boolean;
 }
 
-export const signOf = ({ gap, size }: Pick<Outcome, 'gap' | 'size'>, tolerance: number): Sign =>
-  Number.isNaN(gap) ? undefined : Math.abs(gap) <= tolerance * size ? 0 : gap < 0 ? -1 : 1;
+/** How close two sides have to be to count as equal. Sums and integrals are not known any better. */
+export const CLOSE = 1e-9;
+
+export function signOf({ gap, size, rest = 0 }: Pick<Outcome, 'gap' | 'size' | 'rest'>, tolerance: number): Sign {
+  if (Number.isNaN(gap)) return undefined;
+  const room = tolerance && Math.max(tolerance * size, rest);
+  return Math.abs(gap) <= room ? 0 : gap < 0 ? -1 : 1;
+}
 
 /** What counts as "about equal": one percent. */
 export const ABOUT = 0.01;
@@ -81,23 +97,37 @@ export class Trial {
   problem: string | undefined;
   /** How often both sides had a value. */
   defined = 0;
+  /** Whether areas, limits or endless sums are a part of it. Then there is more time. */
+  isApproached = false;
   private tries = 0;
   private readonly started = performance.now();
   /** Milliseconds that went into trying. */
   private spent = 0;
   /** Yes or no is all there is to say, as for `x in [0, 3]`: no gap to follow. */
   private isYesOrNo = false;
+  /** What came out for a single number. The same ones are asked for again and again. */
+  private readonly known = new Map<number, Outcome>();
 
   constructor(
     private readonly claim: Claim,
-    /** Milliseconds. */
-    private readonly patience: number
+    /** Milliseconds that may go into trying. */
+    private readonly patience: number,
+    /** Milliseconds by the clock when areas, limits or endless sums are a part of it. */
+    private readonly longest?: number,
+    private readonly rounding?: Rounding
   ) {}
+
+  /** Whether it is known how much of a gap may be rounding. */
+  get isMeasured(): boolean {
+    return !!this.rounding;
+  }
 
   /** Whether this share of what there is to spend has been spent. */
   isPast(share: number): boolean {
     if (this.tries >= share * MOST_TRIES) return true;
-    if (performance.now() - this.started > share * MORE_TIME * this.patience) return true;
+    const past = performance.now() - this.started;
+    if (this.isApproached && this.longest) return past > share * this.longest;
+    if (past > share * MORE_TIME * this.patience) return true;
     return this.tries >= share * ENOUGH && this.spent > share * this.patience;
   }
 
@@ -107,22 +137,41 @@ export class Trial {
   }
 
   run(at: readonly number[]): Outcome {
+    if (at.length > 1) return this.tryOut(at);
+    const known = this.known.get(at[0]);
+    if (known) return known;
+    const outcome = this.tryOut(at);
+    this.known.set(at[0], outcome);
+    return outcome;
+  }
+
+  private tryOut(at: readonly number[]): Outcome {
     const before = performance.now();
+    const approached = timesApproached();
     const usual = this.spent / (this.tries || 1);
     this.tries++;
     let left: Value = NaN;
     let right: Value = NaN;
     try {
-      left = this.claim.left(at);
-      right = this.claim.right(at);
+      // a single one that takes very long would leave no time for the others
+      within((this.longest ?? Infinity) / 10, () => {
+        left = this.claim.left(at);
+        right = this.claim.right(at);
+      });
       const outcome = { at, left, right, ...this.gapBetween(left, right) };
-      if (!Number.isNaN(outcome.gap)) this.defined++;
-      return outcome;
+      const { gap, size } = outcome;
+      if (Number.isNaN(gap)) return outcome;
+      const rest = this.claim.op === '~' ? 0 : (this.rounding?.(at) ?? 0);
+      const isLost = gap !== 0 && Math.abs(gap) <= rest && rest > 1e-3 * size;
+      if (!isLost) this.defined++;
+      return { ...outcome, rest, isLost };
     } catch (e) {
       if (!(e instanceof MathError) && !(e instanceof RangeError)) throw e;
       this.problem ??= e instanceof MathError ? e.message : 'This is too much to work out.';
-      return { at, left, right, gap: NaN, size: 0 };
+      const isUnknown = !(e instanceof MathError) || e instanceof NotFound;
+      return { at, left, right, gap: NaN, size: 0, isUnknown };
     } finally {
+      this.isApproached ||= timesApproached() !== approached;
       this.spent += Math.min(performance.now() - before, LONGER * usual + 0.1);
     }
   }

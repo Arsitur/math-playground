@@ -2,6 +2,7 @@ import { afterEach, describe, expect, test, vi } from 'vitest';
 import type { CmpOp, Node } from '../../../src/lib/math/ast';
 import { freeNames } from '../../../src/lib/math/cas';
 import { judge } from '../../../src/lib/math/discover';
+import { approaching } from '../../../src/lib/math/num/calculus/accuracy';
 import { list, matrix, MathError, vector, type Value } from '../../../src/lib/math/value';
 import type { Verdict } from '../../../src/lib/math/world-types';
 import { p } from '../cas/text';
@@ -292,6 +293,38 @@ describe('on a clock that is set by hand', () => {
     // a few dozen places are something, when they all say the same
     expect(said('>', 7, 0.1)).toMatchObject({ is: 'never', by: 'test' });
     expect(said('>', 7, 1000)).toEqual(unsure);
+  });
+
+  test('the slower a computer is the less is said, but nothing that is not so', () => {
+    type F = (x: number) => number;
+    const curve: F = (x) => 1 + 0.3 * Math.sin(3 * x) + x * x;
+    /** What is said about left = right, for values that take from 0.02 ms to 0.4 s. */
+    const all = (op: CmpOp, left: F, right: F): Set<string> => {
+      const says = new Set<string>();
+      for (let ms = 0.02; ms < 400; ms *= 1.1) {
+        let now = 0;
+        vi.spyOn(performance, 'now').mockImplementation(() => now);
+        const slow = (f: F) => ([x]: readonly number[]) => {
+          now += ms;
+          return approaching(() => f(x));
+        };
+        says.add(judge({ op, left: slow(left), right: slow(right), names: ['x'] }).say);
+      }
+      return says;
+    };
+    const few = /^(true for the (only value|[2-9] values|1\d values) tried|no solution found yet, this takes long)$/;
+    const claims: [name: string, op: CmpOp, left: F, right: F, says: RegExp][] = [
+      ['from 0 on', '=', (x) => (x > 0 ? curve(x) : Infinity), (x) => (x > 0 ? curve(x) : -1), /^true for x > 0$|^not always: with x = −/],
+      ['from 1 on', '=', (x) => (x > 1 ? curve(x) : Infinity), curve, /^true for x > 1$|^not always: with x = /],
+      ['between', '=', (x) => (Math.abs(x) < 1 ? curve(x) : 0), curve, /^true for −1 < x < 1$|^not always: with x = /],
+      ['above', '>', (x) => 1.2 * x + 0.4 * Math.sin(2 * x), (x) => x, /^true for x > 0$|^not always: with x = (0|−)/],
+      ['zeros', '=', Math.cos, () => 0, /^true for (x ≈ −?(1\.570796|4\.712389|7\.853982)(, )?)+( and more| \(there may be more\))$/]
+    ];
+    for (const [name, op, left, right, usual] of claims) {
+      const says = [...all(op, left, right)];
+      expect(says.some((say) => usual.test(say)), name).toBe(true);
+      for (const say of says) if (!few.test(say)) expect(say, name).toMatch(usual);
+    }
   });
 
   test('a computer that is busy for a moment is not a slow formula', () => {
