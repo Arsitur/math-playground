@@ -136,6 +136,7 @@ const CASES: Readonly<Record<string, readonly (readonly [string, string])[]>> = 
     ['sqrt(|x|)^4', 'x^2'],
     ['x/|x|^(5/2)', '1/(x sqrt(|x|))'],
     ['ln(x^2)', 'ln(x^2)'],
+    ['ln(x) - ln(-x)', 'ln(x) - ln(-x)'],
     ['(x^a)^b', '(x^a)^b']
   ],
   'sums, slopes, areas and limits are carried out': [

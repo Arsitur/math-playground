@@ -76,7 +76,9 @@ export function provenZero(x: Ex): boolean {
       150_000,
       () => {
         const plain = canonical(x);
-        return new Field([plain], { expand: 12, trig: 'cos' }).ratio(plain).num.length === 0;
+        if (new Field([plain], { expand: 12, trig: 'cos' }).ratio(plain).num.length > 0) return false;
+        // by now ln x is ln |x|, and ln x - ln(-x) would be zero without ever having a value
+        return hasValue(x) || !hasValue(plain);
       },
       () => false
     );
@@ -137,6 +139,19 @@ export function samples(x: Ex, count = 5): { value: number; size: number }[] {
     out.push({ value, size: Math.max(1e-3, ...parts) });
   }
   return out;
+}
+
+/** Whether there is a place where it has a value, near 0 or far away. With i there always is. */
+function hasValue(x: Ex): boolean {
+  if (some(x, (y) => equal(y, I)) || samples(x, 1).length) return true;
+  const names = [...namesIn(x)];
+  const next = randomFrom('place');
+  for (let i = 0; i < 100 && names.length; i++) {
+    const reach = 10 ** ((i % 5) - 1);
+    const env = Object.fromEntries(names.map((n) => [n, (2 * next() - 1) * reach]));
+    if (Number.isFinite(evaluate(x, env))) return true;
+  }
+  return false;
 }
 
 /** Names at the ends of a sum: they count something, so only whole numbers make sense. */

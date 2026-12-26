@@ -9,6 +9,7 @@ import {
   isAtPlace,
   mapChildren,
   mul,
+  num,
   onTheWhole,
   pow,
   sub,
@@ -24,7 +25,7 @@ import {
   type Node,
   type Prime
 } from '../ast';
-import { antiderivative, differentiate, freeNames, substitute } from '../cas';
+import { antiderivative, certain, differentiate, freeNames, simplify, solve, substitute } from '../cas';
 import { nameOf } from '../format';
 import { builtin, CONSTANTS, GREEK, isNudge, soundsLikeFunction, type Name } from '../names';
 import { MathError } from '../value';
@@ -34,7 +35,7 @@ import type { Entry } from './entry';
 import { applied, asFunction, combined } from './functions';
 import { withoutI } from './identity';
 import { guessing, inputsOf, kindOf, type Inputs, type Kind } from './kinds';
-import { isChangeOf, reread } from './reread';
+import { isChangeOf, reread, undoneIn } from './reread';
 import { literal } from './roles';
 import { circleOf } from './sequence';
 
@@ -616,6 +617,8 @@ class Unfolder {
 
   private call(node: Call, s: Scope): Node {
     const { f, args } = node;
+    const forwards = undoneIn(f);
+    if (forwards) return this.undone(forwards, args, s);
     const whole = combined(f, s.line, this.names, this.inputsFor(s));
     if (whole) return this.within(whole, args, s);
     if (f.k === 'prime') {
@@ -634,7 +637,7 @@ class Unfolder {
       if (f.k === 'deriv') throw new NoFormula('call');
     }
     if (f.k === 'bin' && f.op === '^') {
-      if (f.b.k !== 'num' || f.b.v <= 0) throw new NoFormula('inverse');
+      if (f.b.k !== 'num' || f.b.v <= 0) throw new NoFormula('power');
       return pow(this.call({ ...node, f: f.a }, s), f.b);
     }
     const name = flatName(f);
@@ -700,6 +703,19 @@ class Unfolder {
       args.length === 1 && params.length > 1 && args[0].k === 'vec' ? args[0].items : args;
     if (given.length !== params.length) throw new NoFormula('inputs');
     return new Map(params.map((p, i) => [p, this.run(given[i], s)]));
+  }
+
+  /** `f^{-1}(x)`, when it is clear which input is meant: see `undo`. */
+  private undone(f: Node, args: readonly Node[], s: Scope): Node {
+    if (args.length !== 1) throw new NoFormula('inverse');
+    // letters nobody can have typed
+    const [u, x] = ['u′', 'x′'];
+    const given = this.at(f, sym(u), { ...s, bound: new Map(s.bound).set(u, sym(u)) });
+    const found = solve(given, sym(x), u) ?? [];
+    const isPair = found.length === 2 && literal(simplify(add(found[0], found[1]))) === 0;
+    const [one, other] = isPair ? found.filter((y) => certain('>=', y, num(0))) : found;
+    if (!one || other) throw new NoFormula('inverse');
+    return replace(one, x, this.run(args[0], s));
   }
 
   private primed(f: Node, order: number, args: readonly Node[], s: Scope): Node {

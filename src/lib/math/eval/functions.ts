@@ -2,7 +2,7 @@ import type { Fun, Node } from '../ast';
 import type { Line } from '../world-types';
 import type { Entry } from './entry';
 import { inputsOf, kindOf, type Inputs } from './kinds';
-import { isCombined, withInputs } from './reread';
+import { isCombined, undoneIn, withInputs } from './reread';
 
 interface Names {
   lookup(name: string, from: Line): Entry | undefined;
@@ -23,7 +23,7 @@ export function asFunction(node: Node, line: Line, names: Names, inputs?: Inputs
 
 /** The same for functions made of others only: `f`, `f′` and `x ↦ x²` stay what they are. */
 export function combined(node: Node, line: Line, names: Names, inputs?: Inputs): Fun | undefined {
-  return isCombined(node) ? asFunction(node, line, names, inputs) : undefined;
+  return isCombined(node) || undoneIn(node) ? asFunction(node, line, names, inputs) : undefined;
 }
 
 /**

@@ -1,5 +1,7 @@
 import { describe, expect, test } from 'vitest';
+import { near } from '../num/helpers';
 import { answerTo } from './answers';
+import { Sheet } from './sheet';
 
 /** Functions that are made of functions, and rules about them. */
 
@@ -27,6 +29,58 @@ describe('what is made of functions is a function', () => {
     [r`\sin'(0)`, '1']
   ])('%s', (lines, answer) => {
     expect(answerTo(lines)).toBe(answer);
+  });
+});
+
+describe('what undoes a function', () => {
+  test.each([
+    [r`f(x)=x^3+x@f^{-1}(10)`, '2'],
+    [r`f(x)=x^3+x@f(2)^{-1}`, '0.1'],
+    [r`f(x)=x^3+x@f^{-2}(2)`, '0.01'],
+    [r`f(x)=\frac{9}{5}x+32@f^{-1}(212)`, '100'],
+    [r`f(x)=\frac{9}{5}x+32@f^{-1}(x)`, r`\frac{5x-160}{9}`],
+    [r`f(x)=\frac{1}{1+e^{-x}}@f^{-1}`, r`a function = \ln\left(\frac{x}{1-x}\right)`],
+    [r`f(x)=x+e^x@(f^{-1})'(1)`, '0.5'],
+    [r`f(x)=2x@g(x)=x+1@h(x)=f(g(x))@h^{-1}(x)=g^{-1}(f^{-1}(x))`, 'always true'],
+    [r`\ln^{-1}(x)`, 'e^{x}'],
+    [r`\log^{-1}(3)`, '1000'],
+    // of two inputs that both fit the one closest to 0, and of ±3 the positive one
+    [r`f(x)=x^2@f^{-1}(9)`, '3'],
+    [r`f(x)=x^2@f^{-1}(x)`, r`\sqrt{x}`],
+    [r`f(x)=x^2@f^{-1}(-9)`, 'undefined'],
+    [r`f(x)=x^2@f^{-1}(f(x))=x`, 'true for x ≥ 0'],
+    [r`f(x)=(x-1)^2@f^{-1}(4)`, '−1'],
+    [r`f(x)=(x-1)^2@f^{-1}(x)`, 'open: x'],
+    // √x for positive x and -√-x for the others
+    [r`f(x)=x|x|@f^{-1}(-9)`, '−3'],
+    [r`f(x)=x|x|@f^{-1}(x)`, 'open: x'],
+    // no functions
+    [r`f=3@f^{-1}(2)`, r`0.6666667 = \frac{2}{3}`],
+    [r`A=\begin{bmatrix}2&1\\1&1\end{bmatrix}@A^{-1}(3,2)`, '(1, 1)'],
+    [r`f(x,y)=x+y@f^{-1}(3)`, 'error: f takes 2 inputs.']
+  ])('%s', (lines, answer) => {
+    expect(answerTo(lines)).toBe(answer);
+  });
+
+  test('its slope is one over the slope of the function', () => {
+    const answer = answerTo(r`f(x)=x+e^x@(f^{-1})'(x)=\frac{1}{f'(f^{-1}(x))}`);
+    expect(answer).toMatch(/^true for all \d+ values tried$/);
+  });
+
+  test.each([
+    [r`x^3+x`, r`10^9`, 999.9996666666667],
+    [r`x^3+x`, r`10^{-20}`, 1e-20],
+    [r`x^3+x`, r`10^{20}`, 4641588.833612707],
+    [r`\frac{x}{1000}`, r`10^{12}`, 1e15],
+    [r`\ln x`, '50', Math.exp(50)],
+    [r`\ln x`, '-50', Math.exp(-50)],
+    [r`xe^x`, '1', 0.5671432904097838],
+    [r`\int_0^xe^{-t^2}dt`, r`\frac{1}{2}`, 0.5510394276090265]
+  ])('of any size: %s at %s', (body, at, expected) => {
+    const sheet = new Sheet();
+    sheet.tex(`f(x)=${body}`);
+    const { parts } = sheet.read(sheet.tex(`f^{-1}(${at})`));
+    near(parts[0].value as number, expected, 1e-12);
   });
 });
 

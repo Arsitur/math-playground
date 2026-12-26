@@ -98,12 +98,17 @@ describe('certain', () => {
     ['x^2 + 1 > 0', true],
     ['x^2 >= 0', true],
     ['a^2 + b^2 >= 2a b', true],
-    ['3 < 2', false]
+    ['3 < 2', false],
+    ['ln(x - 20) + ln(x - 30) = ln((x - 20)(x - 30))', true]
   ])('%s: %s', (src, out) => expect(sure(src)).toBe(out));
 
   test.each(['x^2 = 4', 'x > 0', '(a + b)^2 = a^2 + b^2', 'f(x) = 0'])(
     '%s depends, so nothing is certain',
     (src) => expect(sure(src)).toBeNull()
+  );
+
+  test.each(['ln(x) = ln(-x)', 'sqrt(x) = sqrt(-x)'])('%s: there is no place for both', (src) =>
+    expect(sure(src)).toBeNull()
   );
 
   test('gives up when every value is an area of areas', () => {

@@ -373,6 +373,7 @@ A function of several numbers accepts a vector: if `L(x, y)` then `L(w)` works f
 | `\|x\|` | size: absolute value, length of a vector, determinant of a matrix |
 | `x^2 (6 - x)`, `x (6 - x)^2` | products, because `x` is a number |
 | `f^2(x)`, `sin^2 x` | `f(x)` squared, because `f` is a function |
+| `f^(-1)(x)`, `sin^(-1) x` | what undoes `f`: the input for which `f` is `x`. The one closest to 0 when there are several, so 3 for `x^2` at 9. `1/f(x)` is `f(x)^(-1)` |
 | `n!`, `5%`, `90°`, `a mod b`, `mod(a, b)` | |
 | `random()`, `random(100)`, `normal(100)` | stays put until you roll again |
 | `random(3, 4)`, `normal(3, 4)` | a matrix of them, 3 by 4. Up to a million numbers |

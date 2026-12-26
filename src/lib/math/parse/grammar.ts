@@ -863,8 +863,10 @@ export class Grammar {
       return power ? this.place({ k: 'bin', op: '^', a: f, b: power }, start) : f;
     }
     if (base) args.push(base);
+    const isUndone = inverse && power && !base;
+    if (isUndone) f = this.place({ k: 'bin', op: '^', a: f, b: power! }, start);
     let node: Node = this.place<Call>({ k: 'call', f, args }, start);
-    if (power) node = this.place({ k: 'bin', op: '^', a: node, b: power }, start);
+    if (power && !isUndone) node = this.place({ k: 'bin', op: '^', a: node, b: power }, start);
     return isCall ? this.postfix(node, start) : node;
   }
 

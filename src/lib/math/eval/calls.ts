@@ -5,7 +5,6 @@ import {
   num,
   onTheWhole,
   sym,
-  type Bin,
   type Call,
   type Fun,
   type Hanging,
@@ -25,6 +24,7 @@ import type { Proc, Run } from './entry';
 import { withInput, type Env } from './frame';
 import { fold } from './gather';
 import { kindOf } from './kinds';
+import { undoneIn } from './reread';
 import { scan } from './scan';
 import { atBar, isCalled, slopeFunction, slopeOfAll, wordBehind } from './unfold';
 import { howManyInputs, looseVector, plainNumber, spreadOut, textOf, undo } from './values';
@@ -62,6 +62,8 @@ export function hanging(c: Compiler, node: Hanging, below: Call, env: Env): Code
 export function call(c: Compiler, node: Call, env: Env): Code {
   const { f, args } = node;
   if (node.maybe && natureOf(c, node, env) === 'product') return c.code(asProduct(node), env);
+  const forwards = undoneIn(f);
+  if (forwards) return undone(c, node, forwards, env);
   const whole = c.combined(f, env);
   if (whole) return apply(c, onTheSpot(c, whole, env), textOf(f), args, env);
   if (f.k === 'prime') {
@@ -74,7 +76,8 @@ export function call(c: Compiler, node: Call, env: Env): Code {
     return apply(c, gradient(c, f.args[0], env), '∇', args, env);
   }
   if (f.k === 'sym' && f.name === 'nabla') return gradientHere(c, args[0], env);
-  if (f.k === 'bin' && f.op === '^') return powered(c, node, f, env);
+  // f²(x) is f(x) squared, the way sin²x is
+  if (f.k === 'bin' && f.op === '^') return arithmetic(c, '^', c.code({ ...node, f: f.a }, env), c.code(f.b, env));
   if (isAtPlace(node)) {
     const plain = atBar(node, env.line, c.host, (name) => env.names.has(name), c.held);
     if (plain !== node) return c.code(plain, env);
@@ -221,19 +224,15 @@ export function builtinValue(c: Compiler, { name, args }: Name): FnValue {
   };
 }
 
-/** `f^{-1}(x)` undoes `f`; `f^2(x)` is `f(x)` squared, the way `sin²x` is. */
-function powered(c: Compiler, node: Call, f: Bin, env: Env): Code {
-  const inverse =
-    (f.b.k === 'num' && f.b.v === -1) || (f.b.k === 'neg' && f.b.a.k === 'num' && f.b.a.v === 1);
-  if (!inverse) return arithmetic(c, '^', c.code({ ...node, f: f.a }, env), c.code(f.b, env));
-
-  if (node.args.length !== 1) throw new MathError(howManyInputs(`${textOf(f.a)}⁻¹`, 1));
-  const fn = c.code(f.a, env);
-  const x = c.code(node.args[0], env);
+/** `f^{-1}(x)`: the input for which `f` is `x`. */
+function undone(c: Compiler, { args }: Call, f: Node, env: Env): Code {
+  if (args.length !== 1) throw new MathError(howManyInputs(`${textOf(f)}⁻¹`, 1));
+  const fn = c.code(f, env);
+  const x = c.code(args[0], env);
   return c.keep(
     mix([fn, x], (v) => {
       const g = fn.run(v);
-      if (!isFn(g)) throw new MathError(`${textOf(f.a)} is not a function.`);
+      if (!isFn(g)) throw new MathError(`${textOf(f)} is not a function.`);
       return undo(g, plainNumber(x.run(v)));
     }),
     env.frame

@@ -182,11 +182,27 @@ function somewhereIn(a: number, b: number): number {
 /** The `y` with `f(y) = x`, the one closest to zero when there are several. */
 export function undo(f: FnValue, x: number): number {
   const g = (y: number) => numberAt(f.call(y), 0) - x;
-  for (const reach of [10, 1e3, 1e6]) {
+  const closest = (found: readonly number[]) => {
+    const y = found.reduce((a, b) => (Math.abs(b) < Math.abs(a) ? b : a));
+    // of -√2 and √2 the second one
+    return y < 0 && Math.abs(g(-y)) <= Math.abs(g(y)) ? -y : y;
+  };
+  for (const reach of REACHES) {
     const found = zeros(g, -reach, reach);
-    if (found.length) {
-      return found.reduce((a, b) => (Math.abs(b) < Math.abs(a) || (b === -a && b > 0) ? b : a));
-    }
+    if (found.length) return closest(found);
+  }
+  // so far out only functions that always go the same way matter, like ln
+  const last = REACHES[REACHES.length - 1];
+  const sides = [1, -1].map((side) => ({ side, before: g(side * last) }));
+  for (let near = last; near < 1e300; near *= 8) {
+    const found = sides.flatMap((s) => {
+      const [from, y] = [s.before, g(s.side * 8 * near)];
+      s.before = y;
+      if (!(from * y <= 0)) return [];
+      return zeros(g, Math.min(s.side * near, s.side * 8 * near), Math.max(s.side * near, s.side * 8 * near));
+    });
+    if (found.length) return closest(found);
   }
   return NaN;
 }
+const REACHES = [10, 1e3, 1e6];

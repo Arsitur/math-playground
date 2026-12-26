@@ -1,6 +1,7 @@
 import { call, flatName, mapChildren, sym, walk, type Bin, type Call, type Node } from '../ast';
 import { isNudge } from '../names';
 import type { Kind } from './kinds';
+import { literal } from './roles';
 
 /**
  * What stands side by side, read again now that it is known what everything is. For whoever only
@@ -97,13 +98,20 @@ export function withInputs(node: Node, inputs: readonly string[], kind: Sense['k
   return { ...call(node, ...inputs.map(sym)), at: node.at };
 }
 
-/** `f + g`, `(fg)′` and `sin(f)`. But `f`, `f′` and `x ↦ x²` are functions of their own. */
+/** The `f` of `f^{-1}`, which undoes `f` and is not `1/f`. */
+export function undoneIn(node: Node): Node | undefined {
+  if (node.k !== 'bin' || node.op !== '^' || literal(node.b) !== -1) return undefined;
+  return node.a.k === 'prime' || flatName(node.a) !== null ? node.a : undefined;
+}
+
+/** `f + g`, `(fg)′` and `sin(f)`. But `f`, `f′`, `f^{-1}` and `x ↦ x²` are functions of their own. */
 export function isCombined(node: Node): boolean {
   switch (node.k) {
     case 'neg':
     case 'bars':
-    case 'bin':
       return true;
+    case 'bin':
+      return !undoneIn(node);
     case 'call':
       return flatName(node.f) !== 'nabla';
     case 'prime':
