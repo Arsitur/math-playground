@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Board from './lib/board/Board.svelte';
+  import { initAutoSave, syncBoardToDisk } from './lib/board/autosave';
   import { board, keeper, newBoard, openBoard } from './lib/board/current.svelte';
   import type { Point } from './lib/board/types';
   import { isTyping } from './lib/board/typing';
@@ -8,6 +9,7 @@
   import { attempt, openFile, registerKinds, showBoard, showExample, showPage } from './lib/ui/actions';
   import { lastBoard, linkTo, pointAt, pointedAt, type Place } from './lib/ui/address';
   import { addPictures, listenToClipboard, pasteText } from './lib/ui/clipboard';
+  import { tryImportDiagram } from './lib/ui/diagram-import';
   import { run } from './lib/ui/commands';
   import ConfirmDelete from './lib/ui/ConfirmDelete.svelte';
   import EmptyHint from './lib/ui/EmptyHint.svelte';
@@ -104,6 +106,8 @@
   });
 
   onMount(() => {
+    void initAutoSave();
+    keeper.onSaved = (id) => void syncBoardToDisk(id);
     void start();
     keeper.onDeleted = () =>
       void attempt(async () => {
@@ -117,7 +121,10 @@
       listenToKeyboard(),
       listenToClipboard(() => anythingOpen() || shell.page !== null)
     ];
-    return () => stops.forEach((stop) => stop());
+    return () => {
+      keeper.onSaved = null;
+      stops.forEach((stop) => stop());
+    };
   });
 
   /** The page may never come back from being hidden, above all on an iPad. */
@@ -145,12 +152,20 @@
     const at = board.camera.toBoard({ x: e.clientX, y: e.clientY });
     const files = [...e.dataTransfer.files];
     const text = e.dataTransfer.getData('text/plain');
-    const pictures = files.filter((f) => f.type.startsWith('image/'));
-    const others = files.filter((f) => !f.type.startsWith('image/'));
+    const isDiagramFile = (f: File) =>
+      f.type === 'image/svg+xml' || /\.(?:svg|mmd|mermaid)$/i.test(f.name);
+    const diagrams = files.filter(isDiagramFile);
+    const pictures = files.filter((f) => f.type.startsWith('image/') && !isDiagramFile(f));
+    const others = files.filter((f) => !f.type.startsWith('image/') && !isDiagramFile(f));
     await attempt(async () => {
+      if (diagrams.length > 0 && !shell.page) {
+        for (const file of diagrams) await tryImportDiagram(await file.text(), at);
+      }
       if (pictures.length > 0 && !shell.page) await addPictures(pictures, at);
       if (others.length > 0) await openFile(others[0]);
-      else if (files.length === 0 && text && !shell.page) pasteText(text, at);
+      else if (files.length === 0 && text && !shell.page) {
+        if (!(await tryImportDiagram(text, at))) await pasteText(text, at);
+      }
     });
   }
 

@@ -7,6 +7,7 @@ import { surface } from '../board/surface';
 import type { BoardObject, Point } from '../board/types';
 import { isTyping } from '../board/typing';
 import { messageOf } from './files';
+import { setPasteHost, tryImportDiagram } from './diagram-import';
 import { toast } from './toasts.svelte';
 
 /** Our own kind of clipboard content, which survives between tabs of the same browser. */
@@ -168,19 +169,30 @@ export async function addPictures(files: readonly Blob[], at: Point = target()):
   board.select(ids);
 }
 
+const isDiagramFile = (file: File): boolean =>
+  file.type === 'image/svg+xml' || /\.(?:svg|mmd|mermaid)$/i.test(file.name);
+
 const pictures = (files: Iterable<File>): File[] =>
-  [...files].filter((f) => f.type.startsWith('image/'));
+  [...files].filter((f) => f.type.startsWith('image/') && !isDiagramFile(f));
 
 /** Pastes from a menu, where the browser may not let us look at the real clipboard. */
 export async function paste(at?: Point): Promise<void> {
   try {
     const items = (await navigator.clipboard?.read?.()) ?? [];
     for (const item of items) {
+      if (item.types.includes('image/svg+xml')) {
+        const svg = await (await item.getType('image/svg+xml')).text();
+        if (await tryImportDiagram(svg, at ?? target())) return;
+      }
       const type = item.types.find((t) => t.startsWith('image/'));
       if (type) return await addPictures([await item.getType(type)], at);
       if (!item.types.includes('text/plain')) continue;
       const text = await (await item.getType('text/plain')).text();
       if (memory && text === memory.words) break;
+      const html = item.types.includes('text/html')
+        ? await (await item.getType('text/html')).text()
+        : undefined;
+      if (await tryImportDiagram(text, at ?? target(), html)) return;
       if (text.trim()) return pasteText(text, at);
     }
   } catch {
@@ -237,6 +249,7 @@ const textSelected = (): boolean => {
 
 /** Connects the clipboard to the board. `quiet` says when something else has the keyboard. */
 export function listenToClipboard(quiet: () => boolean): () => void {
+  setPasteHost({ pasteObjects, addPictures });
   const stop = new AbortController();
   const { signal } = stop;
   const ours = (e: Event) => !quiet() && !isTyping(e.target) && !textSelected();
@@ -263,14 +276,30 @@ export function listenToClipboard(quiet: () => boolean): () => void {
     e.preventDefault();
     const packed = data.getData(TYPE);
     if (packed && pastePacked(packed)) return;
-    const files = pictures(data.files);
+    const allFiles = [...data.files];
+    const diagrams = allFiles.filter(isDiagramFile);
+    if (diagrams.length > 0) {
+      const at = target();
+      void (async () => {
+        for (const file of diagrams) {
+          const text = await file.text();
+          await tryImportDiagram(text, at);
+        }
+      })();
+      return;
+    }
+    const files = pictures(allFiles);
     if (files.length > 0) {
       void addPictures(files);
       return;
     }
     const text = data.getData('text/plain');
+    const html = data.getData('text/html');
     if (memory && text === memory.words && pastePacked(memory.packed)) return;
-    void pasteText(text);
+    void (async () => {
+      if (await tryImportDiagram(text, target(), html)) return;
+      await pasteText(text);
+    })();
   });
   // Safari only copies without selected text when it is told that there is something to copy
   for (const type of ['beforecopy', 'beforecut', 'beforepaste']) {
