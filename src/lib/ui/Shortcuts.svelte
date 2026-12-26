@@ -1,13 +1,16 @@
-<!-- @component All shortcuts, by the headings of their commands, and what fingers can do. -->
+<!-- @component All shortcuts, platform-aware for Mac symbols and iPad gestures. -->
 <script lang="ts">
   import { MediaQuery } from 'svelte/reactivity';
   import { allCommands } from './commands';
   import Dialog from './Dialog.svelte';
-  import { shown } from './keys';
+  import { isIPad, onApple, shown } from './keys';
 
   let { onclose }: { onclose: () => void } = $props();
 
   const coarse = new MediaQuery('any-pointer: coarse');
+  const apple = onApple();
+  const ipad = isIPad();
+  let showKeyboard = $state(!ipad);
 
   interface Row {
     label: string;
@@ -18,41 +21,51 @@
   const EXTRA: Record<string, Row[]> = {
     Edit: [
       { label: 'Move by one', keys: [['arrows']] },
-      { label: 'Move by ten', keys: [[...shown('shift+x').slice(0, 1), 'arrows']] },
-      { label: 'Go inside, come out', keys: [shown('enter'), shown('esc')] }
+      { label: 'Move by ten', keys: [[...shown('shift+x', apple).slice(0, 1), 'arrows']] },
+      { label: 'Go inside, come out', keys: [shown('enter', apple), shown('esc', apple)] }
     ],
     View: [
       { label: 'Pan', keys: [['Space', 'drag'], ['wheel']] },
-      { label: 'Zoom', keys: [[...shown('mod+x').slice(0, 1), 'wheel']] }
+      { label: 'Zoom', keys: [[...shown('mod+x', apple).slice(0, 1), 'wheel']] }
     ]
   };
   const TOUCH: Row[] = [
     { label: 'Undo', keys: [['two-finger tap']] },
     { label: 'Redo', keys: [['three-finger tap']] },
     { label: 'Pan and zoom', keys: [['two fingers']] },
+    { label: 'Pan when Pencil is active', keys: [['one finger']] },
     { label: 'Menu', keys: [['long press']] },
     { label: 'Clean shape', keys: [['hold still at the end of a stroke']] }
   ];
 
   const groups = $derived.by(() => {
     const map = new Map<string, Row[]>();
-    for (const command of allCommands()) {
-      if (!command.keys || command.quiet) continue;
-      const name = command.group ?? 'Other';
-      const all = typeof command.keys === 'string' ? [command.keys] : command.keys;
-      const rows = map.get(name) ?? [];
-      rows.push({ label: command.label, keys: all.slice(0, 2).map((k) => shown(k)) });
-      map.set(name, rows);
+    if (showKeyboard) {
+      for (const command of allCommands()) {
+        if (!command.keys || command.quiet) continue;
+        const name = command.group ?? 'Other';
+        const all = typeof command.keys === 'string' ? [command.keys] : command.keys;
+        const rows = map.get(name) ?? [];
+        rows.push({ label: command.label, keys: all.slice(0, 2).map((k) => shown(k, apple)) });
+        map.set(name, rows);
+      }
+      for (const [name, rows] of Object.entries(EXTRA)) map.get(name)?.push(...rows);
+      map.get('View')?.unshift({ label: 'Find anything', keys: [['/'], shown('mod+k', apple)] });
     }
-    for (const [name, rows] of Object.entries(EXTRA)) map.get(name)?.push(...rows);
-    map.get('View')?.unshift({ label: 'Find anything', keys: [['/'], shown('mod+k')] });
-    if (coarse.current) map.set('Fingers and pencil', TOUCH);
+    if (coarse.current || ipad) map.set('Fingers and pencil', TOUCH);
     return [...map];
   });
 </script>
 
-<Dialog title="Keyboard shortcuts" width={760} {onclose}>
-  <div class="groups">
+<Dialog title={ipad && !showKeyboard ? 'iPad & Pencil gestures' : 'Keyboard shortcuts'} width={760} {onclose}>
+  {#if ipad}
+    <div class="ipad-toggle">
+      <button type="button" onclick={() => (showKeyboard = !showKeyboard)}>
+        {showKeyboard ? 'Show iPad gestures only' : 'Show external keyboard shortcuts'}
+      </button>
+    </div>
+  {/if}
+  <div class={['groups', { single: ipad && !showKeyboard }]}>
     {#each groups as [name, rows] (name)}
       <section>
         <h3>{name}</h3>
@@ -75,9 +88,28 @@
 </Dialog>
 
 <style>
+  .ipad-toggle {
+    margin: 0 0 12px;
+  }
+
+  .ipad-toggle button {
+    height: 30px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-m);
+    background: var(--raised);
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 500;
+  }
+
   .groups {
     columns: 2 300px;
     column-gap: 40px;
+  }
+
+  .groups.single {
+    columns: 1;
   }
 
   section {

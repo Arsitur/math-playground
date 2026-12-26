@@ -70,6 +70,7 @@
     ...(narrow.current || !besideTools.current ? ['line' as const] : []),
     item('palette', 'Find anything'),
     item('shortcuts'),
+    item('settings'),
     'line',
     item('board.delete')
   ]);

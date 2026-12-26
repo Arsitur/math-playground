@@ -13,6 +13,7 @@ while something moves. On a narrow screen what its kind brings along can be push
   import type { BoardObject, Box } from '../board/types';
   import { isTyping } from '../board/typing';
   import { findKind } from '../objects/registry';
+  import { prefs } from '../theme/prefs.svelte';
   import { currentColor, NOTE_SIZES, pickColor, removeSelection, SIZES } from './actions';
   import ColorDots from './ColorDots.svelte';
   import { duplicate } from './clipboard';
@@ -74,18 +75,65 @@ while something moves. On a narrow screen what its kind brings along can be push
 
   const box = $derived(boundsOf(objects));
   const still = $derived(!board.camera.moving && board.past === null);
-  /** While writing this would only be in the way, unless there are words selected to change. */
-  let writing = $state(false);
-  const look = () => {
-    const field = document.activeElement;
-    const words = getSelection();
-    writing = isTyping(field) && (words === null || words.isCollapsed);
+  /**
+   * Step aside only while the user is *actively* typing, then glide quietly back after an idle
+   * pause (`prefs.toolbarIdleMs`). Never flash off on focusin / click when opening a note.
+   */
+  let activelyTyping = $state(false);
+  let idleTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const stopTypingSoon = () => {
+    clearTimeout(idleTimer);
+    if (prefs.toolbarIdleMs <= 0) {
+      activelyTyping = false;
+      return;
+    }
+    activelyTyping = true;
+    idleTimer = setTimeout(() => {
+      activelyTyping = false;
+    }, prefs.toolbarIdleMs);
   };
+
+  const revealBar = () => {
+    clearTimeout(idleTimer);
+    activelyTyping = false;
+  };
+
+  const onTypingKey = (e: KeyboardEvent) => {
+    if (board.inside === null || !isTyping(e.target)) return;
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    if (
+      e.key.length === 1 ||
+      e.key === 'Backspace' ||
+      e.key === 'Delete' ||
+      e.key === 'Enter'
+    ) {
+      stopTypingSoon();
+    }
+  };
+
+  const onTypingInput = (e: Event) => {
+    if (board.inside === null || !isTyping(e.target)) return;
+    stopTypingSoon();
+  };
+
+  const onSelection = () => {
+    const words = getSelection();
+    if (words && !words.isCollapsed) revealBar();
+  };
+
+  // Opening or switching to a note starts with the toolbar calmly visible (zero flash).
+  $effect(() => {
+    void board.inside;
+    revealBar();
+    return () => clearTimeout(idleTimer);
+  });
+
   const shown = $derived(
     box !== null &&
       still &&
       (board.tool === 'select' || board.tool === 'hand') &&
-      !(board.inside !== null && writing)
+      !(board.inside !== null && activelyTyping && !styling && !menu)
   );
 
   const place = $derived.by(() => {
@@ -115,7 +163,11 @@ while something moves. On a narrow screen what its kind brings along can be push
   const visible = $derived(shown && !surface()?.dragging);
 </script>
 
-<svelte:document onselectionchange={look} onfocusin={look} onfocusout={look} />
+<svelte:document
+  onselectionchange={onSelection}
+  onkeydown={onTypingKey}
+  oninput={onTypingInput}
+/>
 
 {#if box}
   <div

@@ -1,4 +1,5 @@
 import Type from '@lucide/svelte/icons/type';
+import { prefs } from '../../theme/prefs.svelte';
 import { register } from '../registry';
 import Bar from './Bar.svelte';
 import { emptyDoc, linesOf, renameIds, withLine, wordsOf } from './doc';
@@ -20,12 +21,12 @@ register<'note'>({
   inside: true,
   /** `how` says what to start with: `text`, or `math`. */
   create(at, init, how) {
-    const size = init?.size ?? SIZE;
+    const size = init?.size ?? prefs.defaultNoteSize ?? SIZE;
     return {
       type: 'note',
       doc: emptyDoc(how === 'math' ? 'math' : 'text'),
       size,
-      font: 'serif',
+      font: init?.font ?? prefs.defaultFont ?? 'serif',
       color: 'ink',
       fixed: false,
       x: at.x,

@@ -105,11 +105,14 @@ export class Page {
     return id;
   }
 
-  /** A frame with a title around some things. */
+  /** A frame with a title around some things, or a standalone header when `held` is empty. */
   idea(title: string, held: readonly string[], how: Partial<IdeaObject> = {}): string {
     const things = this.objects.filter((o) => held.includes(o.id));
-    const box = grow(boundsOf(things)!, EDGE);
-    const id = this.#add('idea', { title, ...box, y: box.y - TITLE, h: box.h + TITLE, ...how });
+    const found = boundsOf(things);
+    const box = found
+      ? { ...grow(found, EDGE), y: grow(found, EDGE).y - TITLE, h: grow(found, EDGE).h + TITLE }
+      : { x: how.x ?? 0, y: how.y ?? 0, w: how.w ?? 420, h: how.h ?? 44 };
+    const id = this.#add('idea', { title, ...box, ...how });
     for (const o of this.objects) if (held.includes(o.id)) o.idea = id;
     return id;
   }

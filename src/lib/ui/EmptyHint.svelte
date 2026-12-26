@@ -16,7 +16,11 @@
     <p>
       {coarse.current ? 'Double-tap' : 'Double-click'} anywhere and write <span>dx = 0.001</span>
     </p>
-    <a href={linkTo({ k: 'examples' })}>or take an example apart</a>
+    <div class="links">
+      <a href={linkTo({ k: 'example', id: 'quick-tour' })}>60-second tour</a>
+      <span class="sep">·</span>
+      <a href={linkTo({ k: 'examples' })}>browse examples</a>
+    </div>
   </div>
 {/if}
 
@@ -66,6 +70,18 @@
     a {
       padding: 9px 16px;
     }
+  }
+
+  .links {
+    position: static;
+    display: flex;
+    gap: 4px;
+    align-items: center;
+    padding: 0;
+  }
+
+  .sep {
+    color: var(--faint);
   }
 
   span {

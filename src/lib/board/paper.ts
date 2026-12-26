@@ -1,5 +1,6 @@
 import { overlaps } from './geometry';
 import type { BoardObject, Box, Camera } from './types';
+import { prefs } from '../theme/prefs.svelte';
 import type { Colors } from '../theme/theme.svelte';
 
 /** Distance between dots at 100%, in board units. */
@@ -37,8 +38,33 @@ export class PaperLayer {
     const { width: w, height: h } = this.canvas;
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, w, h);
-    this.#dots(camera, dpr, colors.dot);
+    if (prefs.canvasGrid === 'dots') this.#dots(camera, dpr, colors.dot);
+    else if (prefs.canvasGrid === 'grid') this.#lines(camera, dpr, colors.dot);
     this.#far(camera, dpr, colors, far);
+  }
+
+  #lines(camera: Camera, dpr: number, color: string): void {
+    const ctx = this.#ctx;
+    const { width: w, height: h } = this.canvas;
+    const { gap, fine } = dotsAt(camera.z);
+    const step = gap * dpr;
+    const scale = camera.z * dpr;
+    const wrap = (v: number) => -(((v % (step * 2)) + step * 2) % (step * 2));
+    const x0 = wrap(camera.x * scale);
+    const y0 = wrap(camera.y * scale);
+    const lw = Math.max(1, Math.round(dpr * 0.75));
+    ctx.fillStyle = color;
+    for (let x = x0, major = true; x < w; x += step, major = !major) {
+      if (!major && fine === 0) continue;
+      ctx.globalAlpha = major ? 0.55 : 0.35 * fine;
+      ctx.fillRect(Math.round(x), 0, lw, h);
+    }
+    for (let y = y0, major = true; y < h; y += step, major = !major) {
+      if (!major && fine === 0) continue;
+      ctx.globalAlpha = major ? 0.55 : 0.35 * fine;
+      ctx.fillRect(0, Math.round(y), w, lw);
+    }
+    ctx.globalAlpha = 1;
   }
 
   #dots(camera: Camera, dpr: number, color: string): void {

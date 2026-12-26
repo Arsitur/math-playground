@@ -18,7 +18,7 @@ export function linkTo({ k, id }: Place): string {
 export function pointedAt(): Place | null {
   const at = location.hash.slice(1);
   if (at === 'boards' || at === 'examples') return { k: at };
-  const [, example] = /^example\/([a-z]+)$/.exec(at) ?? [];
+  const [, example] = /^example\/([a-z0-9-]+)$/.exec(at) ?? [];
   if (example) return { k: 'example', id: example };
   return ID_SHAPE.test(at) ? { k: 'board', id: at } : null;
 }

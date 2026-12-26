@@ -6,6 +6,7 @@ class Shell {
   page = $state<'boards' | 'examples' | null>(null);
   palette = $state(false);
   shortcuts = $state(false);
+  settings = $state(false);
   /** The right-click menu: where it was asked for, on the screen. */
   menu = $state.raw<Point | null>(null);
   /** The name of the board is being changed. */

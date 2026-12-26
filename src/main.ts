@@ -8,6 +8,7 @@ import 'mathlive/fonts.css';
 import 'mathlive/static.css';
 import './lib/theme/fonts.css';
 import './lib/theme/tokens.css';
+import './lib/theme/prefs.svelte';
 import './app.css';
 import { mount } from 'svelte';
 import './lib/objects';

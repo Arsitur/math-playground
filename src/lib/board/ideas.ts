@@ -13,6 +13,7 @@ export function homeOf(object: BoardObject, ideas: readonly IdeaObject[]): strin
   const size = areaOf(object);
   let best: IdeaObject | null = null;
   for (const idea of ideas) {
+    if (idea.style === 'header') continue;
     if (idea.id === object.id || !contains(idea, at)) continue;
     if (object.type === 'idea' && areaOf(idea) <= size) continue;
     if (!best || areaOf(idea) < areaOf(best)) best = idea;

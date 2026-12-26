@@ -16,10 +16,12 @@
   import History from './lib/ui/History.svelte';
   import { keepInks, recallInks } from './lib/ui/inks';
   import Library from './lib/ui/Library.svelte';
+  import LostHint from './lib/ui/LostHint.svelte';
   import Menu from './lib/ui/Menu.svelte';
   import Palette from './lib/ui/Palette.svelte';
   import { boardItems, selectionItems } from './lib/ui/selection-items';
   import SelectionBar from './lib/ui/SelectionBar.svelte';
+  import Settings from './lib/ui/Settings.svelte';
   import { shell } from './lib/ui/shell.svelte';
   import Shortcuts from './lib/ui/Shortcuts.svelte';
   import { listenToKeyboard } from './lib/ui/keyboard';
@@ -188,6 +190,7 @@
 <div class="desk" inert={shell.page !== null}>
   <Board onmenu={(at) => (shell.menu = at)} />
   <EmptyHint />
+  <LostHint />
   <SelectionBar />
   <SidePanel />
   <Trail />
@@ -209,6 +212,7 @@
 {#if shell.page}<Library page={shell.page} />{/if}
 {#if shell.palette}<Palette onclose={() => (shell.palette = false)} />{/if}
 {#if shell.shortcuts}<Shortcuts onclose={() => (shell.shortcuts = false)} />{/if}
+{#if shell.settings}<Settings onclose={() => (shell.settings = false)} />{/if}
 {#if shell.deleting}<ConfirmDelete {...shell.deleting} />{/if}
 <Toast />
 <Tooltip />

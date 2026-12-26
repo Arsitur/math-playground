@@ -4,7 +4,7 @@ import { registerCommand, type Command } from '../ui/commands';
 import { registerPasteImporter, type PasteImporter } from '../ui/diagram-import';
 import type { MathPlaygroundPlugin, PluginAPI, PluginRecord } from './types';
 
-export const APP_VERSION = '0.1.0-beta.1';
+export const APP_VERSION = '0.1.0-beta.2';
 
 interface Entry {
   record: PluginRecord;

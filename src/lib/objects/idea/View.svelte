@@ -10,6 +10,7 @@
   let { object }: { object: IdeaObject } = $props();
 
   const editing = $derived(board.inside === object.id);
+  const isHeader = $derived(object.style === 'header');
   const mood = $derived(MOODS.find((m) => m.value === object.mood));
   /** How wide it is on the screen. */
   const width = $derived(object.w * board.camera.rest);
@@ -56,14 +57,15 @@
 </script>
 
 <div
-  class="outline"
-  style:border-width="{line}px"
+  class={['outline', { header: isHeader }]}
+  style:border-width={isHeader ? undefined : `${line}px`}
+  style:border-bottom-width={isHeader ? `${line}px` : undefined}
   style:color={object.color === 'ink' ? undefined : cssColor(object.color)}
 ></div>
 <div
-  class="title"
+  class={['title', { headerTitle: isHeader }]}
   data-idea-title={object.id}
-  style:font-size="{size}px"
+  style:font-size="{isHeader ? Math.max(24, 16 / board.camera.rest) : size}px"
   style:max-width="{longest}px"
 >
   {#if mood}
@@ -110,6 +112,16 @@
     border-color: color-mix(in srgb, currentColor 45%, var(--paper));
   }
 
+  .outline.header {
+    border: 0;
+    border-bottom: 1.5px solid var(--line-strong);
+    border-radius: 0;
+  }
+
+  .outline.header[style*='color'] {
+    border-bottom-color: color-mix(in srgb, currentColor 55%, var(--paper));
+  }
+
   .title {
     position: absolute;
     bottom: 100%;
@@ -124,6 +136,13 @@
     line-height: 1.25;
     white-space: nowrap;
     pointer-events: auto;
+  }
+
+  .title.headerTitle {
+    bottom: 6px;
+    left: 0;
+    padding: 0 0.25em 0.1em 0;
+    font-weight: 600;
   }
 
   .mood {

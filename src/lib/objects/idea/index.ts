@@ -10,7 +10,7 @@ register<'idea'>({
   view: View,
   bar: Bar,
   resize: 'free',
-  min: { w: 120, h: 80 },
+  min: { w: 120, h: 36 },
   // going inside an idea means naming it: what it holds can be reached at any time
   inside: true,
   create: (at, init) => ({

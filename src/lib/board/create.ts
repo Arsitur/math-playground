@@ -22,9 +22,15 @@ export function draftOf(
   if (type === 'shape') Object.assign(init, { color: board.inks.shape.color, size: board.inks.shape.size });
   if (box) {
     Object.assign(init, { x: box.x, y: box.y, w: box.w });
+    if (type === 'idea') init.style = 'frame';
     // text finds its own height; the width that was drawn is where it wraps
     if (kind.resize === 'width') init.fixed = true;
     else init.h = box.h;
+  } else if (type === 'idea') {
+    // Clicking once drops a clean header with a divider line; dragging draws a full frame.
+    init.style = 'header';
+    init.w = 420;
+    init.h = 44;
   }
   const draft = kind.create(box ? { x: box.x, y: box.y } : at, init as Partial<BoardObject>, how);
   if (!box) {

@@ -22,7 +22,7 @@
 
 Write a number, drag it, and every curve, integral, matrix, 3D surface, and neural network that uses it updates immediately. No accounts, no cloud servers, no subscriptions. Works offline in your browser, as a **desktop app** (Windows / macOS / Linux), and on an **iPad with Apple Pencil**.
 
-> **Status:** `v0.1.0-beta.1` — actively used for real math studying while rough edges get polished. Bug reports, ideas, and community PRs are warmly welcome!
+> **Status:** `v0.1.0-beta.2` — actively used for real math studying while rough edges get polished. Bug reports, ideas, and community PRs are warmly welcome!
 
 ---
 
@@ -88,10 +88,11 @@ New to the app? Read the **2-minute [Beginner's Guide](docs/GUIDE.md)** — zero
 
 ---
 
-## 42 Interactive Examples Included
+## 44 Interactive Examples Included
 
 Open **Examples** from the top-left grid button to explore and break real boards — they don't save until you change something:
 
+- **Start here (2):** **60-second quick tour** and **Organize & format a board** (made for impatient learners!).
 - **Calculus (14):** area of a circle, power rule, sine derivative, product rule, chain rule, `e`, implicit differentiation, L'Hôpital, FTC, Taylor series, fixed points, and more.
 - **Linear Algebra (10):** span, transformations, matrix multiplication, determinants, linear systems, dot & cross products, eigenvalues, Fibonacci matrices, derivative as a matrix.
 - **Waves (5):** Euler's formula, Fourier series, Fourier transform winding, pendulum ODE, heat equation.

@@ -6,16 +6,14 @@
 <script lang="ts">
   import Download from '@lucide/svelte/icons/download';
   import Folder from '@lucide/svelte/icons/folder';
-  import Moon from '@lucide/svelte/icons/moon';
   import Plus from '@lucide/svelte/icons/plus';
-  import Sun from '@lucide/svelte/icons/sun';
+  import SettingsIcon from '@lucide/svelte/icons/settings';
   import Upload from '@lucide/svelte/icons/upload';
   import X from '@lucide/svelte/icons/x';
   import { onMount } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
   import { diskSync } from '../board/autosave';
   import { board } from '../board/current.svelte';
-  import { theme } from '../theme/theme.svelte';
   import { showPage } from './actions';
   import { linkTo } from './address';
   import Boards from './Boards.svelte';
@@ -102,9 +100,10 @@
       {/if}
       <div class="corner">
         <IconButton
-          icon={theme.name === 'night' ? Sun : Moon}
-          label={theme.name === 'night' ? 'Switch to paper' : 'Switch to night'}
-          onclick={() => theme.toggle()}
+          icon={SettingsIcon}
+          label="Settings"
+          keys="mod+,"
+          onclick={() => run('settings')}
         />
         {#if board.loaded}
           <IconButton icon={X} label="Back to the board" keys="esc" onclick={close} />

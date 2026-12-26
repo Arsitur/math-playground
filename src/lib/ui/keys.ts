@@ -11,8 +11,19 @@ export interface KeyPress {
   altKey: boolean;
 }
 
-export const onApple = (): boolean =>
-  typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform);
+export const onApple = (): boolean => {
+  if (typeof navigator === 'undefined') return false;
+  return /Mac|iPhone|iPad|iPod/i.test(navigator.platform || '') ||
+    /Mac|iPhone|iPad|iPod/i.test(navigator.userAgent || '');
+};
+
+/** Detects iPad (including modern iPadOS Safari which reports `MacIntel` with touch points). */
+export const isIPad = (): boolean => {
+  if (typeof navigator === 'undefined') return false;
+  const ua = navigator.userAgent || '';
+  const platform = navigator.platform || '';
+  return /iPad/i.test(ua) || (/Mac/i.test(platform || ua) && (navigator.maxTouchPoints ?? 0) > 1);
+};
 
 const NAMED: Readonly<Record<string, string>> = {
   arrowup: 'up',

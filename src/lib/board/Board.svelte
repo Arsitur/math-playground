@@ -1,5 +1,6 @@
 <!-- @component The infinite board: paper, objects, ink, selection. Fills its parent. -->
 <script lang="ts">
+  import { prefs } from '../theme/prefs.svelte';
   import { theme } from '../theme/theme.svelte';
   import { board } from './current.svelte';
   import Host from './Host.svelte';
@@ -68,7 +69,8 @@
       board.looking,
       board.pen.color,
       board.pen.size,
-      theme.colors
+      theme.colors,
+      prefs.canvasGrid
     ];
     if (board.inside) mounter.include(board.inside);
     surface?.ask();

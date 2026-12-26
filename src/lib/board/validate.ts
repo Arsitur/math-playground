@@ -270,7 +270,8 @@ const CHECKS: { [T in ObjectType]: Check<Own<T>> } = {
     ...box,
     title: text(500),
     mood: oneOf('none', 'question', 'insight', 'true', 'false'),
-    color
+    color,
+    style: maybe(oneOf('frame', 'header'))
   }),
   thread: fields<Own<'thread'>>({
     ...box,

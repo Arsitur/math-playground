@@ -249,12 +249,14 @@ export interface ImageObject extends Base {
   of: [w: number, h: number];
 }
 
-/** A region with a title and its own names. */
+/** A region with a title and its own names, or a clean section header with a divider line. */
 export interface IdeaObject extends Base {
   type: 'idea';
   title: string;
   mood: 'none' | 'question' | 'insight' | 'true' | 'false';
   color: Color;
+  /** `header`: title + underline rule (single click). `frame`: enclosing box (drag or wrap). */
+  style?: 'frame' | 'header';
 }
 
 /** A line from one object to another: "this came from that". Has no box of its own. */

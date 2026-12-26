@@ -6,6 +6,7 @@ so that it is known before the board shows.
 <script lang="ts">
   import Clock from '@lucide/svelte/icons/history';
   import List from '@lucide/svelte/icons/list-tree';
+  import SettingsIcon from '@lucide/svelte/icons/settings';
   import { MediaQuery } from 'svelte/reactivity';
   import { board } from '../board/current.svelte';
   import '../trail';
@@ -36,3 +37,10 @@ so that it is known before the board shows.
     onclick={() => run('time')}
   />
 {/if}
+<IconButton
+  icon={SettingsIcon}
+  label="Settings"
+  keys={keysOf('settings')}
+  pressed={shell.settings}
+  onclick={() => run('settings')}
+/>

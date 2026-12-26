@@ -36,6 +36,7 @@ import Unwrap from '@lucide/svelte/icons/ungroup';
 import Upload from '@lucide/svelte/icons/upload';
 import ZoomIn from '@lucide/svelte/icons/zoom-in';
 import ZoomOut from '@lucide/svelte/icons/zoom-out';
+import SettingsIcon from '@lucide/svelte/icons/settings';
 import { chooseSaveFolder, diskSync, isTauriApp, openSaveFolder } from '../board/autosave';
 import { board, live, newBoard, openBoard } from '../board/current.svelte';
 import { boundsOf } from '../board/geometry';
@@ -331,6 +332,17 @@ export function showAll(ids: readonly string[] = board.order): void {
   if (box) board.camera.show(box, ids === board.order ? 1 : 2);
 }
 
+/** Flies to the most recently added non-thread object (or fits everything as a fallback). */
+export function jumpToLast(): void {
+  let latest: BoardObject | null = null;
+  for (const o of board.objects.values()) {
+    if (o.type === 'thread') continue;
+    if (!latest || o.born > latest.born) latest = o;
+  }
+  if (!latest) return showAll();
+  board.camera.show(latest, 1.2);
+}
+
 const view: Command[] = [
   {
     id: 'fit',
@@ -348,6 +360,16 @@ const view: Command[] = [
     icon: FitSelection,
     run: () => showAll(board.selection),
     when: any
+  },
+  {
+    id: 'jump-last',
+    label: 'Jump to last item',
+    hint: 'fly back to what you added most recently',
+    keys: 'shift+3',
+    icon: FitSelection,
+    run: jumpToLast,
+    when: () => board.order.length > 0,
+    menu: 'board' as const
   },
   { id: 'zoom-100', label: 'Zoom to 100%', keys: 'mod+0', icon: Hundred, run: () => board.camera.flyZoom(1) },
   {
@@ -384,6 +406,14 @@ const view: Command[] = [
     keys: '?',
     icon: Keyboard,
     run: () => (shell.shortcuts = true)
+  },
+  {
+    id: 'settings',
+    label: 'Settings',
+    hint: 'theme, custom colors, canvas, iPad connect',
+    keys: 'mod+,',
+    icon: SettingsIcon,
+    run: () => (shell.settings = true)
   }
 ].map((c) => ({ group: 'View', ...c }));
 

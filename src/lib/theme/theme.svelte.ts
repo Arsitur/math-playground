@@ -37,7 +37,7 @@ function readColors(): Colors {
     line: get('--line'),
     muted: get('--muted'),
     faint: get('--faint'),
-    accent: named.blue,
+    accent: get('--accent') || named.blue,
     grid: get('--grid'),
     gridStrong: get('--grid-strong')
   };
@@ -64,6 +64,11 @@ class Theme {
     } catch {
       // private windows: the choice just does not stick
     }
+  }
+
+  refresh() {
+    if (typeof document === 'undefined') return;
+    this.colors = readColors();
   }
 
   toggle() {
