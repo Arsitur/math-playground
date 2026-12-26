@@ -1,0 +1,258 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" width="1280" height="720">
+  <defs>
+    <!-- Subtle dot-grid paper matching the ai-path reference card -->
+    <pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse">
+      <circle cx="1.5" cy="1.5" r="1.05" fill="#cbd5e1" opacity="0.55"/>
+    </pattern>
+    <radialGradient id="nnGlow" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="stripGrad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#10b981" stop-opacity="0.35"/>
+      <stop offset="100%" stop-color="#10b981" stop-opacity="0.12"/>
+    </linearGradient>
+    <marker id="arr" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#334155"/>
+    </marker>
+    <marker id="arrG" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#0d9488"/>
+    </marker>
+    <marker id="arrB" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse">
+      <path d="M 1 1.5 L 8.5 5 L 1 8.5 z" fill="#2563eb"/>
+    </marker>
+    <style>
+      .sans { font-family: 'Instrument Sans', 'Inter', 'Segoe UI', system-ui, sans-serif; }
+      .mono { font-family: 'JetBrains Mono', 'Cascadia Code', ui-monospace, monospace; }
+      .serif { font-family: 'CMU Serif', 'Georgia', serif; }
+    </style>
+  </defs>
+
+  <!-- Outer card -->
+  <rect x="0" y="0" width="1280" height="720" fill="#f8fafb"/>
+  <rect x="0" y="0" width="1280" height="720" fill="url(#dots)"/>
+  <!-- Faint architectural accent arcs in upper right like reference -->
+  <circle cx="1220" cy="40" r="320" fill="none" stroke="#e2e8f0" stroke-width="1"/>
+  <circle cx="1220" cy="40" r="460" fill="none" stroke="#e2e8f0" stroke-width="1"/>
+
+  <!-- Top bar -->
+  <g transform="translate(56, 46)">
+    <!-- GitHub mark -->
+    <path d="M12 0C5.37 0 0 5.37 0 12c0 5.3 3.438 9.8 8.205 11.385.6.113.82-.258.82-.577 0-.285-.01-1.04-.015-2.04-3.338.724-4.042-1.61-4.042-1.61-.546-1.385-1.335-1.755-1.335-1.755-1.087-.744.084-.729.084-.729 1.205.084 1.838 1.236 1.838 1.236 1.07 1.835 2.809 1.305 3.495.998.108-.776.417-1.305.76-1.605-2.665-.3-5.466-1.332-5.466-5.93 0-1.31.465-2.38 1.235-3.22-.135-.303-.54-1.523.105-3.176 0 0 1.005-.322 3.3 1.23.96-.267 1.98-.399 3-.405 1.02.006 2.04.138 3 .405 2.28-1.552 3.285-1.23 3.285-1.23.645 1.653.24 2.873.12 3.176.765.84 1.23 1.91 1.23 3.22 0 4.61-2.805 5.625-5.475 5.92.42.36.81 1.096.81 2.22 0 1.606-.015 2.896-.015 3.286 0 .315.21.69.825.57C20.565 21.795 24 17.295 24 12c0-6.63-5.37-12-12-12z" fill="#64748b" transform="translate(0,-12)"/>
+    <text x="34" y="4" class="sans" font-size="16" font-weight="500" fill="#475569">github.com/Arsitur/math-playground</text>
+    <text x="1168" y="4" text-anchor="end" class="sans" font-size="15" font-weight="500" fill="#64748b">Open Source · MIT License · Local-First</text>
+  </g>
+  <line x1="56" y1="74" x2="1224" y2="74" stroke="#e2e8f0" stroke-width="1"/>
+
+  <!-- Left hero column -->
+  <g transform="translate(56, 178)">
+    <text x="0" y="0" class="sans" font-size="68" font-weight="800" letter-spacing="-2" fill="#0f172a">math-playground</text>
+    <text x="2" y="54" class="sans" font-size="29" font-weight="400" letter-spacing="-0.4" fill="#334155">An Infinite Whiteboard Where Math Is Alive</text>
+    <text x="2" y="102" class="sans" font-size="19" font-weight="400" fill="#475569">Sketch by hand, drag any number, paste AI diagrams, and explore</text>
+    <text x="2" y="130" class="sans" font-size="19" font-weight="400" fill="#475569">calculus, linear algebra, 3D fields &amp; neural nets — offline everywhere.</text>
+
+    <!-- Pills row matching ai-path -->
+    <g transform="translate(0, 168)">
+      <!-- Amber beta pill -->
+      <rect x="0" y="0" width="150" height="44" rx="10" fill="#fef3c7" stroke="#f59e0b" stroke-opacity="0.55" stroke-width="1.2"/>
+      <text x="75" y="28" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#92400e">v0.1.0 Beta</text>
+      <!-- Emerald MIT pill -->
+      <rect x="164" y="0" width="136" height="44" rx="10" fill="#d1fae5" stroke="#10b981" stroke-opacity="0.55" stroke-width="1.2"/>
+      <text x="232" y="28" text-anchor="middle" class="sans" font-size="16" font-weight="700" fill="#065f46">MIT License</text>
+      <!-- Slate platform pill -->
+      <rect x="314" y="0" width="212" height="44" rx="10" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="420" y="28" text-anchor="middle" class="sans" font-size="15.5" font-weight="600" fill="#1e293b">Web · Desktop · iPad</text>
+    </g>
+
+    <text x="2" y="266" class="sans" font-size="17" font-weight="500" fill="#475569">Sketch by hand  ·  Drag real steps  ·  Prove it live</text>
+  </g>
+
+  <!-- Right 2x2 crisp scientific vector diagrams -->
+  <!-- Diagram 1: Real Steps & Integrals (rings unrolling into strips) -->
+  <g transform="translate(690, 118)">
+    <!-- Concentric rings -->
+    <g transform="translate(76, 86)">
+      <circle r="56" fill="none" stroke="#94a3b8" stroke-width="1.4"/>
+      <circle r="44" fill="none" stroke="#10b981" stroke-opacity="0.7" stroke-width="10"/>
+      <circle r="32" fill="none" stroke="#cbd5e1" stroke-width="1.2"/>
+      <circle r="20" fill="none" stroke="#cbd5e1" stroke-width="1.2"/>
+      <circle r="3" fill="#0f172a"/>
+      <line x1="0" y1="0" x2="44" y2="0" stroke="#0f172a" stroke-width="1.6" marker-end="url(#arr)"/>
+      <text x="20" y="-6" class="serif" font-style="italic" font-size="13" fill="#0f172a">r</text>
+    </g>
+    <!-- Arrow -->
+    <line x1="142" y1="86" x2="170" y2="86" stroke="#334155" stroke-width="1.5" marker-end="url(#arr)"/>
+    <!-- Unrolled strips under 2πr dr -->
+    <g transform="translate(182, 32)">
+      <line x1="0" y1="106" x2="112" y2="106" stroke="#334155" stroke-width="1.5"/>
+      <line x1="0" y1="106" x2="0" y2="6" stroke="#334155" stroke-width="1.5"/>
+      <rect x="6" y="88" width="14" height="18" fill="url(#stripGrad)" stroke="#0d9488" stroke-width="1.1"/>
+      <rect x="22" y="72" width="14" height="34" fill="url(#stripGrad)" stroke="#0d9488" stroke-width="1.1"/>
+      <rect x="38" y="56" width="14" height="50" fill="url(#stripGrad)" stroke="#0d9488" stroke-width="1.1"/>
+      <rect x="54" y="40" width="14" height="66" fill="#10b981" fill-opacity="0.38" stroke="#059669" stroke-width="1.6"/>
+      <rect x="70" y="24" width="14" height="82" fill="url(#stripGrad)" stroke="#0d9488" stroke-width="1.1"/>
+      <rect x="86" y="10" width="14" height="96" fill="url(#stripGrad)" stroke="#0d9488" stroke-width="1.1"/>
+      <line x1="0" y1="106" x2="106" y2="4" stroke="#0f172a" stroke-width="1.6" stroke-dasharray="3 3"/>
+      <text x="12" y="22" class="serif" font-style="italic" font-size="12" fill="#065f46">2πr dr</text>
+    </g>
+    <text x="150" y="168" text-anchor="middle" class="sans" font-size="13.5" font-weight="600" fill="#1e293b">Real Steps &amp; Integrals</text>
+  </g>
+
+  <!-- Diagram 2: Linear Algebra Live (sheared grid + eigenvectors) -->
+  <g transform="translate(1002, 118)">
+    <g transform="translate(110, 88)">
+      <!-- Background subtle square grid -->
+      <g stroke="#e2e8f0" stroke-width="1">
+        <line x1="-80" y1="-56" x2="80" y2="-56"/>
+        <line x1="-80" y1="-28" x2="80" y2="-28"/>
+        <line x1="-80" y1="0" x2="80" y2="0"/>
+        <line x1="-80" y1="28" x2="80" y2="28"/>
+        <line x1="-80" y1="56" x2="80" y2="56"/>
+        <line x1="-56" y1="-64" x2="-56" y2="64"/>
+        <line x1="-28" y1="-64" x2="-28" y2="64"/>
+        <line x1="0" y1="-64" x2="0" y2="64"/>
+        <line x1="28" y1="-64" x2="28" y2="64"/>
+        <line x1="56" y1="-64" x2="56" y2="64"/>
+      </g>
+      <!-- Sheared parallelogram (det A) -->
+      <polygon points="0,0 44,-14 68,-52 24,-38" fill="#10b981" fill-opacity="0.18" stroke="#0d9488" stroke-width="1.3"/>
+      <!-- Eigenvector line -->
+      <line x1="-70" y1="35" x2="74" y2="-37" stroke="#64748b" stroke-width="1.2" stroke-dasharray="4 3"/>
+      <!-- Basis vectors -->
+      <line x1="0" y1="0" x2="44" y2="-14" stroke="#0d9488" stroke-width="2.4" marker-end="url(#arrG)"/>
+      <line x1="0" y1="0" x2="24" y2="-38" stroke="#2563eb" stroke-width="2.4" marker-end="url(#arrB)"/>
+      <circle cx="0" cy="0" r="3" fill="#0f172a"/>
+      <text x="50" y="-10" class="serif" font-style="italic" font-size="13" fill="#065f46">Aî</text>
+      <text x="10" y="-44" class="serif" font-style="italic" font-size="13" fill="#1d4ed8">Aĵ</text>
+      <text x="72" y="-34" class="serif" font-style="italic" font-size="12.5" fill="#475569">λv</text>
+    </g>
+    <text x="110" y="168" text-anchor="middle" class="sans" font-size="13.5" font-weight="600" fill="#1e293b">Matrices, Eigen &amp; 3D Space</text>
+  </g>
+
+  <!-- Diagram 3: Neural Networks (nodes + live boundary) -->
+  <g transform="translate(690, 312)">
+    <g transform="translate(26, 22)">
+      <!-- Edges -->
+      <g stroke="#94a3b8" stroke-width="1" opacity="0.7">
+        <line x1="16" y1="22" x2="72" y2="10"/><line x1="16" y1="22" x2="72" y2="40"/><line x1="16" y1="22" x2="72" y2="70"/><line x1="16" y1="22" x2="72" y2="100"/>
+        <line x1="16" y1="55" x2="72" y2="10"/><line x1="16" y1="55" x2="72" y2="40"/><line x1="16" y1="55" x2="72" y2="70"/><line x1="16" y1="55" x2="72" y2="100"/>
+        <line x1="16" y1="88" x2="72" y2="10"/><line x1="16" y1="88" x2="72" y2="40"/><line x1="16" y1="88" x2="72" y2="70"/><line x1="16" y1="88" x2="72" y2="100"/>
+        <line x1="72" y1="10" x2="128" y2="55" stroke="#0d9488" stroke-width="1.8"/>
+        <line x1="72" y1="40" x2="128" y2="55"/>
+        <line x1="72" y1="70" x2="128" y2="55" stroke="#0d9488" stroke-width="1.6"/>
+        <line x1="72" y1="100" x2="128" y2="55"/>
+      </g>
+      <!-- Nodes -->
+      <g fill="#f8fafb" stroke="#334155" stroke-width="1.6">
+        <circle cx="16" cy="22" r="7"/><circle cx="16" cy="55" r="7"/><circle cx="16" cy="88" r="7"/>
+        <circle cx="72" cy="10" r="7" fill="#d1fae5" stroke="#059669"/>
+        <circle cx="72" cy="40" r="7"/>
+        <circle cx="72" cy="70" r="7" fill="#d1fae5" stroke="#059669"/>
+        <circle cx="72" cy="100" r="7"/>
+        <circle cx="128" cy="55" r="9" fill="#0d9488" stroke="#065f46"/>
+      </g>
+      <!-- Arrow to decision boundary -->
+      <line x1="146" y1="55" x2="174" y2="55" stroke="#334155" stroke-width="1.5" marker-end="url(#arr)"/>
+      <!-- Decision boundary box -->
+      <g transform="translate(182, 10)">
+        <rect x="0" y="0" width="90" height="90" rx="8" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.3"/>
+        <circle cx="45" cy="45" r="36" fill="url(#nnGlow)"/>
+        <circle cx="45" cy="45" r="22" fill="none" stroke="#059669" stroke-width="1.8" stroke-dasharray="4 2"/>
+        <circle cx="42" cy="42" r="3.2" fill="#059669"/><circle cx="52" cy="49" r="3.2" fill="#059669"/><circle cx="40" cy="54" r="3.2" fill="#059669"/>
+        <circle cx="18" cy="20" r="3.2" fill="#334155"/><circle cx="72" cy="18" r="3.2" fill="#334155"/><circle cx="74" cy="70" r="3.2" fill="#334155"/><circle cx="18" cy="72" r="3.2" fill="#334155"/>
+      </g>
+    </g>
+    <text x="150" y="160" text-anchor="middle" class="sans" font-size="13.5" font-weight="600" fill="#1e293b">Neural Nets &amp; Backprop</text>
+  </g>
+
+  <!-- Diagram 4: Board, Ctrl+V & Branching -->
+  <g transform="translate(1002, 312)">
+    <g transform="translate(18, 22)">
+      <!-- Connected idea boxes matching RL loop layout in reference -->
+      <rect x="0" y="10" width="84" height="36" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+      <text x="42" y="33" text-anchor="middle" class="sans" font-size="12" font-weight="600" fill="#0f172a">Note / Ink</text>
+
+      <rect x="114" y="10" width="84" height="36" rx="8" fill="#d1fae5" stroke="#059669" stroke-width="1.5"/>
+      <text x="156" y="33" text-anchor="middle" class="sans" font-size="12" font-weight="600" fill="#065f46">Ctrl+V Spec</text>
+
+      <rect x="0" y="72" width="84" height="36" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+      <text x="42" y="95" text-anchor="middle" class="sans" font-size="12" font-weight="600" fill="#0f172a">Branch (B)</text>
+
+      <rect x="114" y="72" width="84" height="36" rx="8" fill="#ffffff" stroke="#334155" stroke-width="1.5"/>
+      <text x="156" y="95" text-anchor="middle" class="sans" font-size="12" font-weight="600" fill="#0f172a">Replay</text>
+
+      <!-- Threads -->
+      <line x1="84" y1="28" x2="112" y2="28" stroke="#334155" stroke-width="1.4" marker-end="url(#arr)"/>
+      <line x1="156" y1="46" x2="156" y2="70" stroke="#059669" stroke-width="1.4" marker-end="url(#arrG)"/>
+      <line x1="114" y1="90" x2="86" y2="90" stroke="#334155" stroke-width="1.4" marker-end="url(#arr)"/>
+      <line x1="42" y1="72" x2="42" y2="48" stroke="#334155" stroke-width="1.4" marker-end="url(#arr)"/>
+    </g>
+    <text x="110" y="160" text-anchor="middle" class="sans" font-size="13.5" font-weight="600" fill="#1e293b">Threads, Branch &amp; Replay</text>
+  </g>
+
+  <!-- Bottom 6-card strip matching ai-path -->
+  <line x1="56" y1="510" x2="1224" y2="510" stroke="#e2e8f0" stroke-width="1"/>
+
+  <g transform="translate(56, 534)">
+    <!-- Card 01 -->
+    <g transform="translate(0, 0)">
+      <rect width="184" height="148" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="16" y="29" class="mono" font-size="12.5" font-weight="700" fill="#0f172a">[01]</text>
+      <text x="16" y="53" class="sans" font-size="13.5" font-weight="800" fill="#0f172a">CALCULUS &amp;</text>
+      <text x="16" y="70" class="sans" font-size="13.5" font-weight="800" fill="#0f172a">REAL NUDGES</text>
+      <text x="16" y="96" class="sans" font-size="11.5" fill="#475569">Concrete dx/df, live</text>
+      <text x="16" y="112" class="sans" font-size="11.5" fill="#475569">integrals, limits, series</text>
+      <text x="16" y="128" class="sans" font-size="11.5" fill="#475569">&amp; morphing shapes</text>
+    </g>
+    <!-- Card 02 -->
+    <g transform="translate(197, 0)">
+      <rect width="184" height="148" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="16" y="29" class="mono" font-size="12.5" font-weight="700" fill="#0284c7">[02]</text>
+      <text x="16" y="53" class="sans" font-size="13.5" font-weight="800" fill="#0f172a">LINEAR ALGEBRA</text>
+      <text x="16" y="70" class="sans" font-size="13.5" font-weight="800" fill="#0f172a">&amp; 3D SPACE</text>
+      <text x="16" y="96" class="sans" font-size="11.5" fill="#475569">Vectors, matrices,</text>
+      <text x="16" y="112" class="sans" font-size="11.5" fill="#475569">eigenvalues, SVD, fields</text>
+      <text x="16" y="128" class="sans" font-size="11.5" fill="#475569">&amp; Three.js surfaces</text>
+    </g>
+    <!-- Card 03 -->
+    <g transform="translate(394, 0)">
+      <rect width="184" height="148" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="16" y="29" class="mono" font-size="12.5" font-weight="700" fill="#d97706">[03]</text>
+      <text x="16" y="53" class="sans" font-size="13.5" font-weight="800" fill="#0f172a">CAS &amp; CLAIM</text>
+      <text x="16" y="70" class="sans" font-size="13.5" font-weight="800" fill="#0f172a">CHECKER</text>
+      <text x="16" y="96" class="sans" font-size="11.5" fill="#475569">Symbolic proofs, rule</text>
+      <text x="16" y="112" class="sans" font-size="11.5" fill="#475569">explanations, solvers</text>
+      <text x="16" y="128" class="sans" font-size="11.5" fill="#475569">&amp; counterexamples</text>
+    </g>
+    <!-- Card 04 -->
+    <g transform="translate(591, 0)">
+      <rect width="184" height="148" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="16" y="29" class="mono" font-size="12.5" font-weight="700" fill="#059669">[04]</text>
+      <text x="16" y="53" class="sans" font-size="13.5" font-weight="800" fill="#0f172a">NEURAL NETS</text>
+      <text x="16" y="70" class="sans" font-size="13.5" font-weight="800" fill="#0f172a">&amp; CHANCE</text>
+      <text x="16" y="96" class="sans" font-size="11.5" fill="#475569">Pull weights live,</text>
+      <text x="16" y="112" class="sans" font-size="11.5" fill="#475569">attention, Monte Carlo,</text>
+      <text x="16" y="128" class="sans" font-size="11.5" fill="#475569">entropy &amp; waves</text>
+    </g>
+    <!-- Card 05 -->
+    <g transform="translate(788, 0)">
+      <rect width="184" height="148" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="16" y="29" class="mono" font-size="12.5" font-weight="700" fill="#0d9488">[05]</text>
+      <text x="16" y="53" class="sans" font-size="13.5" font-weight="800" fill="#0f172a">INK, IPAD &amp;</text>
+      <text x="16" y="70" class="sans" font-size="13.5" font-weight="800" fill="#0f172a">CTRL+V IMPORT</text>
+      <text x="16" y="96" class="sans" font-size="11.5" fill="#475569">Apple Pencil, shape snap,</text>
+      <text x="16" y="112" class="sans" font-size="11.5" fill="#475569">paste Mermaid, SVG &amp;</text>
+      <text x="16" y="128" class="sans" font-size="11.5" fill="#475569">live AI JSON diagrams</text>
+    </g>
+    <!-- Card 06 -->
+    <g transform="translate(985, 0)">
+      <rect width="184" height="148" rx="12" fill="#ffffff" stroke="#cbd5e1" stroke-width="1.2"/>
+      <text x="16" y="29" class="mono" font-size="12.5" font-weight="700" fill="#0f172a">[06]</text>
+      <text x="16" y="53" class="sans" font-size="13.5" font-weight="800" fill="#0f172a">AUTO-SAVE &amp;</text>
+      <text x="16" y="70" class="sans" font-size="13.5" font-weight="800" fill="#0f172a">PLUGINS</text>
+      <text x="16" y="96" class="sans" font-size="11.5" fill="#475569">Local disk backup,</text>
+      <text x="16" y="112" class="sans" font-size="11.5" fill="#475569">branches, time travel &amp;</text>
+      <text x="16" y="128" class="sans" font-size="11.5" fill="#475569">open plugin API</text>
+    </g>
+  </g>
+</svg>

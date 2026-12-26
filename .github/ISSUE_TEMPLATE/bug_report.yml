@@ -1,0 +1,33 @@
+name: Bug report
+description: Something broke, froze, or gave a wrong math result.
+labels: ["bug"]
+body:
+  - type: textarea
+    id: what-happened
+    attributes:
+      label: What happened?
+      description: Tell us what you did, what happened, and what you expected instead.
+    validations:
+      required: true
+  - type: textarea
+    id: formula
+    attributes:
+      label: Exact math line or pasted diagram (if relevant)
+      placeholder: e.g. int_0^1 sin(x) dx
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Where did this happen?
+      options:
+        - Web browser (PC / Mac)
+        - Desktop app (Windows)
+        - Desktop app (macOS)
+        - Desktop app (Linux)
+        - iPad / tablet
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version / browser
+      placeholder: e.g. v0.1.0-beta.1 / Chrome 131
