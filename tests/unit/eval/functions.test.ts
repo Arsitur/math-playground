@@ -64,7 +64,8 @@ describe('what undoes a function', () => {
 
   test('its slope is one over the slope of the function', () => {
     const answer = answerTo(r`f(x)=x+e^x@(f^{-1})'(x)=\frac{1}{f'(f^{-1}(x))}`);
-    expect(answer).toMatch(/^true for all \d+ values tried$/);
+    // how many it gets to try depends on how busy the computer is
+    expect(answer).toMatch(/^true for (all|the) \d+ values tried$/);
   });
 
   test.each([

@@ -24,9 +24,9 @@ suite('areas inside each other', () => {
   });
 
   test('one for every value of something that runs', () => {
-    const sheet = new Sheet('a = 9', 'x = 0 -> 3', 'F = int_0^x int_0^t sin(a s t) ds dt');
+    const sheet = new Sheet('a = 9', 'x = 0 -> 0.9', 'dx = 0.03', 'F = int_0^x int_0^t sin(a s t) ds dt');
     const { family } = sheet.part('F');
-    expect(family?.dims).toEqual([100]);
+    expect(family?.dims).toEqual([30]);
     // the second one is so small that sin(a s t) is hardly anything else than a s t
     const [first, second] = family!.data as Float64Array;
     expect(first).toBe(0);

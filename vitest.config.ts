@@ -8,6 +8,9 @@ export default defineConfig({
     include: ['tests/unit/**/*.test.ts'],
     environment: 'node',
     // some try hundreds of made up lines, which takes a while when the computer is busy
-    testTimeout: 30_000
+    testTimeout: 30_000,
+    // The board stops what takes too long, by the clock. So tests must not take the processor away
+    // from each other, and one for every core is the fastest anyway.
+    maxWorkers: '50%'
   }
 });
