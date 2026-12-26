@@ -112,18 +112,20 @@ export function wynn(s: readonly number[], upToLast = false): Guess {
  * W-algorithm). For the sums of 1, 2, 4 … terms of a series the size is n times the last term, and
  * that covers 1/n², 1/(n + 5000)² and 0.9999ⁿ alike.
  */
-export function measured(s: readonly number[], size: readonly number[]): Guess {
+export function measured(s: readonly number[], size: readonly number[], upToLast = false): Guess {
   let best = LOST;
-  let over = s.map((y, k) => y / size[k]);
-  let under = size.map((w) => 1 / w);
+  const over = s.map((y, k) => y / size[k]);
+  const under = size.map((w) => 1 / w);
   let guesses = s;
   for (let j = 1; j < s.length && j <= 12; j++) {
-    const lower = (x: readonly number[]) =>
-      Array.from({ length: x.length - 1 }, (_, n) => (x[n + 1] - x[n]) / (2 ** -(n + j) - 2 ** -n));
-    over = lower(over);
-    under = lower(under);
-    const now = over.map((y, n) => y / under[n]);
-    for (let n = 2; n < now.length; n++) {
+    const now = new Array<number>(s.length - j);
+    for (let n = 0; n < now.length; n++) {
+      const step = 2 ** -(n + j) - 2 ** -n;
+      over[n] = (over[n + 1] - over[n]) / step;
+      under[n] = (under[n + 1] - under[n]) / step;
+      now[n] = over[n] / under[n];
+    }
+    for (let n = Math.max(2, upToLast ? now.length - 1 : 2); n < now.length; n++) {
       const apart = spread(now, n, guesses[n + 1]);
       if (!(apart < best.error)) continue;
       const error = Math.max(apart, rounding(s, n + j, now[n]));

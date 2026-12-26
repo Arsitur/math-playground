@@ -89,9 +89,11 @@ const NOTHING = 1e-290;
 /** Further out than that, most powers are too large for the computer. */
 export const FARTHEST = 2 ** 100;
 
+const isThere = (y: number): boolean => Math.abs(y) >= NOTHING;
+
 /** The last place before u where there is something, and the first one where there is not. */
-function endBefore(g: Fn, u: number): readonly [some: number, none: number] {
-  const isSome = (x: number) => Math.abs(g(x)) >= NOTHING;
+function endBefore(g: Fn, u: number, is = isThere): readonly [some: number, none: number] {
+  const isSome = (x: number) => is(g(x));
   let some = u / 2;
   while (some > 0 && !isSome(some)) some /= 2;
   let none = 2 * some;
@@ -115,6 +117,16 @@ export function isCutOff(g: Fn, u: number): boolean {
   // 1/x becomes too small bit by bit, although every octave has as much in it as the one before
   if (Math.abs(g(none)) > NOTHING / 2) return left > 0.45 && some > FARTHEST;
   return left > 1e-3 && isTooFar(some, none);
+}
+
+/**
+ * The last place before u with a value, when there is none at u only because a number on the way there
+ * is too large for the computer: xⁿ e⁻ˣ is a very large number times a very small one.
+ */
+export function lastBefore(g: Fn, u: number): number | undefined {
+  if (Number.isFinite(g(u))) return undefined;
+  const [some, none] = endBefore(g, u, Number.isFinite);
+  return isTooFar(some, none) ? some : undefined;
 }
 
 /** Parts of the way to where nothing is left, at which there would already be hardly a digit left. */
@@ -142,9 +154,9 @@ function isTooFar(some: number, none: number): boolean {
   if (some > FARTHEST) return true;
   const most = Math.log(Number.MAX_VALUE);
   const x = Math.log(some);
-  // e^(3x), e^(x²/2), 10^x, x^50 and (1 + x)^50
+  // e^(3x), e^(x²/10), 10^x, x^50 and (1 + x)^50
   const times = [most / some, most / some ** 2, most / some / Math.LN10, most / x, most / Math.log1p(some)];
-  return times.some((c) => [1, 2, 3, 4, 5].some((k) => Math.abs(c * k - Math.round(c * k)) < 1e-9 * c * k));
+  return times.some((c) => [1, 2, 3, 4, 5, 10].some((k) => Math.abs(c * k - Math.round(c * k)) < 1e-9 * c * k));
 }
 
 /** Whether g goes up and down in stairs next to u. `much`: smaller ones do not count. */

@@ -1,7 +1,7 @@
 import { children, flatName, walk, type Index, type Node, type Statement } from '../ast';
 import { tick } from '../clock';
 import { alone } from '../num/calculus';
-import { MathError, type Value } from '../value';
+import { MathError, NotFound, type Value } from '../value';
 import type { Line } from '../world-types';
 import { placeIn, type RunningAxis } from './axis';
 import { mix, type Code } from './code';
@@ -362,7 +362,7 @@ function stepByStep(c: Compiler, members: readonly Member[], env: Env, slot: num
         throw new MathError(`${termName(name, k)} is not known yet at that point. Use only earlier terms.`);
       }
       if (at > FARTHEST_TERM) {
-        throw new MathError(`${name}_${k} is too far away to get there step by step.`);
+        throw new NotFound(`${name}_${k} is too far away to get there step by step.`);
       }
       host.spend(at - mine.length);
       const { v } = sofar;

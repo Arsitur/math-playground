@@ -1,6 +1,6 @@
 import type { Node } from '../ast';
 import { tick } from '../clock';
-import { alone, series as endless } from '../num/calculus';
+import { alone, product, series as endless } from '../num/calculus';
 import { choseWhole } from '../num/choices';
 import { Total } from '../num/total';
 import { TooMany, type Value } from '../value';
@@ -116,22 +116,11 @@ function adderOf(c: Compiler, op: 'sum' | 'prod'): NumberSeries {
 }
 
 function toInfinity(op: 'sum' | 'prod', term: (n: number) => number, a: number, b: number): number {
-  const up = op === 'sum' ? endless : endlessProduct;
+  const up = (f: typeof term, from: number) => (op === 'sum' ? endless(f, from, Infinity) : product(f, from));
   const join = (x: number, y: number) => (op === 'sum' ? x + y : x * y);
-  if (a !== -Infinity) return up(term, a, Infinity);
-  if (b !== Infinity) return up((k) => term(b - k), 0, Infinity);
-  return join(up(term, 0, Infinity), up((k) => term(-k), 1, Infinity));
-}
-
-/** The product so far changes by less and less: that is a sum again. */
-function endlessProduct(term: (n: number) => number, a: number): number {
-  const known: number[] = [];
-  const upTo = (n: number): number => {
-    for (let k = known.length; k <= n - a; k++) known.push((k ? known[k - 1] : 1) * term(a + k));
-    return known[n - a];
-  };
-  const first = upTo(a);
-  return first + endless((n) => upTo(n) - upTo(n - 1), a + 1, Infinity);
+  if (a !== -Infinity) return up(term, a);
+  if (b !== Infinity) return up((k) => term(b - k), 0);
+  return join(up(term, 0), up((k) => term(-k), 1));
 }
 
 class KeptPartial implements Kept {

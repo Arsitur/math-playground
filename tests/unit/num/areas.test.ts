@@ -1,5 +1,6 @@
 import { describe as suite, expect, test } from 'vitest';
 import { integral } from '../../../src/lib/math/num/calculus';
+import { TooMany } from '../../../src/lib/math/value';
 import { dice, near } from './helpers';
 
 type Fn = (x: number) => number;
@@ -385,10 +386,69 @@ suite('where digits get lost', () => {
   });
 
   test('is not what fast waves do', () => {
-    // no answer is fine, but not that there is nothing
-    for (const w of [1e6, 1e11]) expect(integral((x) => abs(sin(w * x)), 0, 1)).not.toBe(0);
-    expect(integral((x) => 0.1 + sin(1e11 * x), 0, 1)).not.toBe(0);
+    // that nobody can tell is fine, but not that there is nothing
+    const isNothing = (f: (x: number) => number): boolean => {
+      try {
+        return integral(f, 0, 1) === 0;
+      } catch (e) {
+        expect(e).toBeInstanceOf(TooMany);
+        return false;
+      }
+    };
+    for (const w of [1e6, 1e11]) expect(isNothing((x) => abs(sin(w * x)))).toBe(false);
+    expect(isNothing((x) => 0.1 + sin(1e11 * x))).toBe(false);
   });
+});
+
+suite('numbers too large for a computer', () => {
+  const { sinh, cosh, tan } = Math;
+
+  test('next to the end of something that grows without end', () => {
+    const rows: [name: string, f: Fn, a: number, b: number, value: number][] = [
+      ['e^(1/x)', (x) => exp(1 / x), 0, 1, oo],
+      ['e^(100/x)', (x) => exp(100 / x), 0, 1, oo],
+      ['e^(0.01/x)', (x) => exp(0.01 / x), 0, 1, oo],
+      ['e^(1/x²)', (x) => exp(1 / x ** 2), 0, 1, oo],
+      ['e^(1/(1 - x))', (x) => exp(1 / (1 - x)), 0, 1, oo],
+      ['-e^(x²)', (x) => -exp(x * x), 0, oo, -oo],
+      ['cosh(1/x)', (x) => cosh(1 / x), -1, 1, oo],
+      ['e^(tan x)', (x) => exp(tan(x)), 0, PI / 2, oo],
+      // as much below 0 as above
+      ['sinh(1/x)', (x) => sinh(1 / x), -1, 1, NaN],
+      ['e^(1/x) sin(1/x)', (x) => exp(1 / x) * sin(1 / x), 0, 1, NaN],
+      // on that side there is hardly anything
+      ['e^(1/x) before 0', (x) => exp(1 / x), -1, 0, 0.14849550677592205]
+    ];
+    for (const [name, f, a, b, value] of rows) near(integral(f, a, b), value, 1e-12, name);
+  });
+
+  test('times very small ones', () => {
+    // n! as an area: tⁿ is infinite long before e⁻ᵗ is 0
+    const factorial = (n: number) => integral((t) => t ** n * exp(-t), 0, oo);
+    let product = 1;
+    for (let n = 1; n <= 170; n++) {
+      product *= n;
+      if (n % 5 || n > 125) continue;
+      near(factorial(n), product, 1e-11, `${n}!`);
+    }
+    // when there would be something left, that is said
+    for (const n of [130, 150, 170, 400]) expect(() => factorial(n), `${n}!`).toThrow('get too large');
+
+    near(integral((x) => exp(x * x) * exp(-2 * x * x), 0, oo), sqrt(PI) / 2, 1e-12, 'e^(x²) e^(-2x²)');
+    near(integral((x) => cosh(x) * exp(-2 * x), 0, oo), 2 / 3, 1e-12, 'cosh x e^(-2x)');
+    near(integral((x) => (x * exp(x)) / (exp(x) + 1) ** 2, 0, oo), Math.LN2, 1e-12, 'x eˣ/(eˣ + 1)²');
+  });
+});
+
+test('says when nobody can measure an area', () => {
+  const what = (f: Fn, a: number, b: number) => () => integral(f, a, b);
+  expect(what((x) => sin(1e5 * x) ** 2, 0, 1)).toThrow(TooMany);
+  expect(what((x) => sin(1e5 * x) ** 2, 0, 1)).toThrow('There are too many waves or steps in there');
+  expect(what((x) => exp(sin(x)), 0, 23978)).toThrow('There are too many waves or steps in there');
+  const roll = dice(7);
+  expect(what(roll, 0, 1)).toThrow('The values in there jump about too much');
+  // nothing to measure is something else
+  near(integral((x) => sqrt(x), -1, 1), NaN);
 });
 
 suite('inside each other', () => {

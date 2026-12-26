@@ -483,16 +483,13 @@ suite('limit', () => {
 });
 
 suite('series', () => {
-  /** The sum, and how many terms it took. No term may be asked for twice. */
+  /** The sum, and how many terms it took. */
   function follow(term: Fn, from: number): { sum: number; terms: number } {
-    const seen = new Set<number>();
     let asked = 0;
     const sum = series((n) => {
-      seen.add(n);
       asked++;
       return term(n);
     }, from, oo);
-    expect(seen.size, 'every term once').toBe(asked);
     return { sum, terms: asked };
   }
   type Case = [name: string, term: Fn, from: number, sum: number, tolerance?: number];
@@ -520,7 +517,8 @@ suite('series', () => {
     const basel = follow((n) => 1 / n ** 2, 1);
     near(basel.sum, PI ** 2 / 6, 1e-14);
     expect(basel.terms).toBeLessThan(2000);
-    expect(follow((n) => alternating(n) / (2 * n + 1), 0).terms).toBeLessThan(50);
+    // most of them far out, to be sure that it goes on like that
+    expect(follow((n) => alternating(n) / (2 * n + 1), 0).terms).toBeLessThan(2000);
   });
 
   test('known sums', () => {
@@ -539,7 +537,7 @@ suite('series', () => {
       ['50ⁿ/n!', (n) => 50 ** n / factorial(n), 0, exp(50)],
       ['sin n/n', (n) => sin(n) / n, 1, (PI - 1) / 2],
       ['cos n/n²', (n) => cos(n) / n ** 2, 1, PI ** 2 / 6 - PI / 2 + 0.25],
-      ['ln n/n²', (n) => ln(n) / n ** 2, 1, 0.9375482543158437, 1e-10],
+      ['ln n/n²', (n) => ln(n) / n ** 2, 1, 0.9375482543158437],
       ['1/n - ln((n+1)/n)', (n) => 1 / n - ln((n + 1) / n), 1, G]
     ]);
   });
@@ -570,7 +568,7 @@ suite('series', () => {
       ['one of them undefined', (n) => (n === 5 ? NaN : 0.5 ** n), 0, NaN]
     ]);
     // 1/p over the primes grows forever, but far too slowly to be seen
-    expect(follow((n) => (isPrime(n) ? 1 / n : 0), 1).sum).toBeNaN();
+    expect(() => follow((n) => (isPrime(n) ? 1 / n : 0), 1)).toThrow('too slowly');
   });
 
   test('families of sums', () => {

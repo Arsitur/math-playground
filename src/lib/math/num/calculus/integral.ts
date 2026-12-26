@@ -7,9 +7,9 @@
 
 import { asOne } from '../choices';
 import { erfc } from '../special';
-import { begin, isInside, measuring, outermost, precisely } from './accuracy';
+import { begin, isInside, measuring, outermost, precisely, refuse } from './accuracy';
 import { Area, DOWN, peak, UP, type Part, type Singular, type Work } from './area';
-import { doubter, FARTHEST, hasSteps, isCutOff, type Doubt } from './digits';
+import { doubter, FARTHEST, hasSteps, isCutOff, lastBefore, type Doubt } from './digits';
 import { heading, LOST, neat, type Guess } from './heading';
 import type { Routine } from './routine';
 import { stretches } from './scale';
@@ -27,8 +27,9 @@ const NEAR = 2;
 const FAR = 2 ** 1000;
 
 /**
- * The area under f from a to b, also when it is infinite. NaN when there is none. `routine`: what is
- * remembered about areas that are asked for by the function of another one, again and again.
+ * The area under f from a to b, also when it is infinite. NaN when there is none, and `TooMany` when
+ * nobody can tell. `routine`: what is remembered about areas that are asked for by the function of
+ * another one, again and again.
  */
 export function integral(f: Fn, a: number, b: number, routine?: Routine): number {
   if (a !== a || b !== b) return NaN;
@@ -50,7 +51,7 @@ export function integral(f: Fn, a: number, b: number, routine?: Routine): number
   // where it never ends, leaving out digits saves nothing
   const careful = ends ? work : () => precisely(work);
   return asOne(() => {
-    if (!outermost()) return begin(careful).value;
+    if (!outermost()) return begin(() => careful().value);
     return known ? known.area(f, a, b, careful) : careful().value;
   });
 }
@@ -110,16 +111,53 @@ function ordinary(f: Fn, a: number, b: number, room: number, routine?: Routine):
     const found = search(f, a, b, again);
     if (found && !again.lost && found.abs > 2 * area.abs) [area, work.scale] = [found, again.scale];
   }
-  if (work.lost || !(area.error < Infinity)) return UNDEFINED;
+  if (work.lost) return withoutBursts(f, a, b, room) ?? UNDEFINED;
+  if (!(area.error < Infinity)) return UNDEFINED;
   const { error, abs } = area;
-  if (area.far) return { value: area.far === UP ? Infinity : area.far === DOWN ? -Infinity : NaN, error: 0, abs };
+  if (area.far) return { value: endOf(area.far), error: 0, abs };
   const { fuzz } = work;
   const scale = Math.max(TINY, abs);
   // where nothing is left but the last digits, exact numbers would be 0 everywhere
-  if (fuzz > 0.05 * abs) return areCrumbs(f, l, r, abs / (r - l)) ? { value: 0, error, abs } : UNDEFINED;
+  if (fuzz > 0.05 * abs && areCrumbs(f, l, r, abs / (r - l))) return { value: 0, error, abs };
   // otherwise an area is as good as the values of its function
-  const isKnown = error - fuzz <= PASSABLE * scale && fuzz <= 1e-3 * scale;
-  return isKnown ? { value: neat(area, scale), error, abs } : UNDEFINED;
+  if (fuzz > 1e-3 * scale) refuse('The values in there jump about too much to measure this area.');
+  else if (error - fuzz <= PASSABLE * scale) return { value: neat(area, scale), error, abs };
+  else if (work.left <= 0) refuse('There are too many waves or steps in there to measure this area.');
+  return UNDEFINED;
+}
+
+const endOf = (far: number): number => (far === UP ? Infinity : far === DOWN ? -Infinity : NaN);
+
+/**
+ * e^(1/x) is too large for a computer next to 0, and so is the area there. Then it only matters
+ * whether there is one everywhere else. Undefined when nothing of that kind is in the way.
+ */
+function withoutBursts(f: Fn, a: number, b: number, room: number): Whole | undefined {
+  const o = middleOf(a, b);
+  const sides = [[a, o], [o, b]].filter(([l, r]) => l < r).map(([l, r]) => {
+    const width = Math.min(1, r - l);
+    const [first, last] = [burst(f, l, width), burst(f, r, -width)];
+    return { l: l + first.width, r: r - last.width, far: first.far | last.far };
+  });
+  if (!sides.some(({ far }) => far)) return undefined;
+  const all: Whole = { value: 0, error: 0, abs: 0 };
+  for (const { l, r, far } of sides) {
+    const rest = ordinary(f, l, r, room);
+    if (Number.isNaN(rest.value)) return undefined;
+    all.value += rest.value + (far ? endOf(far) : 0);
+    all.abs += rest.abs;
+  }
+  return all;
+}
+
+/** How wide the part next to `at` is where f is too large, or nearly so, and which way it goes there. */
+function burst(f: Fn, at: number, width: number): { width: number; far: number } {
+  const places = Array.from({ length: 60 }, (_, k) => width * 2 ** -(k + 3)).filter((d) => at + d !== at);
+  const y = places.map((d) => f(at + d)).reverse();
+  const sign = Math.sign(y[0]);
+  if (!Number.isFinite(at) || !y.slice(0, 4).every((value) => value * sign === Infinity)) return { width: 0, far: 0 };
+  const n = y.findIndex((value) => !(value * sign > 1e100));
+  return { width: Math.abs(places[Math.max(0, places.length - n)]), far: sign > 0 ? UP : DOWN };
 }
 
 /**
@@ -365,7 +403,7 @@ function tail(
       // or so close to a singular point that the next numbers are the point itself
       if (!isOver && grain && s.length > 2) break;
       const sign = isOver ? 0 : bursts(g, 2 * u);
-      if (!isOver && !sign) return null;
+      if (!isOver && !sign) return s.length ? upToLast(g, u, area, s[s.length - 1], work) : null;
       work.lost = false;
       return isOver ? done({ value: s[s.length - 1], error: a + b }) : without(sign);
     }
@@ -441,6 +479,14 @@ function tail(
   const enough = Math.max(1e-12, work.room) * work.scale;
   if (best.guess.error <= enough) return likely(best);
   if (!waves && last === FAR) {
+    // at first there is more in it than that, like the 1000 in 1/(x + 1000)^1.001
+    const far = u * 2 ** 30;
+    const left = slowPower(g, far, last);
+    if (left) {
+      for (; u < far; u *= 2) area.over([u, 2 * u]);
+      const all = done({ value: area.value + left.value, error: left.error });
+      return work.lost ? null : { ...all, abs: area.abs + Math.abs(left.value) };
+    }
     const slow = crawl(area, s, from, work);
     // 1/√(x² + 10⁻⁴⁰) has come to an end by now
     u = from * 2 ** s.length;
@@ -459,6 +505,23 @@ function tail(
   const little = PASSABLE * work.scale;
   const isLittle = Math.abs(more) <= little && calm(g, u, last, little, doubts());
   return isLittle ? done({ value: s[s.length - 1] + more, error: Math.abs(more) }) : null;
+}
+
+/**
+ * With what there is in the octave from u on before the numbers get too large for the computer. That
+ * is all when nothing is left there, as in xⁿ e⁻ˣ, and otherwise nobody can tell. `sum`: up to u.
+ */
+function upToLast(g: Fn, u: number, { abs, error }: Area, sum: number, work: Work): Part | null {
+  const last = lastBefore(g, 2 * u);
+  if (last === undefined) return null;
+  work.lost = false;
+  const end = new Area(g, work, towards).over(between(u, last, Infinity));
+  const left = Math.abs(g(last) * last);
+  if (!work.lost && left <= EPS * work.scale && !isCutOff(g, last)) {
+    return { value: sum + end.value, abs: abs + end.abs, error: error + end.error + left };
+  }
+  refuse('The numbers in there get too large to measure this area.');
+  return null;
 }
 
 /** Whether most of what there is in the octave from u on is rounding. */
@@ -712,6 +775,8 @@ function endless(
     highest = Math.max(highest, most);
     return true;
   };
+  // nor is x^-1.001, but that takes some time to show
+  if (slowPower(g, Math.min(2 ** 60 * from, Math.sqrt(from) * Math.sqrt(last)), last)) return false;
   // nearly up to the point itself: 1/(1 - x + 10⁻¹⁴) stops growing in the end
   const octaves = Math.floor(Math.log2(last / from)) + 4;
   let good = 0;
@@ -732,6 +797,27 @@ function endless(
     return isUnknown || INSIDE.some((place) => isRounded(from * 2 ** bad * place));
   }
   return highest > 0;
+}
+
+/**
+ * What there is from u on under a power that gets only a little less than 1/u, like x^-1.001: octave
+ * by octave there would be no end to it. Undefined when it is anything else, or when there is no end.
+ */
+function slowPower(g: Fn, u: number, last: number): Guess | undefined {
+  const far = Math.floor(Math.log2(last / u)) - 1;
+  if (far < 20) return undefined;
+  const size = (k: number) => Math.log(Math.abs(g(u * 2 ** k) * u * 2 ** k));
+  const first = size(0);
+  /** By how much it gets less with every octave. */
+  const less = (first - size(far)) / far;
+  if (!(less > 1e-13)) return undefined;
+  const isPower = [0.13, 0.31, 0.5, 0.74, 0.92].every((part) => {
+    const k = Math.round(part * far);
+    return Math.abs(first - less * k - size(k)) <= 1e-12 * Math.max(1, Math.abs(first));
+  });
+  if (!isPower) return undefined;
+  const value = (g(u) * u * Math.LN2) / less;
+  return { value, error: Math.abs(value) * ((4 * EPS * Math.max(1, Math.abs(first))) / (less * far)) };
 }
 
 /**

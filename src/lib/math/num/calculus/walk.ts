@@ -11,7 +11,7 @@
  */
 
 import { ifQuick } from '../../clock';
-import { MathError } from '../../value';
+import { NotFound } from '../../value';
 import type { Jump } from './digits';
 import { heading, LOST, neat, type Guess } from './heading';
 import { BETWEEN, largest, sprinkle, Steps, STEPS, type Way } from './steps';
@@ -641,7 +641,7 @@ function tooLarge(steps: Steps, s: readonly number[]): Walk {
 }
 
 /** What to say when that is all there is. */
-export const tooFar = (): MathError => new MathError('There are no values far enough out to tell where this goes.');
+export const tooFar = (): NotFound => new NotFound('There are no values far enough out to tell where this goes.');
 
 // ——— without a pattern ———
 

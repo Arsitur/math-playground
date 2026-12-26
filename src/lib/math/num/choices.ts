@@ -17,6 +17,9 @@ interface Choice {
 
 /** What has been chosen, while somebody wants to know. */
 let seen: Choice[] | null = null;
+/** All of that in one number, and on which side of 0 everything is that |x| is taken of. */
+let way = 0;
+let isFollowed = false;
 /** More than that is not worth remembering. */
 const MOST = 100_000;
 /** While |x| is x: see `unfolded`. */
@@ -28,12 +31,12 @@ export const isWatched = (): boolean => seen !== null || isFlat;
 
 /** For what is kept, or somebody's own business: as if nobody wanted to know anything. */
 export function unwatched<T>(run: () => T): T {
-  const [then, flat, before] = [seen, isFlat, folds];
-  [seen, isFlat] = [null, false];
+  const [then, flat, before, followed] = [seen, isFlat, folds, isFollowed];
+  [seen, isFlat, isFollowed] = [null, false, false];
   try {
     return run();
   } finally {
-    [seen, isFlat, folds] = [then, flat, before];
+    [seen, isFlat, folds, isFollowed] = [then, flat, before, followed];
   }
 }
 
@@ -43,7 +46,12 @@ export function unwatched<T>(run: () => T): T {
  */
 export function chose<T extends number | boolean>(which: T, by = 0, at = by): T {
   if (seen && seen.length < MOST) seen.push({ which: Number(which), by, at });
+  if (isFollowed) follow(Number(which));
   return which;
+}
+
+function follow(which: number): void {
+  way = Math.imul(way ^ (which + 2), 0x9e3779b1) ^ (way >>> 15) ^ 1;
 }
 
 /** ⌊x⌋. The largest numbers are all whole, and then there is nothing to choose. */
@@ -64,7 +72,26 @@ function choices(run: () => unknown): Choice[] {
 /** |x| */
 export function folded(x: number): number {
   folds++;
+  if (isFollowed) follow(Math.sign(x));
   return isFlat ? x : Math.abs(x);
+}
+
+/**
+ * Which way a function goes when `run` asks for one of its values, 0 when there is only one. As long
+ * as that stays the same it is one and the same formula, and further on it may be another one.
+ */
+export function wayOf(run: () => unknown): number {
+  const before = way;
+  const was = isFollowed;
+  way = 0;
+  isFollowed = true;
+  try {
+    run();
+    return way;
+  } finally {
+    way = before;
+    isFollowed = was;
+  }
 }
 
 /**

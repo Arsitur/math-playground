@@ -121,5 +121,8 @@ export class MathError extends Error {
   override name = 'MathError';
 }
 
+/** There may well be a value, but it cannot be found this way. */
+export class NotFound extends MathError {}
+
 /** More pieces than anybody would wait for, one by one. With fewer of them it works. */
-export class TooMany extends MathError {}
+export class TooMany extends NotFound {}

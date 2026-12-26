@@ -4,6 +4,7 @@
  * one that takes seconds: when an area is made of areas, both of them get by with less.
  */
 
+import { TooMany } from '../../value';
 import { unwatched } from '../choices';
 
 /** As a part of everything that was added up. About where rounding begins. */
@@ -16,6 +17,8 @@ const INSIDE = 1 / 64;
 export interface Outermost {
   /** Short cuts that do not do for what is inside of it. */
   readonly unfit: Set<unknown>;
+  /** Why it could not be found, although there may be one. */
+  refusal?: TooMany;
 }
 
 interface Work {
@@ -42,11 +45,29 @@ function using<T>(next: Work, run: () => T): T {
 /** For everything that is only looked at. */
 export const roughly = <T>(run: () => T): T => using({ ...now, room: ROUGH }, run);
 
+export const isRough = (): boolean => now.room >= ROUGH;
+
 /** For whoever compares numbers that are nearly the same. */
 export const precisely = <T>(run: () => T): T => (now.room === FINE ? run() : using({ ...now, room: FINE }, run));
 
 /** The same for slopes and limits, which ask for hundreds of values in one place. */
-export const closely = <T>(run: () => T): T => using({ ...now, room: FINE, isClose: true }, run);
+export function closely<T>(run: () => T): T {
+  approached++;
+  return using({ ...now, room: FINE, isClose: true }, run);
+}
+
+let approached = 0;
+/**
+ * Goes up with every limit, slope, area and endless sum. Those come closer and closer to a number,
+ * and the last digits of what they say are not to be trusted.
+ */
+export const timesApproached = (): number => approached;
+
+/** For whoever follows something without an end. */
+export function approaching<T>(run: () => T): T {
+  approached++;
+  return precisely(run);
+}
 
 export const isClose = (): boolean => now.isClose === true;
 
@@ -78,14 +99,22 @@ export function doubt(cut: unknown): never {
   throw new Unfit();
 }
 
-/** Works out an area that is not inside of any other. */
-export function begin<T>(run: () => T): T {
+/** Works out an area that is not inside of any other. NaN when there is none. */
+export function begin(run: () => number): number {
+  approached++;
   const outermost: Outermost = { unfit: new Set() };
   for (;;) {
     try {
-      return using({ ...now, outermost }, run);
+      const value = using({ ...now, outermost }, run);
+      if (Number.isNaN(value) && outermost.refusal) throw outermost.refusal;
+      return value;
     } catch (e) {
       if (!(e instanceof Unfit)) throw e;
     }
   }
+}
+
+/** There may well be an area, but nobody can find it for this reason. */
+export function refuse(why: string): void {
+  if (now.outermost) now.outermost.refusal ??= new TooMany(why);
 }

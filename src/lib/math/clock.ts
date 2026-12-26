@@ -1,4 +1,4 @@
-import { MathError } from './value';
+import { NotFound } from './value';
 
 /**
  * A short line can ask for more than anybody would wait for: how the slope of an area changes in
@@ -8,7 +8,7 @@ import { MathError } from './value';
  * On the way out some see a problem as "not defined here" and go on without. What they end up with
  * says nothing, so work that ran out of time never has a result, whatever it returns.
  */
-export class TooLong extends MathError {
+export class TooLong extends NotFound {
   constructor() {
     super('This takes too long to work out.');
   }
