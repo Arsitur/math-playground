@@ -6,6 +6,8 @@
  * next, and adding it up further and further out gives more and more of nothing.
  */
 
+import { unfolded } from '../choices';
+
 type Fn = (x: number) => number;
 
 const EPS = Number.EPSILON;
@@ -174,6 +176,152 @@ export function stairs(g: Fn, u: number, step: number): number {
     if (Math.abs(yr - yl) < most / 1000) return 0;
   }
   return Math.abs(yr - yl) >= most / 5 && !isSimple(r) ? most : 0;
+}
+
+/** A jump of a function. */
+export interface Jump {
+  /** How far off the values around it are. */
+  off: number;
+  /** How large it is, compared with that. */
+  part: number;
+  /** The two places it is between. */
+  from: number;
+  to: number;
+  /** What it is a jump of: g without any |x| in it. */
+  g: Fn;
+  /** Everything else around it is smooth. */
+  isAlone: boolean;
+  /**
+   * There is no jump, only a corner. The digits run out in jumps to both sides of what is right, and
+   * |f - 1| and (f - 1)² are the same on both sides: that leaves nothing but corners.
+   */
+  isCorner: boolean;
+}
+
+/**
+ * A jump of g from one number to the very next, found between u and u + 8 `step` where g is least
+ * smooth, if it is more than `part` of `size`, or of how far off g is there from `value`: everything that is
+ * rounded has them. What is smooth from close by has none, however quickly it goes up and down.
+ * Numbers closer together than `close` are as good as next to each other.
+ */
+export function jumps(g: Fn, u: number, step: number, value: number, part: number, close = 0, size?: number): Jump | undefined {
+  const x = Array.from({ length: 9 }, (_, k) => u + k * step);
+  let seen: number[] = [];
+  const flat = unfolded(g, () => (seen = x.map(g)));
+  /** The one in the middle. */
+  const middle = (s: number[]): number => s.sort((a, b) => a - b)[s.length >> 1];
+  const offFrom = (value: number) => middle(seen.map((y) => Math.abs(y - value)).filter((d) => d > 0 && d < Infinity));
+  const off = offFrom(value);
+  if (!(off > 0)) return undefined;
+  if (size) part *= size / off;
+  if (flat) {
+    const then = x.map(flat);
+    if (then.every((y, k) => y === y || seen[k] !== seen[k])) {
+      [g, seen] = [flat, then];
+      value = [value, -value].find((v) => offFrom(v) <= 2 * off) ?? middle(then.filter(Number.isFinite));
+    }
+  }
+  const place = (y: number) => (y - value) / off;
+  const isOver = (l: number, m: number, r: number) => r - l <= close || m <= l || m >= r;
+  const y = seen.map(place);
+  const bends = bendsOf(y, 1);
+  // the one next to it can have the same jump in it
+  const jump = (part: number, from: number, to: number, isCorner = false): Jump => {
+    const at = bends.indexOf(Math.max(...bends));
+    const isAlone = bends.every((d, k) => Math.abs(k - at) < 2 || d < part / 8);
+    return { off, part, from, to, g, isAlone, isCorner };
+  };
+
+  /** One value is enough for every halving when there is nothing but the jump. */
+  const narrow = (l: number, r: number, p: number, q: number): Jump | undefined => {
+    for (;;) {
+      const by = apart(p, q);
+      if (!(by > part)) return undefined;
+      const m = l + (r - l) / 2;
+      if (isOver(l, m, r)) return jump(by, l, r);
+      const y = place(g(m));
+      if (apart(p, y) > apart(y, q)) [r, q] = [m, y];
+      else [l, p] = [m, y];
+    }
+  };
+
+  /** Goes to where it is least smooth. It can also say where to have another look. */
+  const zoom = (x: readonly number[], y: readonly number[], size = 1): Jump | { at: number; around: number } | undefined => {
+    const bends = bendsOf(y, size);
+    let by = Math.max(...bends);
+    if (!(by > part)) return undefined;
+    const at = bends.indexOf(by);
+    let [a, m, b] = x.slice(at, at + 3);
+    let [p, q, r] = y.slice(at, at + 3);
+    const sharp = [by];
+    for (let wait = 1; ; wait--) {
+      const [l, n] = [a + (m - a) / 2, m + (b - m) / 2];
+      if (isOver(a, l, m) && isOver(m, n, b)) return by > part ? jump(by, a, b) : undefined;
+      const [s, t] = [place(g(l)), place(g(n))];
+      // of these three one always is at least a quarter of what it was, and with a jump in it, all of it
+      const [left, middle, right] = bendsOf([p, s, q, t, r], size);
+      const before = by;
+      by = Math.max(left, middle, right);
+      if (by === middle) [a, p, b, r] = [l, s, n, t];
+      else if (by === left) [b, r, m, q] = [m, q, l, s];
+      else [a, p, m, q] = [m, q, n, t];
+      sharp.push(by);
+      const last = sharp.length - 1;
+      const isHalved = halves(sharp, last);
+      if (last >= 8 && isHalved && halves(sharp, last - 4)) return jump(atMost4(sharp[last - 8]), a, b, true);
+      if (!(by > part)) {
+        if (isHalved) continue;
+        // up and down from close by and still smooth, but there can be a corner right next to it
+        const since = last - sharp.findLastIndex((d, k) => k > 0 && d > sharp[k - 1] / 2);
+        return last - since > 3 ? { at: m, around: (b - a) * 2 ** (since + 1) } : undefined;
+      }
+      if (wait > 0 || !(by > before / 2)) continue;
+      const isLeft = apart(p, q) > apart(q, r);
+      const found = isLeft ? narrow(a, m, p, q) : narrow(m, b, q, r);
+      if (found) return found;
+      // between two jumps it goes back just as much, and that has led away from them
+      wait = 4;
+    }
+  };
+
+  const first = zoom(x, y);
+  if (!first || 'g' in first) return first;
+  const again = Array.from({ length: 33 }, (_, k) => first.at + (k / 16 - 1) * first.around);
+  const there = again.map((x) => place(g(x)));
+  // here it can be a lot larger than anywhere else
+  const second = zoom(again, there, Math.max(1, 4 * middle(there.map(Math.abs).filter(Number.isFinite))));
+  return second && 'g' in second ? second : undefined;
+}
+
+/** For values that are about as large as `size`. */
+const bendsOf = (y: readonly number[], size: number): number[] =>
+  y.slice(2).map((r, k) => size * bend(y[k] / size, y[k + 1] / size, r / size));
+
+/**
+ * Whether the last few halvings have made it half as sharp each time: that is a corner. What is smooth
+ * gets four times as smooth, and a jump stays as it is.
+ */
+function halves(sharp: readonly number[], last: number): boolean {
+  const n = Math.min(4, last);
+  const off = Math.log2(sharp[last] / sharp[last - n]) + n;
+  return off > -1.5 && (off < 1.5 || n < 3);
+}
+
+const atMost4 = (d: number): number => (d < 4 ? d : 4);
+
+/** How far apart two values are, when it is not far from one to the other through ∞ either. */
+function apart(p: number, q: number): number {
+  return p !== p || q !== q ? 0 : Math.min(atMost4(Math.abs(p - q)), atMost4(Math.abs(1 / p - 1 / q)));
+}
+
+/**
+ * How far three values in a row are from a line, or from 1 over a line. Between two jumps rounding
+ * leaves nothing but lines, and what is divided by it goes to and fro through ∞, which is no jump.
+ */
+function bend(p: number, q: number, r: number): number {
+  // where there is no value nobody can tell
+  if (p !== p || q !== q || r !== r) return 0;
+  return Math.min(atMost4(Math.abs(p - 2 * q + r)), atMost4(Math.abs(1 / p - 2 / q + 1 / r)));
 }
 
 /**

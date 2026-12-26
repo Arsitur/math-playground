@@ -14,6 +14,7 @@ import {
   type Shape,
   type Value
 } from '../value';
+import { chose } from './choices';
 import { capital, kindOf } from './say';
 import { contains } from './shapes';
 
@@ -34,6 +35,10 @@ function near(a: number, b: number, tolerance: number): boolean {
 
 /** For plain numbers. Nothing that is undefined compares as true. */
 export function compareNumbers(op: Exclude<CmpOp, 'in'>, a: number, b: number): boolean {
+  return chose(isSo(op, a, b), a - b);
+}
+
+function isSo(op: Exclude<CmpOp, 'in'>, a: number, b: number): boolean {
   if (a !== a || b !== b) return false;
   switch (op) {
     case '=':
@@ -102,7 +107,7 @@ function isIn(a: Value, b: Value): Value {
   if (isList(a)) return list(a.items.map((x) => isIn(x, b)));
   if (isShape(b)) {
     const p = placeOf(a);
-    if (p) return contains(b, p);
+    if (p) return chose(contains(b, p));
     throw new MathError(`Only a point can be in ${kindOf(b)}, and this is ${kindOf(a)}.`);
   }
   if (isVector(b) && b.v.length === 2) {

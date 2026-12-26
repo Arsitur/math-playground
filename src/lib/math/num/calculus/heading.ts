@@ -11,6 +11,8 @@ export interface Guess {
   value: number;
   /** How far off it may be. Infinity when nothing can be said. */
   error: number;
+  /** The number of the last entry it was made from. */
+  last?: number;
 }
 
 const EPS = Number.EPSILON;
@@ -73,7 +75,7 @@ function eliminate(s: readonly number[], factor: number, next: number, upToLast 
       const apart = spread(now, n, before[n + 1]);
       if (!(apart < best.error)) continue;
       const error = Math.max(apart, rounding(s, n + j, now[n]));
-      if (error < best.error) best = { value: now[n], error };
+      if (error < best.error) best = { value: now[n], error, last: n + j };
     }
     before = now;
   }
@@ -94,7 +96,7 @@ export function wynn(s: readonly number[], upToLast = false): Guess {
         const apart = spread(now, n, guesses[n + 2]);
         if (!(apart < best.error)) continue;
         const error = Math.max(apart, rounding(s, n + k, now[n]));
-        if (error < best.error) best = { value: now[n], error };
+        if (error < best.error) best = { value: now[n], error, last: n + k };
       }
       guesses = now;
     }
@@ -151,13 +153,11 @@ export function neat({ value, error }: Guess, size = Math.abs(value)): number {
   const room = Math.max(2 * error, 4 * EPS * size);
   // -7 · 10⁻¹⁴ in the place of a 0 looks like something: more doubt here than elsewhere
   if (Math.abs(value) <= Math.max(8 * error, room)) return 0;
-  if (room > 1e-9 * Math.abs(value)) return value;
+  // up to six digits, but not when any number would have been close to one with that many
+  for (let digits = 1; digits < 7 && room * 10 ** digits <= 1e-3 * Math.abs(value); digits++) {
+    const short = Number(value.toPrecision(digits));
+    if (Math.abs(short - value) <= room) return short;
+  }
   const whole = Math.round(value);
-  if (Math.abs(whole - value) <= room) return whole;
-  // up to six digits after the first one that is not zero
-  const places = 5 - Math.floor(Math.log10(Math.abs(value)));
-  if (places < 1 || places > 22) return value;
-  const unit = 10 ** places;
-  const short = Math.round(value * unit) / unit;
-  return Math.abs(short - value) <= room ? short : value;
+  return room <= 1e-9 * Math.abs(value) && Math.abs(whole - value) <= room ? whole : value;
 }

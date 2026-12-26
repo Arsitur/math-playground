@@ -9,14 +9,17 @@ import {
   series,
   zeros
 } from '../../../src/lib/math/num/calculus';
+import { real } from '../../../src/lib/math/num/builtins';
 import { erf, factorial, gamma, isPrime, zeta } from '../../../src/lib/math/num/special';
 import { TooMany, type P } from '../../../src/lib/math/value';
 import { dice, near, nearPoint } from './helpers';
 
 type Fn = (x: number) => number;
 
-const { PI, E, LN2, SQRT2, exp, sin, cos, tan, sqrt, cbrt, abs, floor } = Math;
+const { PI, E, LN2, SQRT2, exp, sin, cos, tan, sqrt, cbrt } = Math;
 const ln = Math.log;
+/** These say what they choose, as they have to for limits. */
+const { abs, floor, clamp } = real;
 const oo = Infinity;
 /** Euler's constant. */
 const G = 0.5772156649015329;
@@ -429,9 +432,10 @@ suite('limit', () => {
 
   test('what comes later counts', () => {
     check([
-      ['max(0, x - 200)', (x) => Math.max(0, x - 200), oo, oo],
+      ['max(0, x - 200)', (x) => clamp(x - 200, 0, oo), oo, oo],
+      ['the same without saying it', (x) => sqrt((x - 200) ** 2) + x - 200, oo, oo],
       ['floor(x/1000)', (x) => floor(x / 1000), oo, oo],
-      ['min(x, 1000)', (x) => Math.min(x, 1000), oo, 1000],
+      ['min(x, 1000)', (x) => clamp(x, -oo, 1000), oo, 1000],
       ['1/x + x/10¹²', (x) => 1 / x + x / 1e12, oo, oo],
       ['eˣ/x³⁰', (x) => exp(x) / x ** 30, oo, oo]
     ]);

@@ -6,7 +6,7 @@
  */
 
 import { complex, type Complex, type Value } from '../value';
-import { turnedBy } from './angle';
+import { angleOf, turnedBy } from './angle';
 
 export const ONE = complex(1, 0);
 export const I = complex(0, 1);
@@ -27,7 +27,7 @@ export function lower(z: Complex): Value {
 }
 
 export const cabs = (z: Complex): number => Math.hypot(z.re, z.im);
-export const carg = (z: Complex): number => Math.atan2(z.im, z.re);
+export const carg = (z: Complex): number => angleOf(z.im, z.re);
 export const conj = (z: Complex): Complex => complex(z.re, -z.im);
 export const cneg = (z: Complex): Complex => complex(-z.re, -z.im);
 export const cadd = (a: Complex, b: Complex): Complex => complex(a.re + b.re, a.im + b.im);

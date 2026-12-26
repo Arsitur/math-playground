@@ -5,6 +5,7 @@
  * continued by `heading`. Waves that never end are faded out instead of being cut off.
  */
 
+import { asOne } from '../choices';
 import { erfc } from '../special';
 import { begin, isInside, measuring, outermost, precisely } from './accuracy';
 import { Area, DOWN, peak, UP, type Part, type Singular, type Work } from './area';
@@ -48,8 +49,10 @@ export function integral(f: Fn, a: number, b: number, routine?: Routine): number
   const work = () => measuring((room) => whole(f, a, b, room, known));
   // where it never ends, leaving out digits saves nothing
   const careful = ends ? work : () => precisely(work);
-  if (!outermost()) return begin(careful).value;
-  return known ? known.area(f, a, b, careful) : careful().value;
+  return asOne(() => {
+    if (!outermost()) return begin(careful).value;
+    return known ? known.area(f, a, b, careful) : careful().value;
+  });
 }
 
 /** An area, how far off it may be, and how much there would be if nothing of it were taken away. */

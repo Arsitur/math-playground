@@ -10,7 +10,7 @@ import {
   type Node
 } from '../ast';
 import { builtin, isNudge } from '../names';
-import type { Ctx } from '../num/builtins';
+import { real, type Ctx } from '../num/builtins';
 import { alone } from '../num/calculus';
 import { factorial, length, size } from '../num/ops';
 import { complex, list, MathError, vector, type FnValue, type Value } from '../value';
@@ -383,12 +383,7 @@ export class Compiler {
       case 'fact':
         return this.each1(this.code(node.a, env), factorial, factorial as (x: number) => number);
       case 'bars':
-        return this.each1(
-          this.code(node.a, env),
-          node.double ? length : size,
-          Math.abs,
-          (x) => `Math.abs(${x})`
-        );
+        return this.each1(this.code(node.a, env), node.double ? length : size, real.abs);
       case 'vec':
         return vec(this, node.items, node.col === true, env);
       case 'mat':

@@ -2,6 +2,7 @@ import { children, COUNTING, flatName, sym, walk, type CmpOp, type Node } from '
 import { tick } from '../clock';
 import { builtin } from '../names';
 import { alone } from '../num/calculus';
+import { chose } from '../num/choices';
 import { truthy } from '../num/ops';
 import { Total } from '../num/total';
 import { isList, isMatrix, isVector, MathError, type Value } from '../value';
@@ -347,7 +348,7 @@ function span(ax: RunningAxis, ops: readonly Order[], limits: readonly number[])
     if (first) hi = Math.min(hi, from);
     else lo = Math.max(lo, from);
   }
-  return [lo, Math.max(lo, hi)];
+  return [chose(lo), chose(Math.max(lo, hi))];
 }
 
 const spanHere = ({ axis, cuts }: Loop, v: Locals): [number, number] =>

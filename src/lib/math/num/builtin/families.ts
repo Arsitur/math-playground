@@ -13,6 +13,7 @@ import {
   type Shape,
   type Value
 } from '../../value';
+import { chose } from '../choices';
 import { cabs } from '../complex';
 import { add, div, odot, sub } from '../ops';
 import { kindOf } from '../say';
@@ -67,10 +68,14 @@ function numbersOnly(items: readonly Value[], what: string): number[] {
 
 /** The one furthest to one side. Members that are not defined do not take part. */
 function furthest(items: readonly Value[], sign: 1 | -1): number {
-  let best = NaN;
-  for (const x of numbersOnly(items, 'a largest and a smallest')) {
-    if (x === x && !(x * sign <= best * sign)) best = x;
-  }
+  let [best, at, behind] = [NaN, -1, Infinity];
+  numbersOnly(items, 'a largest and a smallest').forEach((x, i) => {
+    if (x !== x) return;
+    const by = (x - best) * sign;
+    behind = Math.min(behind, at < 0 ? Infinity : Math.abs(by));
+    if (at < 0 || by > 0) [best, at, behind] = [x, i, at < 0 ? Infinity : by];
+  });
+  chose(at, behind);
   return best;
 }
 

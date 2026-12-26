@@ -9,6 +9,7 @@ import {
   type Matrix,
   type Value
 } from '../../value';
+import { chose } from '../choices';
 import { dotOf, lengthOf, rowOf } from '../linalg';
 import { totalOf } from '../total';
 import {
@@ -55,7 +56,7 @@ function softmax(a: Args): Value {
 
 function argmax(a: Args): Value {
   const [v] = a.all;
-  const at = (xs: readonly number[]) => (xs.length ? furthest(xs, 1) + 1 || NaN : NaN);
+  const at = (xs: readonly number[]) => (xs.length ? chose(furthest(xs, 1) + 1) || NaN : NaN);
   return isMatrix(v) ? list(rowsOf(v).map(at)) : at(a.entries(0));
 }
 

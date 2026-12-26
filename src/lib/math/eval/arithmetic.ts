@@ -1,5 +1,6 @@
 import type { Bin, Cases, Cmp, Logic, Node } from '../ast';
 import { call as callBuiltin } from '../num/builtins';
+import { chose, choseWhole } from '../num/choices';
 import { compare as compareValues, dot, neg, OPS, truthy } from '../num/ops';
 import { minus, plus } from '../num/total';
 import { isList, isMatrix, isVector, list, MathError, matrix, vector, type Value } from '../value';
@@ -187,7 +188,7 @@ export function dots(c: Compiler, node: Extract<Node, { k: 'dots' }>, env: Env):
     if (step === 0 || !Number.isFinite((b - a) / step)) {
       throw new MathError('This list never gets to its end.');
     }
-    const count = Math.floor((b - a) / step + 1e-9) + 1;
+    const count = choseWhole((b - a) / step + 1e-9) + 1;
     if (count < 1) throw new MathError('This list counts away from its end.');
     if (count > 1e6) throw new MathError('That list is too long. Try a larger step.');
     return list(Array.from({ length: count }, (_, k) => tidy(a + k * step)));
@@ -222,9 +223,11 @@ function compareText(c: Compiler, ops: Cmp['ops'], items: readonly Code[]): Js |
   if (!items.every((c) => c.js && !c.js.bool)) return undefined;
   if (!ops.every((op) => op === '<' || op === '<=' || op === '>' || op === '>=')) return undefined;
   const xs = items.map((item) => c.w.once(item.js!));
+  const say = c.w.hold(chose);
+  const pair = (op: string, a: string, b: string) => `${say}(${a}${op}${b},${a}-${b})`;
   return {
     pre: xs.map((x) => x.pre).join(''),
-    out: `(${ops.map((op, k) => `${xs[k].out}${op}${xs[k + 1].out}`).join('&&')})`,
+    out: `(${ops.map((op, k) => pair(op, xs[k].out, xs[k + 1].out)).join('&&')})`,
     bool: true
   };
 }

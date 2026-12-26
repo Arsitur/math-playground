@@ -1,5 +1,6 @@
 import { COUNTING } from '../ast';
 import { tick } from '../clock';
+import { choseWhole } from '../num/choices';
 import { MathError, TooMany } from '../value';
 import type { Axis } from '../world-types';
 import type { Entry } from './entry';
@@ -94,7 +95,7 @@ export function layAxis(ax: RunningAxis, from: number, to: number, step?: number
     }
     // 3 / 0.001 is 2999.9999999999995 for a computer
     const pieces = length / ax.step;
-    ax.n = limited(Math.floor(pieces * (1 + 1e-12) + 1e-9), name);
+    ax.n = limited(choseWhole(pieces * (1 + 1e-12) + 1e-9), name);
     const rest = length - ax.n * ax.step;
     ax.rest = rest > 1e-9 * Math.max(length, ax.step) ? rest : 0;
   }

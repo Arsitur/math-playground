@@ -1,6 +1,7 @@
 import type { Node } from '../ast';
 import { tick } from '../clock';
 import { alone, series as endless } from '../num/calculus';
+import { choseWhole } from '../num/choices';
 import { Total } from '../num/total';
 import { TooMany, type Value } from '../value';
 import { MOST_PIECES } from './axis';
@@ -76,7 +77,7 @@ export function series(
 /** Terms from `a` to `b`, both included. */
 function howMany(a: number, b: number): number {
   if (a === b && !Number.isFinite(a)) return 0;
-  const n = Math.max(0, Math.floor(b - a + 1e-9) + 1);
+  const n = Math.max(0, choseWhole(b - a + 1e-9) + 1);
   if (Number.isFinite(n) && n > MOST_PIECES) {
     throw new TooMany(`That is ${n} terms, which is too many to add one by one.`);
   }

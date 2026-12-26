@@ -1,6 +1,7 @@
 /** Calculus done with numbers, for everything that has no formula. */
 
-export { alone, precisely, roughly, timesDoubted } from './accuracy';
+export { alone, isClose, precisely, roughly, timesDoubted } from './accuracy';
+export { Accumulated } from './accumulated';
 export { derivative } from './derivative';
 export { flow } from './flow';
 export { integral } from './integral';

@@ -4,6 +4,8 @@
  * one that takes seconds: when an area is made of areas, both of them get by with less.
  */
 
+import { unwatched } from '../choices';
+
 /** As a part of everything that was added up. About where rounding begins. */
 const FINE = 2e-14;
 const ROUGH = 1e-10;
@@ -20,6 +22,8 @@ interface Work {
   room: number;
   /** How many areas are being worked out inside each other. */
   depth: number;
+  /** Whoever asks compares values at places that are nearly the same. */
+  isClose?: boolean;
   outermost?: Outermost;
 }
 
@@ -38,11 +42,16 @@ function using<T>(next: Work, run: () => T): T {
 /** For everything that is only looked at. */
 export const roughly = <T>(run: () => T): T => using({ ...now, room: ROUGH }, run);
 
-/** For whoever compares numbers that are nearly the same, like slopes and limits. */
+/** For whoever compares numbers that are nearly the same. */
 export const precisely = <T>(run: () => T): T => (now.room === FINE ? run() : using({ ...now, room: FINE }, run));
 
+/** The same for slopes and limits, which ask for hundreds of values in one place. */
+export const closely = <T>(run: () => T): T => using({ ...now, room: FINE, isClose: true }, run);
+
+export const isClose = (): boolean => now.isClose === true;
+
 /** For what is kept. It has nothing to do with whoever happens to be the first to ask for it. */
-export const alone = <T>(run: () => T): T => using({ room: FINE, depth: 0 }, run);
+export const alone = <T>(run: () => T): T => using({ room: FINE, depth: 0 }, () => unwatched(run));
 
 /** Works out an area, and says how far off it may be. */
 export const measuring = <T>(run: (room: number) => T): T => {

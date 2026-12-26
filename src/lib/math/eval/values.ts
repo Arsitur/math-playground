@@ -1,5 +1,6 @@
 import { flatName, type Node } from '../ast';
 import { derivative, integral, Routine, timesDoubted, zeros } from '../num/calculus';
+import { isWatched } from '../num/choices';
 import { lower } from '../num/complex';
 import { truthy } from '../num/ops';
 import {
@@ -113,6 +114,7 @@ function remembering(f: (x: number) => Value): (x: number) => Value {
   const known = new Map<number, Value>();
   let doubted = timesDoubted();
   return (x) => {
+    if (isWatched()) return f(x);
     if (doubted !== timesDoubted()) known.clear();
     doubted = timesDoubted();
     let y = known.get(x);

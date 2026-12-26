@@ -11,7 +11,9 @@ import {
 } from '../ast';
 import { builtin } from '../names';
 import {
+  Accumulated,
   integral as area,
+  isClose,
   limit as limitAt,
   limitOfTerms as limitWhenCounting,
   Routine
@@ -22,7 +24,7 @@ import { arithmetic } from './arithmetic';
 import { apply } from './calls';
 import { mix, type Code, type Js } from './code';
 import type { Compiler } from './compile';
-import type { Bound, Entry, Proc, Run } from './entry';
+import type { Bound, Entry, Kept, Proc, Run } from './entry';
 import { Frame, withName, type Env, type Local } from './frame';
 import { isLikeMatrix } from './kinds';
 import { limitOfTerms } from './series';
@@ -335,11 +337,16 @@ export function integral(c: Compiler, node: Integral, env: Env): Code {
   const body = c.code(c.applied(node.body, inside), inside);
   const along = c.along(body, slot);
   const routines = [new Routine()];
+  const free = c.without([slot], body);
+  const isFixed = [from, free].every(({ reads, axes }) => !reads.length && !axes.length);
+  const kept = isFixed && to.reads.length ? new KeptAreas() : undefined;
+  if (kept) c.kept.push(kept);
+  const areaOf = kept?.over ?? area;
   const run: Run = (w) => {
     const a = plainNumber(from.run(w));
     const b = plainNumber(to.run(w));
     const quick = along(w);
-    if (quick) return area(quick, a, b, routines[0]);
+    if (quick) return areaOf(quick, a, b, routines[0]);
     const f = (u: number) => {
       w[slot] = u;
       return body.run(w);
@@ -351,10 +358,26 @@ export function integral(c: Compiler, node: Integral, env: Env): Code {
     const f = `(v${slot})=>{${body.js!.pre}return ${body.js!.out}}`;
     js = {
       pre: from.js!.pre + to.js!.pre,
-      out: `${c.w.hold(area)}(${f},${from.js!.out},${to.js!.out},${c.w.hold(routines[0])})`
+      out: `${c.w.hold(areaOf)}(${f},${from.js!.out},${to.js!.out},${c.w.hold(routines[0])})`
     };
   }
-  return c.keep(mix([from, to, c.without([slot], body)], run, js), env.frame);
+  return c.keep(mix([from, to, free], run, js), env.frame);
+}
+
+/** Areas of one function that all begin in the same place, as in `F(x) = ∫_0^x f(t) dt`. */
+class KeptAreas implements Kept {
+  private known: Accumulated | undefined;
+
+  readonly over: typeof area = (f, a, b, routine) =>
+    isClose() ? (this.known ??= new Accumulated(f, a)).upTo(b) : area(f, a, b, routine);
+
+  clear(): () => void {
+    const { known } = this;
+    this.known = undefined;
+    return () => {
+      this.known = known;
+    };
+  }
 }
 
 /** The largest power of two that still has a reciprocal. */

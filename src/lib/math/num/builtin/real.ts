@@ -5,7 +5,8 @@
  * Undefined is NaN.
  */
 
-import { turnedBy } from '../angle';
+import { angleOf, turnedBy } from '../angle';
+import { chose, choseWhole, folded } from '../choices';
 import { nthRoot } from '../power';
 import {
   binom,
@@ -74,6 +75,7 @@ function round(x: number, digits = 0): number {
   // slow, and makes a difference only next to a half.
   const isHalf = Math.abs(scaled - Math.floor(scaled) - 0.5) <= 1e-14 * scaled;
   const n = Math.round(isHalf && scaled < 1e15 ? Number(scaled.toPrecision(15)) : scaled);
+  chose(n, scaled - Math.floor(scaled) - 0.5, scaled);
   const size = digits < 0 ? n * unit : n / unit;
   return x < 0 && size !== 0 ? -size : size;
 }
@@ -111,14 +113,19 @@ export const real: Record<string, (...xs: number[]) => number> = {
   exp: Math.exp,
   ln: Math.log,
   log: logarithm,
-  abs: Math.abs,
-  sign: (x) => Math.sign(x) + 0,
-  floor: (x) => Math.floor(settled(x)) + 0,
-  ceil: (x) => Math.ceil(settled(x)) + 0,
+  abs: folded,
+  sign: (x) => chose(Math.sign(x) + 0, x),
+  floor: (x) => choseWhole(settled(x)) + 0,
+  ceil: (x) => 0 - choseWhole(-settled(x)),
   round,
   gcd,
   lcm,
-  clamp: (x, a, b) => Math.min(Math.max(x, Math.min(a, b)), Math.max(a, b)),
+  clamp: (x, a, b) => {
+    const [lo, hi] = [Math.min(a, b), Math.max(a, b)];
+    chose(x < lo, x - lo);
+    chose(x > hi, x - hi);
+    return Math.min(Math.max(x, lo), hi);
+  },
   isprime: (x) => (x === x ? Number(isPrime(x)) : NaN),
   gamma,
   erf,
@@ -126,7 +133,7 @@ export const real: Record<string, (...xs: number[]) => number> = {
   ...angular((f) => (x) => f(x, turnedBy(x))),
   arcsin: (x) => Math.asin(cosine(x)),
   arccos: (x) => Math.acos(cosine(x)),
-  arctan: (y, x) => (x === undefined ? Math.atan(y) : Math.atan2(y, x)),
+  arctan: (y, x) => (x === undefined ? Math.atan(y) : angleOf(y, x)),
   sinh: Math.sinh,
   cosh: Math.cosh,
   tanh: Math.tanh,
@@ -140,14 +147,14 @@ export const real: Record<string, (...xs: number[]) => number> = {
   binom,
   poisson,
 
-  relu: (x) => Math.max(0, x),
+  relu: (x) => (chose(x < 0, x) ? 0 : Math.max(0, x)),
   sigmoid,
   softplus: (x) => Math.max(0, x) + Math.log1p(Math.exp(-Math.abs(x))),
   gelu: (x) => (x === -Infinity ? 0 : x * gausscdf(x)),
-  step: (x) => (x === x ? Number(x >= 0) : NaN),
+  step: (x) => (x === x ? chose(Number(x >= 0), x) : NaN),
 
   re: (x) => x,
   im: (x) => (x === x ? 0 : NaN),
   conj: (x) => x,
-  arg: (x) => (x < 0 ? Math.PI : x >= 0 ? 0 : NaN)
+  arg: (x) => (chose(x < 0, x) ? Math.PI : x >= 0 ? 0 : NaN)
 };
