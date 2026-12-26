@@ -12,9 +12,11 @@ import './app.css';
 import { mount } from 'svelte';
 import './lib/objects';
 import { keepOffline } from './lib/offline';
+import { attachGlobalApi } from './lib/plugins/registry';
 import { mendLeaving } from './lib/ui/leaving';
 import App from './App.svelte';
 
+attachGlobalApi();
 if (import.meta.env.DEV) void import('./lib/dev').then((dev) => Object.assign(window, dev));
 else keepOffline();
 

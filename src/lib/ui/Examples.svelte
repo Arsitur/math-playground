@@ -18,7 +18,15 @@ one opens it as a new board.
   type Shelf = { title: string; examples: readonly Example[] };
   /** Null until they have arrived. */
   let shelves = $state.raw<readonly Shelf[] | null>(null);
-  onMount(() => void attempt(async () => (shelves = (await import('../examples')).SHELVES)));
+  onMount(() => {
+    let stop: (() => void) | undefined;
+    void attempt(async () => {
+      const mod = await import('../examples');
+      shelves = mod.allShelves();
+      stop = mod.onShelvesChange(() => (shelves = mod.allShelves()));
+    });
+    return () => stop?.();
+  });
 
   const found = $derived.by(() => {
     if (!shelves || !query.trim()) return shelves ?? [];
