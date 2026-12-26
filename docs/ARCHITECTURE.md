@@ -142,6 +142,9 @@ This is the rule everything here is measured by. Better "I cannot tell" than a w
 - **Second opinions.** Short cuts are only taken when something independent agrees: a pattern in the
   terms of a sum with what the terms do far away (`ahead.ts`), an exact form with the number, a
   formula with a few values. `tests/unit/eval/second-opinion.test.ts` does the same from outside.
+- **Too large is not infinite** (`eval/endless.ts`, `num/large.ts`). The numbers of a computer end at
+  10³⁰⁸. What is beyond is written and compared by its logarithm. ∞ is only said where something
+  really has no end.
 - **What cannot be seen is said** (`draw/sight.ts`): outside of the window, thinner than a pixel,
   hidden behind something, or drawn only in part.
 
@@ -207,15 +210,16 @@ write `xs.map(f)` with one of these functions: the index becomes a second number
   things without covering others.
 - `plane.ts` and `pieces.ts` turn views into something that can be painted at any zoom.
 - A space is made without a graphics card (`space/model.ts`, `solid.ts`, `drape.ts`, tested in Node)
-  and painted by three.js (`space/card/`), in one canvas that all spaces of the board share.
+  and painted by three.js (`space/card/`). All spaces share one renderer, because a browser allows
+  only a few, and each gets its picture on a canvas of its own.
 - Planes can share an axis or a scale (`plane/ties.ts`): that is how graphs stay proportional.
 
 ## The trail (`trail/`)
 
-Threads say what came from what; dragging out of a line makes one by itself. A branch is a copy to
-try something else, with a note of what is different. *How did I get here* follows threads, the use
-of names and the log back to the beginning. The strip at the bottom plays the whole board from its
-log. *All ideas* lists everything by idea.
+Threads say what came from what; showing a line on a plane or in anything else makes one by itself
+(`objects/show.ts`). A branch is a copy to try something else, with a note of what is different.
+*How did I get here* follows threads, the use of names and the log back to the beginning. The strip
+at the bottom plays the whole board from its log. *All ideas* lists everything by idea.
 
 ## Examples (`examples/`)
 

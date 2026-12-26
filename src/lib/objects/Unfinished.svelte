@@ -22,7 +22,7 @@ Below it when there is no free corner.
   });
 </script>
 
-{#if what && (what !== 'soon' || isLate)}<p class:below={isBelow}>{WORDS[what]}</p>{/if}
+{#if what && (what !== 'soon' || isLate)}<p class={{ below: isBelow }}>{WORDS[what]}</p>{/if}
 
 <style>
   p {
