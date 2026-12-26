@@ -1,6 +1,6 @@
 import { num, walk, type CmpOp, type Node } from '../ast';
 import { certain, simplify, substitute } from '../cas';
-import { bothSides, isMet } from '../discover';
+import { ABOUT, bothSides, isMet } from '../discover';
 import { formatNumber } from '../format';
 import { largeIn, largeOf, writeLarge, type Large } from '../num/large';
 import { isList, type Value } from '../value';
@@ -74,7 +74,8 @@ function betweenLists(op: CmpOp, sides: readonly Value[]): Verdict | undefined {
   if (sides.some((side) => isList(side) && side.items.length !== n)) return undefined;
   const pairs = Array.from({ length: n }, (_, i) => sides.map((side) => (isList(side) ? side.items[i] : side)));
   const known = pairs.filter(([a, b]) => !areTooLarge(a, b));
-  if (known.length === n || !known.length) return undefined;
+  if (known.length === n) return undefined;
+  if (!known.length) return { is: 'unknown', say: 'all of them are too large or not defined' };
   const wrong = pairs.findIndex(([a, b]) => !areTooLarge(a, b) && !isMet(op, a, b));
   if (wrong < 0) return { is: 'true', by: 'value', say: asFarAsKnown(n - known.length, n) };
   const [a, b] = pairs[wrong];
@@ -94,8 +95,6 @@ export const areTooLarge = (a: Value, b: Value): boolean => a === b && isInfinit
 
 /** Rounding of a logarithm, as a part of it. */
 const ROUNDED = 1e-14;
-/** `≈` */
-const ABOUT = 0.01;
 
 /**
  * `200! < 2^2000`: the k-th sign of a claim, between numbers that are too large. Undefined when

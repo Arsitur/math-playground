@@ -31,6 +31,7 @@ describe('too large, and compared all the same', () => {
     [r`e^{800}<e^{900}<e^{850}`, 'second sign: false: 7.328814 × 10³⁹⁰ is larger than 1.413545 × 10³⁶⁹'],
     [r`n=\left[4,5...2000\right]@n!>2^n`, 'true for 1 020 of 1 997, the others are too large or not defined'],
     [r`n=4\to2000@n!>2^n`, 'true for 1 020 of 1 997, the others are too large or not defined'],
+    [r`\left[10^{400},10^{401}\right]=\left[10^{401},10^{400}\right]`, 'all of them are too large or not defined'],
     // what really has no end is another matter
     [r`10^{400}<\infty`, 'true'],
     [r`10^{400}=\infty`, 'false'],

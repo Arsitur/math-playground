@@ -54,11 +54,12 @@ function softmax(a: Args): Value {
   return inPlaceOf(v, softmaxOf(a.entries(0), T));
 }
 
-function argmax(a: Args): Value {
+/** The place of the largest entry, or the smallest. In a matrix, of every row. */
+const placeOf = (sign: 1 | -1) => (a: Args): Value => {
   const [v] = a.all;
-  const at = (xs: readonly number[]) => (xs.length ? chose(furthest(xs, 1) + 1) || NaN : NaN);
+  const at = (xs: readonly number[]) => (xs.length ? chose(furthest(xs, sign) + 1) || NaN : NaN);
   return isMatrix(v) ? list(rowsOf(v).map(at)) : at(a.entries(0));
-}
+};
 
 function onehot(a: Args): Value {
   const n = a.whole(1);
@@ -112,7 +113,7 @@ const crossentropy = (a: Args): Value =>
 export const learning: Table = {
   // a list of temperatures gives one answer for each of them
   ...memberwise({ softmax }, (v, i) => i === 0 && numbersStay(v, i)),
-  ...memberwise({ argmax, entropy, crossentropy, similarity }, numbersStay),
+  ...memberwise({ argmax: placeOf(1), argmin: placeOf(-1), entropy, crossentropy, similarity }, numbersStay),
   ...memberwise({ onehot }),
   mse
 };

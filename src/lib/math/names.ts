@@ -179,6 +179,7 @@ export const NAMES: readonly Name[] = [
   row('learning', 'each', 'step', 1, 'step(x)', '0 below zero, 1 from zero on'),
   row('learning', 'whole', 'softmax', [1, 2], 'softmax(v, T)', 'scores to probabilities, at temperature T'),
   row('learning', 'whole', 'argmax', 1, 'argmax(v)', 'position of the largest entry'),
+  row('learning', 'whole', 'argmin', 1, 'argmin(v)', 'position of the smallest entry'),
   row('learning', 'whole', 'onehot', 2, 'onehot(i, n)', '1 at place i, 0 elsewhere'),
   row('learning', 'whole', 'entropy', 1, 'entropy(p)', 'uncertainty of p, in bits'),
   row('learning', 'whole', 'crossentropy', 2, 'crossentropy(p, q)', 'surprise at p when expecting q, in bits'),

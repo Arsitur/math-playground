@@ -34,7 +34,7 @@ export const isLikeMatrix = (name: string): boolean => /^[A-SU-Z]$/.test(name);
 export const isLikeVector = (name: string): boolean => /^[abpqru-z](_\w+)?$/.test(name);
 
 const RESULTS: readonly (readonly [Kind, string])[] = [
-  ['number', 'dot norm det trace rank area length argmax entropy crossentropy similarity mse angle'],
+  ['number', 'dot norm det trace rank area length argmax argmin entropy crossentropy similarity mse angle'],
   ['vector', 'unit proj row column solve softmax onehot center point'],
   ['matrix', 'inv transpose rref identity rotation diag outer eigenvectors'],
   ['list', 'sort reverse hist shuffle eigenvalues kernel svd']

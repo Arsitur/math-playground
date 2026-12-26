@@ -1,6 +1,6 @@
 /** Finding out what numbers and equations have to say. */
 
-export { differences, isUndefined } from './claim';
+export { ABOUT, differences, isUndefined } from './claim';
 export { isQuick, judge, type Claim } from './judge';
 export { bothSides, isMet } from './known';
 export { pattern } from './pattern';

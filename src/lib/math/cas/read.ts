@@ -73,7 +73,7 @@ export function fromNum(n: Num): Ex {
 
 /** Functions of vectors and matrices that come back with a single number. */
 const TO_NUMBER = new Set([
-  'dot', 'norm', 'det', 'trace', 'rank', 'zeta', 'area', 'length', 'argmax', 'entropy',
+  'dot', 'norm', 'det', 'trace', 'rank', 'zeta', 'area', 'length', 'argmax', 'argmin', 'entropy',
   'crossentropy', 'similarity', 'mse'
 ]);
 
