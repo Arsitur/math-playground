@@ -4,14 +4,16 @@ less used parts move into the colour button and into the plus menu, so that it a
 -->
 <script lang="ts">
   import Plus from '@lucide/svelte/icons/plus';
+  import SelectBox from '@lucide/svelte/icons/square-dashed-mouse-pointer';
   import { MediaQuery } from 'svelte/reactivity';
   import { board } from '../board/current.svelte';
   import type { ToolName } from '../board/store.svelte';
   import { allKinds } from '../objects/registry';
+  import { prefs } from '../theme/prefs.svelte';
   import { currentColor, MORE, pickColor, SIZES } from './actions';
   import ColorDots from './ColorDots.svelte';
   import { allCommands, findCommand, keysOf, possible, run, type Command } from './commands';
-  import IconButton from './IconButton.svelte';
+  import { isIPad } from './keys';
   import Menu, { type MenuItem } from './Menu.svelte';
   import Popover from './Popover.svelte';
   import SizeDots from './SizeDots.svelte';
@@ -44,9 +46,13 @@ less used parts move into the colour button and into the plus menu, so that it a
   const LEAST = ['tool.hand', 'tool.plane', 'tool.marker', 'tool.text'];
 
   const coarse = new MediaQuery('pointer: coarse');
+  const ipad = isIPad();
   let screen = $state(innerWidth);
 
   const known = $derived(new Set(allCommands().map((c) => c.id)));
+  const activeColors = $derived(prefs.colorOrder.slice(0, prefs.toolbarColorCount));
+  const showColors = $derived(prefs.showToolbarColors && activeColors.length > 0);
+  const hiddenToolSet = $derived(new Set(prefs.hiddenTools));
   const pen = $derived(
     board.tool === 'pen' ? 'pen' : board.tool === 'marker' ? 'marker' : null
   );
@@ -58,7 +64,9 @@ less used parts move into the colour button and into the plus menu, so that it a
     const dot = coarse.current ? 36 : 26;
     const line = 13;
     const room = screen - 24;
-    const groups = GROUPS.map((g) => g.filter((id) => known.has(id))).filter((g) => g.length > 0);
+    const groups = GROUPS.map((g) =>
+      g.filter((id) => known.has(id) && !hiddenToolSet.has(id) && !(ipad && id === 'tool.hand'))
+    ).filter((g) => g.length > 0);
     const count = groups.reduce((n, g) => n + g.length, 0) + 1;
     const tools = 14 + count * button + groups.length * line;
     // decided as if a pen were in use: nothing may fold away the moment one is picked up
@@ -66,15 +74,16 @@ less used parts move into the colour button and into the plus menu, so that it a
     const grown = sizes.length > 0 ? line + sizes.length * dot : 0;
     /** The sizes grow out of the right end, so that the tools stay under the pointer. */
     const wide = (colors: boolean) => {
-      const width = tools + (colors ? 10 * dot : button);
+      const colorWidth = showColors ? (colors ? activeColors.length * dot : button) : 0;
+      const width = tools + colorWidth;
       if (width + most > room) return null;
       const shift = Math.min(grown, room - width - grown) / 2;
-      return { groups, colors, sizes: true, tight: false, shift };
+      return { groups, colors: showColors && colors, sizes: true, tight: false, shift };
     };
     const whole = wide(true) ?? wide(false);
     if (whole) return whole;
 
-    let over = 14 + (count + 1) * button - room;
+    let over = 14 + (count + (showColors ? 1 : 0)) * button - room;
     const hidden = new Set<string>();
     for (const id of LEAST) {
       if (over <= 0) break;
@@ -128,7 +137,7 @@ less used parts move into the colour button and into the plus menu, so that it a
     <div class="group">
       {#each group as id (id)}
         {const command = $derived(findCommand(id)!)}
-        {const Icon = $derived(command.icon!)}
+        {const Icon = $derived(ipad && id === 'tool.select' ? SelectBox : command.icon!)}
         <button
           type="button"
           class={['tool', { on: board.tool === toolOf(id) }]}
@@ -149,12 +158,12 @@ less used parts move into the colour button and into the plus menu, so that it a
       {/each}
       {#if i === layout.groups.length - 1}{@render plusButton()}{/if}
     </div>
-    {#if !layout.tight}<span class="line"></span>{/if}
+    {#if !layout.tight && (showColors || i < layout.groups.length - 1)}<span class="line"></span>{/if}
   {/each}
 
-  {#if layout.colors}
-    <ColorDots value={color} onpick={pickColor} />
-  {:else}
+  {#if showColors && layout.colors}
+    <ColorDots colors={activeColors} value={color} onpick={pickColor} />
+  {:else if showColors}
     <button
       type="button"
       class="tool"
@@ -205,11 +214,12 @@ less used parts move into the colour button and into the plus menu, so that it a
   />
 {/if}
 
-{#if colorsOpen && dot}
+{#if colorsOpen && dot && showColors}
   <Popover anchor={dot} side="top" align="center" label="Colour" onclose={() => (colorsOpen = false)}>
     <div class="choices">
       <ColorDots
         wrap
+        colors={activeColors}
         value={color}
         onpick={(c) => {
           pickColor(c);

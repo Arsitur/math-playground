@@ -20,7 +20,7 @@ export async function openExample(id: string): Promise<void> {
   if (!example) throw new Error('There is no such example.');
   const mine = newId();
   started.set({ board: mine, example: id });
-  await newBoard(example.title, { id: mine, objects: drawn(example) });
+  await newBoard(example.title, { id: mine, objects: drawn(example), sandbox: true });
   if (board.id !== mine) return;
   const { camera } = board;
   camera.place(beginning());

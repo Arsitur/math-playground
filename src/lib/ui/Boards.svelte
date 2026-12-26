@@ -7,12 +7,15 @@
   import Copy from '@lucide/svelte/icons/copy-plus';
   import Download from '@lucide/svelte/icons/download';
   import More from '@lucide/svelte/icons/ellipsis';
+  import FolderInput from '@lucide/svelte/icons/folder-input';
   import Pencil from '@lucide/svelte/icons/pencil';
+  import Shapes from '@lucide/svelte/icons/shapes';
   import Trash from '@lucide/svelte/icons/trash-2';
   import { onMount, tick } from 'svelte';
   import { board, keeper } from '../board/current.svelte';
   import { duplicateBoard, listBoards, renameBoard } from '../board/library';
   import type { Card } from '../board/persist';
+  import { saveBoardAsExample } from '../examples/user';
   import { attempt, saveAsFile, showBoard } from './actions';
   import { ago } from './ago';
   import BoardSketch from './BoardSketch.svelte';
@@ -20,6 +23,7 @@
   import IconButton from './IconButton.svelte';
   import Menu, { type MenuItem } from './Menu.svelte';
   import { shell } from './shell.svelte';
+  import { toast } from './toasts.svelte';
 
   let { query }: { query: string } = $props();
 
@@ -82,6 +86,27 @@
       label: 'Duplicate',
       icon: Copy,
       run: () => void attempt(() => duplicateBoard(card.id)).then(read)
+    },
+    {
+      label: 'Copy to Examples',
+      icon: Shapes,
+      run: () =>
+        void attempt(async () => {
+          const id = await saveBoardAsExample(card.id);
+          if (id) toast(`Copied "${card.name}" to My examples.`);
+        })
+    },
+    {
+      label: 'Move to Examples',
+      icon: FolderInput,
+      run: () =>
+        void attempt(async () => {
+          const id = await saveBoardAsExample(card.id, { removeBoard: true });
+          if (id) {
+            toast(`Moved "${card.name}" to My examples.`);
+            await read();
+          }
+        })
     },
     { label: 'Export', icon: Download, run: () => void attempt(() => saveAsFile(card.id)) },
     'line',

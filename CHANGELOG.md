@@ -2,6 +2,23 @@
 
 All notable changes to **Math Playground** are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.0-beta.3] — 2026-12-27
+
+### Added
+- **Built-in PC ↔ iPad Wi-Fi Sync & universal pairing:** desktop app includes a zero-config LAN server (`Enable Wi-Fi sync` in Settings → Save & iPad) with a live QR code matching your real local IP — works for everyone, not hardcoded to one repo! Connected iPads auto-sync bidirectionally every 5s.
+- **Customizable bottom toolbar:** default 5 colors, drag-to-reorder color list (with touch `↑`/`↓` arrows for iPad), max toolbar color count (`1–10`), show/hide color strip toggle, and per-tool visibility toggles in Settings → Canvas & toolbar.
+- **Settings auto-save feedback:** calm `Saved` pill confirms every change saves instantly (no Save button required).
+- **AI diagram paste prompt card:** Settings → General explains how to ask any AI for diagrams and paste with `Ctrl+V`, with a 1-click **Copy AI prompt** button.
+- **Examples sandbox & Board ↔ Examples transfer:** opening any example stays ephemeral (never clutters **Boards**) with a quiet **Save copy** button; copy or move boards into **My examples**, or duplicate/move examples back to **Boards**.
+- **Fullscreen button** in browser mode (top-right bar), with **Settings** moved cleanly to the very last position and dark/light toggle removed from the top bar.
+- **Disk backup delay** (`1s` / `3s` / `5s` / `10s`) in Settings → Save & iPad; silent browser IndexedDB saves (no `Saving…` flicker).
+- **Future roadmap** documented in `docs/ROADMAP.md` (native iPadOS build, lasso-to-diagram OCR, optional board categories).
+
+### Fixed
+- **iPad touch & palm rejection:** 1-finger pan and 2-finger zoom work from second zero on iPad; resting palms no longer block 2-finger tap Undo / 3-finger Redo / pinch-zoom; smoother pinch lock-in.
+- **Pen brush & scribble fidelity:** raised light-pressure floor and gentle smoothing so thin Apple Pencil brushes no longer look pixelated/beaded; zoomed-out dense scribbles keep their exact shape.
+- **Empty board hint:** removed calculus-only `dx = 0.001` prompt; clean universal hint on PC and minimal links only on iPad.
+
 ## [0.1.0-beta.2] — 2026-12-27
 
 ### Added

@@ -74,17 +74,35 @@ export const THEME_PRESETS: readonly ThemePreset[] = [
   }
 ];
 
+export const DEFAULT_COLOR_ORDER: readonly Color[] = [
+  'ink',
+  'blue',
+  'teal',
+  'green',
+  'orange',
+  'red',
+  'yellow',
+  'pink',
+  'purple',
+  'gray'
+];
+
 export interface PrefsState {
   themeMode: ThemeMode;
   preset: string;
   accent: string | null;
   paper: string | null;
   palette: Partial<Record<Color, string>>;
+  colorOrder: Color[];
+  toolbarColorCount: number;
+  showToolbarColors: boolean;
+  hiddenTools: string[];
   canvasGrid: CanvasGrid;
   defaultFont: NoteFont;
   defaultNoteSize: number;
   snapGuides: boolean;
   toolbarIdleMs: number;
+  diskSyncDelayMs: number;
 }
 
 const KEY = 'math-playground:prefs:v1';
@@ -95,16 +113,38 @@ export const DEFAULT_PREFS: PrefsState = {
   accent: null,
   paper: null,
   palette: {},
+  colorOrder: [...DEFAULT_COLOR_ORDER],
+  toolbarColorCount: 5,
+  showToolbarColors: true,
+  hiddenTools: [],
   canvasGrid: 'dots',
   defaultFont: 'serif',
   defaultNoteSize: 22,
   snapGuides: true,
-  toolbarIdleMs: 1500
+  toolbarIdleMs: 1500,
+  diskSyncDelayMs: 3000
 };
+
+function normalizeColorOrder(raw: unknown): Color[] {
+  const seen = new Set<Color>();
+  const out: Color[] = [];
+  if (Array.isArray(raw)) {
+    for (const item of raw) {
+      if (COLORS.includes(item as Color) && !seen.has(item as Color)) {
+        seen.add(item as Color);
+        out.push(item as Color);
+      }
+    }
+  }
+  for (const c of DEFAULT_COLOR_ORDER) {
+    if (!seen.has(c)) out.push(c);
+  }
+  return out;
+}
 
 /** Parses stored prefs JSON safely, falling back field-by-field to defaults. */
 export function parsePrefs(raw: string | null | undefined): PrefsState {
-  if (!raw) return { ...DEFAULT_PREFS, palette: {} };
+  if (!raw) return { ...DEFAULT_PREFS, palette: {}, colorOrder: [...DEFAULT_COLOR_ORDER], hiddenTools: [] };
   try {
     const parsed = JSON.parse(raw) as Partial<PrefsState>;
     const themeMode: ThemeMode =
@@ -127,6 +167,17 @@ export function parsePrefs(raw: string | null | undefined): PrefsState {
       typeof parsed.toolbarIdleMs === 'number' && parsed.toolbarIdleMs >= 0 && parsed.toolbarIdleMs <= 10_000
         ? parsed.toolbarIdleMs
         : DEFAULT_PREFS.toolbarIdleMs;
+    const toolbarColorCount =
+      typeof parsed.toolbarColorCount === 'number' && Number.isFinite(parsed.toolbarColorCount)
+        ? Math.min(10, Math.max(1, Math.round(parsed.toolbarColorCount)))
+        : DEFAULT_PREFS.toolbarColorCount;
+    const diskSyncDelayMs =
+      typeof parsed.diskSyncDelayMs === 'number' && parsed.diskSyncDelayMs >= 500 && parsed.diskSyncDelayMs <= 30_000
+        ? parsed.diskSyncDelayMs
+        : DEFAULT_PREFS.diskSyncDelayMs;
+    const hiddenTools = Array.isArray(parsed.hiddenTools)
+      ? [...new Set(parsed.hiddenTools.filter((t): t is string => typeof t === 'string'))]
+      : [];
     const palette: Partial<Record<Color, string>> = {};
     if (parsed.palette && typeof parsed.palette === 'object') {
       for (const c of COLORS) {
@@ -142,14 +193,22 @@ export function parsePrefs(raw: string | null | undefined): PrefsState {
       accent,
       paper,
       palette,
+      colorOrder: normalizeColorOrder(parsed.colorOrder),
+      toolbarColorCount,
+      showToolbarColors:
+        typeof parsed.showToolbarColors === 'boolean'
+          ? parsed.showToolbarColors
+          : DEFAULT_PREFS.showToolbarColors,
+      hiddenTools,
       canvasGrid,
       defaultFont,
       defaultNoteSize,
       snapGuides: typeof parsed.snapGuides === 'boolean' ? parsed.snapGuides : DEFAULT_PREFS.snapGuides,
-      toolbarIdleMs
+      toolbarIdleMs,
+      diskSyncDelayMs
     };
   } catch {
-    return { ...DEFAULT_PREFS, palette: {} };
+    return { ...DEFAULT_PREFS, palette: {}, colorOrder: [...DEFAULT_COLOR_ORDER], hiddenTools: [] };
   }
 }
 
@@ -185,13 +244,21 @@ class Prefs {
   accent = $state<string | null>(null);
   paper = $state<string | null>(null);
   palette = $state<Partial<Record<Color, string>>>({});
+  colorOrder = $state<Color[]>([...DEFAULT_COLOR_ORDER]);
+  toolbarColorCount = $state<number>(5);
+  showToolbarColors = $state<boolean>(true);
+  hiddenTools = $state<string[]>([]);
   canvasGrid = $state<CanvasGrid>('dots');
   defaultFont = $state<NoteFont>('serif');
   defaultNoteSize = $state<number>(22);
   snapGuides = $state<boolean>(true);
   toolbarIdleMs = $state<number>(1500);
+  diskSyncDelayMs = $state<number>(3000);
+  /** Updated on every save so Settings can flash a quiet auto-saved indicator. */
+  savedAt = $state<number>(0);
 
   #mediaStop: (() => void) | null = null;
+  #booting = true;
 
   constructor() {
     const initial = readStored();
@@ -200,6 +267,7 @@ class Prefs {
       this.apply();
       this.#watchSystem();
     }
+    this.#booting = false;
   }
 
   #load(next: PrefsState) {
@@ -208,11 +276,16 @@ class Prefs {
     this.accent = next.accent;
     this.paper = next.paper;
     this.palette = { ...next.palette };
+    this.colorOrder = [...next.colorOrder];
+    this.toolbarColorCount = next.toolbarColorCount;
+    this.showToolbarColors = next.showToolbarColors;
+    this.hiddenTools = [...next.hiddenTools];
     this.canvasGrid = next.canvasGrid;
     this.defaultFont = next.defaultFont;
     this.defaultNoteSize = next.defaultNoteSize;
     this.snapGuides = next.snapGuides;
     this.toolbarIdleMs = next.toolbarIdleMs;
+    this.diskSyncDelayMs = next.diskSyncDelayMs;
   }
 
   #save() {
@@ -223,13 +296,19 @@ class Prefs {
         accent: this.accent,
         paper: this.paper,
         palette: { ...this.palette },
+        colorOrder: [...this.colorOrder],
+        toolbarColorCount: this.toolbarColorCount,
+        showToolbarColors: this.showToolbarColors,
+        hiddenTools: [...this.hiddenTools],
         canvasGrid: this.canvasGrid,
         defaultFont: this.defaultFont,
         defaultNoteSize: this.defaultNoteSize,
         snapGuides: this.snapGuides,
-        toolbarIdleMs: this.toolbarIdleMs
+        toolbarIdleMs: this.toolbarIdleMs,
+        diskSyncDelayMs: this.diskSyncDelayMs
       };
       localStorage.setItem(KEY, JSON.stringify(snapshot));
+      if (!this.#booting) this.savedAt = Date.now();
     } catch {
       // Ignore storage errors.
     }
@@ -331,13 +410,57 @@ class Prefs {
     this.apply();
   }
 
-  update(patch: Partial<Pick<PrefsState, 'canvasGrid' | 'defaultFont' | 'defaultNoteSize' | 'snapGuides' | 'toolbarIdleMs'>>) {
+  moveColor(fromIndex: number, toIndex: number) {
+    if (fromIndex === toIndex) return;
+    if (fromIndex < 0 || fromIndex >= this.colorOrder.length) return;
+    const clamped = Math.max(0, Math.min(this.colorOrder.length - 1, toIndex));
+    const next = [...this.colorOrder];
+    const [moved] = next.splice(fromIndex, 1);
+    next.splice(clamped, 0, moved);
+    this.colorOrder = next;
+    this.#save();
+  }
+
+  setToolbarColors(show: boolean, count?: number) {
+    this.showToolbarColors = show;
+    if (count !== undefined) {
+      this.toolbarColorCount = Math.min(10, Math.max(1, Math.round(count)));
+    }
+    this.#save();
+  }
+
+  toggleTool(id: string) {
+    const has = this.hiddenTools.includes(id);
+    this.hiddenTools = has
+      ? this.hiddenTools.filter((t) => t !== id)
+      : [...this.hiddenTools, id];
+    this.#save();
+  }
+
+  update(
+    patch: Partial<
+      Pick<
+        PrefsState,
+        | 'canvasGrid'
+        | 'defaultFont'
+        | 'defaultNoteSize'
+        | 'snapGuides'
+        | 'toolbarIdleMs'
+        | 'diskSyncDelayMs'
+      >
+    >
+  ) {
     Object.assign(this, patch);
     this.#save();
   }
 
   resetAll() {
-    this.#load({ ...DEFAULT_PREFS, palette: {} });
+    this.#load({
+      ...DEFAULT_PREFS,
+      palette: {},
+      colorOrder: [...DEFAULT_COLOR_ORDER],
+      hiddenTools: []
+    });
     this.apply();
   }
 }

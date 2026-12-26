@@ -48,9 +48,8 @@ export class InkBuilder {
       return;
     }
     const [px, py, pp] = [pts[n - 3], pts[n - 2], pts[n - 1]];
-    // a pencil is steady and precise, a mouse jumps from pixel to pixel, and on a line as wide as
-    // that of the marker every jump shows twice
-    const follow = this.pressed ? 0.8 : this.pen === 'pen' ? 0.55 : 0.4;
+    // Gently smooth raw stylus micro-jitter while keeping strokes responsive.
+    const follow = this.pressed ? 0.68 : this.pen === 'pen' ? 0.55 : 0.4;
     const nx = px + (x - px) * follow;
     const ny = py + (y - py) * follow;
     const step = Math.hypot(nx - px, ny - py);
@@ -110,8 +109,8 @@ function squared(pts: readonly number[], size: number): number[] {
 /** Made-up pressure starts low, or every stroke would begin with a blob. */
 const START = 0.32;
 
-/** Light pressure should still leave a visible line, and full pressure is hard to keep up. */
-const soften = (p: number): number => Math.min(1, 0.12 + Math.sqrt(Math.max(p, 0)) * 0.88);
+/** Raise light pressure slightly so thin Apple Pencil brushes stay crisp instead of beaded. */
+const soften = (p: number): number => Math.min(1, 0.26 + Math.sqrt(Math.max(p, 0)) * 0.74);
 
 /** Makes the box, moves the points into it, and drops digits nobody can see. */
 export function inkFrom(

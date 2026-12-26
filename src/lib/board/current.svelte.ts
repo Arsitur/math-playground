@@ -47,11 +47,11 @@ export async function openBoard(id: string): Promise<void> {
 /** Starts a board, opens it, and returns its id. Empty, unless there are `objects` to begin with. */
 export async function newBoard(
   name?: string,
-  { id = newId(), objects }: { id?: string; objects?: BoardObject[] } = {}
+  { id = newId(), objects, sandbox = false }: { id?: string; objects?: BoardObject[]; sandbox?: boolean } = {}
 ): Promise<string> {
   const turn = ++asked;
   await leaveSafely();
-  if (turn === asked) start(id, name, objects);
+  if (turn === asked) start(id, name, objects, sandbox);
   return id;
 }
 
@@ -63,11 +63,11 @@ async function leaveSafely(): Promise<void> {
   }
 }
 
-/** Nothing of it is stored until something happens on it. */
-function start(id: string, name = 'Untitled', objects: BoardObject[] = []): void {
+/** Nothing of it is stored until something happens on it (or never, in sandbox mode). */
+function start(id: string, name = 'Untitled', objects: BoardObject[] = [], sandbox = false): void {
   const now = Date.now();
   const { w, h } = board.camera.screen;
   // the origin starts in the middle of the screen
   const camera = { x: Math.round(-w / 2), y: Math.round(-h / 2), z: 1 };
-  keeper.start({ v: 1, id, name, made: now, changed: now, objects, camera });
+  keeper.start({ v: 1, id, name, made: now, changed: now, objects, camera }, { sandbox });
 }

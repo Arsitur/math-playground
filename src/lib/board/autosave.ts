@@ -1,4 +1,5 @@
 import { get, set } from 'idb-keyval';
+import { prefs } from '../theme/prefs.svelte';
 import { Cell } from './cell';
 import { exportBoard, importBoards, listBoards } from './library';
 
@@ -250,10 +251,31 @@ const queuedSync = createSyncQueue(async (id) => {
   }
 });
 
-/** Mirrors a saved board to disk (no-op when no disk backend is configured). */
+const pendingTimers = new Map<string, ReturnType<typeof setTimeout>>();
+
+/** Mirrors a saved board to disk after a calm debounce delay (`prefs.diskSyncDelayMs`). */
 export async function syncBoardToDisk(id: string): Promise<void> {
   if (!activeBackend) return;
-  await queuedSync(id);
+  const old = pendingTimers.get(id);
+  if (old) clearTimeout(old);
+  const delay = prefs.diskSyncDelayMs ?? 3000;
+  pendingTimers.set(
+    id,
+    setTimeout(() => {
+      pendingTimers.delete(id);
+      void queuedSync(id);
+    }, delay)
+  );
+}
+
+/** Immediately writes any debounced board backups (called when hiding/closing the app). */
+export function flushDiskSync(): void {
+  if (!activeBackend) return;
+  for (const [id, timer] of pendingTimers) {
+    clearTimeout(timer);
+    pendingTimers.delete(id);
+    void queuedSync(id);
+  }
 }
 
 /** Deletes a board's mirrored `.board.json` file from disk. */

@@ -1,7 +1,9 @@
+mod sync_server;
+
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use tauri::Manager;
+use tauri::{Manager, State};
 
 const MAX_BOARD_BYTES: u64 = 50 * 1024 * 1024;
 
@@ -138,16 +140,39 @@ fn autosave_open_folder(dir: String) -> Result<(), String> {
     Ok(())
 }
 
+#[tauri::command]
+fn sync_server_start(
+    app: tauri::AppHandle,
+    state: State<'_, sync_server::SyncState>,
+    dir: String,
+) -> Result<sync_server::SyncServerInfo, String> {
+    sync_server::start(app, &state, dir)
+}
+
+#[tauri::command]
+fn sync_server_stop(state: State<'_, sync_server::SyncState>) {
+    sync_server::stop(&state);
+}
+
+#[tauri::command]
+fn sync_server_status(state: State<'_, sync_server::SyncState>) -> sync_server::SyncServerInfo {
+    sync_server::status(&state)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
+        .manage(sync_server::SyncState::default())
         .invoke_handler(tauri::generate_handler![
             autosave_default_dir,
             autosave_write,
             autosave_delete,
             autosave_read_all,
-            autosave_open_folder
+            autosave_open_folder,
+            sync_server_start,
+            sync_server_stop,
+            sync_server_status
         ])
         .run(tauri::generate_context!())
         .expect("error while running Math Playground");

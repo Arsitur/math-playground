@@ -1,4 +1,5 @@
 import type { Desk } from './desk';
+import { isIPad } from '../ui/keys';
 import { ZOOM_MAX, ZOOM_MIN } from './camera.svelte';
 import { Cell } from './cell';
 import { clamp, distance } from './geometry';
@@ -32,9 +33,9 @@ const LONG = 500;
 /** Fingers that come and go within this time are a tap (ms). */
 const TAP = 280;
 /** Touches this soon after the pencil are the hand that holds it (ms). */
-const PALM = 400;
+const PALM = 160;
 /** Contacts larger than this are not a fingertip, in CSS pixels. */
-const FAT = 72;
+const FAT = 58;
 
 type Role =
   /** Drives the active tool. */
@@ -58,6 +59,8 @@ interface Contact {
   moved: boolean;
   /** What it came down on. */
   target: EventTarget | null;
+  /** Ignored palm contact so it never blocks two-finger undo / pinch. */
+  palm?: boolean;
 }
 
 export interface InputHooks {
@@ -116,9 +119,9 @@ export class Input {
     readonly hooks: InputHooks
   ) {
     try {
-      this.#pencil = localStorage.getItem(PENCIL_KEY) === '1';
+      this.#pencil = isIPad() || localStorage.getItem(PENCIL_KEY) === '1';
     } catch {
-      // storage is off: the pencil is noticed again when it is used
+      this.#pencil = isIPad();
     }
     const { signal } = this.#stop;
     const on = <K extends keyof HTMLElementEventMap>(
@@ -235,7 +238,9 @@ export class Input {
       this.#dropPalms(now);
     }
     if (kind === 'touch' && this.#isPalm(e, now)) {
-      this.#contacts.set(e.pointerId, contact(e, kind, 'ignored', at, now));
+      const palm = contact(e, kind, 'ignored', at, now);
+      palm.palm = true;
+      this.#contacts.set(e.pointerId, palm);
       return;
     }
 
@@ -344,7 +349,7 @@ export class Input {
         if (this.#trail.length > 8) this.#trail.shift();
       }
     } else if (c.role === 'pinch') {
-      if (c.moved) this.#beginPinch();
+      if (c.moved || this.#pinchMoved()) this.#beginPinch();
       // the two fingers are heard one after the other, but only make sense together
       this.#pinched = true;
       this.desk.ask();
@@ -507,6 +512,7 @@ export class Input {
       if (now - c.since < PALM && c.role !== 'ignored') recent = true;
       if (c.role === 'tool') this.#cancelTool();
       c.role = 'ignored';
+      c.palm = true;
     }
     if (recent && this.#trail.length > 0) {
       const from = this.#trail[0].at;
@@ -522,7 +528,19 @@ export class Input {
   // ——— two fingers ———
 
   #fingers(): Contact[] {
-    return [...this.#contacts.values()].filter((c) => c.kind === 'touch');
+    return [...this.#contacts.values()].filter((c) => c.kind === 'touch' && !c.palm);
+  }
+
+  #pinchMoved(): boolean {
+    const pinch = this.#pinch;
+    if (!pinch || pinch.far) return false;
+    const [a, b] = pinch.ids.map((id) => this.#contacts.get(id));
+    if (!a || !b) return false;
+    return (
+      Math.abs(distance(a.now, b.now) - pinch.apart) > 4 ||
+      distance(a.now, a.start) > 4 ||
+      distance(b.now, b.start) > 4
+    );
   }
 
   #startPinch(a: Contact, b: Contact): void {

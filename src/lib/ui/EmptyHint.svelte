@@ -1,11 +1,12 @@
-<!-- @component One quiet line on a board with nothing on it yet, and the way to the examples. -->
+<!-- @component Minimal starting hint on an empty board (no calculus-only prompt, clean on iPad). -->
 <script lang="ts">
-  import { MediaQuery } from 'svelte/reactivity';
   import { board } from '../board/current.svelte';
   import { surface } from '../board/surface';
   import { linkTo } from './address';
+  import { run } from './commands';
+  import { isIPad, written } from './keys';
 
-  const coarse = new MediaQuery('pointer: coarse');
+  const ipad = isIPad();
   const empty = $derived(
     board.loaded && board.order.length === 0 && board.past === null && !surface()?.dragging
   );
@@ -13,13 +14,17 @@
 
 {#if empty}
   <div>
-    <p>
-      {coarse.current ? 'Double-tap' : 'Double-click'} anywhere and write <span>dx = 0.001</span>
-    </p>
+    {#if !ipad}
+      <p>Write, sketch, or paste an AI diagram with <span>{written('mod+v')}</span></p>
+    {/if}
     <div class="links">
       <a href={linkTo({ k: 'example', id: 'quick-tour' })}>60-second tour</a>
       <span class="sep">·</span>
       <a href={linkTo({ k: 'examples' })}>browse examples</a>
+      {#if !ipad}
+        <span class="sep">·</span>
+        <button type="button" onclick={() => run('settings')}>paste AI diagram</button>
+      {/if}
     </div>
   </div>
 {/if}
@@ -34,7 +39,7 @@
     justify-items: center;
     padding: 0 32px;
     color: var(--faint);
-    font: 500 24px/1.6 var(--font-board);
+    font: 500 22px/1.6 var(--font-board);
     text-align: center;
     pointer-events: none;
     user-select: none;
@@ -45,38 +50,47 @@
   p {
     display: flex;
     flex-wrap: wrap;
-    gap: 0 0.45em;
+    gap: 0 0.4em;
     justify-content: center;
-    margin: 0;
+    margin: 0 0 2px;
     text-wrap: balance;
   }
 
-  a {
-    padding: 4px 12px;
+  a,
+  button {
+    padding: 4px 10px;
+    border: 0;
     border-radius: var(--r-s);
+    background: none;
     color: inherit;
-    font-size: 17px;
+    font: 500 16px/1.4 var(--font-board);
     text-decoration: none;
     pointer-events: auto;
+    cursor: pointer;
   }
 
   @media (hover: hover) {
-    a:hover {
+    a:hover,
+    button:hover {
       color: var(--ink);
     }
   }
 
   @media (pointer: coarse) {
-    a {
-      padding: 9px 16px;
+    a,
+    button {
+      padding: 9px 14px;
+      font-size: 18px;
     }
   }
 
   .links {
     position: static;
     display: flex;
-    gap: 4px;
+    flex-wrap: wrap;
+    gap: 2px;
     align-items: center;
+    justify-content: center;
     padding: 0;
   }
 

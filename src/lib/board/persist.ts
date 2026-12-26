@@ -118,6 +118,7 @@ export interface Surroundings {
 export class Keeper {
   readonly #status = new Cell<Status>('saved');
   readonly #untouched = new Cell(false);
+  readonly #sandbox = new Cell(false);
   readonly #problem = new Cell<string | null>(null);
   readonly #vault: Vault;
   readonly #notes: Surroundings['notes'];
@@ -184,8 +185,22 @@ export class Keeper {
     return this.#untouched.get();
   }
 
+  /** Ephemeral example sandbox: edits stay in memory and never clutter Boards. Reactive. */
+  get sandbox(): boolean {
+    return this.#sandbox.get();
+  }
+
+  /** Promotes the current sandbox example into a real saved board inside Boards. */
+  async promoteToBoard(): Promise<boolean> {
+    if (!this.#sandbox.get()) return true;
+    this.#sandbox.set(false);
+    this.#untouched.set(false);
+    return this.#run();
+  }
+
   /** Opens a stored board. False when there is none with this id. */
   async open(id: string): Promise<boolean> {
+    this.#sandbox.set(false);
     const stored = await readStored(this.#vault, id);
     if (!stored) return false;
     this.#take(stored);
@@ -193,14 +208,16 @@ export class Keeper {
     return true;
   }
 
-  /** Starts a board that is not stored anywhere until something happens on it. */
-  start(file: BoardFile): void {
+  /** Starts a board that is not stored anywhere until something happens on it (or never, in sandbox). */
+  start(file: BoardFile, { sandbox = false }: { sandbox?: boolean } = {}): void {
     this.board.open(file);
     this.#nothingStored();
     this.#baseEdits = this.board.edits;
     this.#pictures = new Set();
+    this.#sandbox.set(sandbox);
     this.#untouched.set(true);
     this.#settle();
+    if (sandbox) return;
     const end = { objects: new Map(), order: [] };
     this.#applyRescue(file.id, { card: null, steps: [], end });
   }
@@ -218,6 +235,7 @@ export class Keeper {
 
   /** Saves what is not saved yet, now. False when that did not work. */
   async flush(): Promise<boolean> {
+    if (this.#sandbox.get()) return true;
     if (this.#running) await this.#running;
     clearTimeout(this.#timer);
     if (!this.#dirty) return true;
@@ -229,6 +247,7 @@ export class Keeper {
    * it; a copy in the browser's simple storage, which cannot be cut short, covers the rest.
    */
   hide(): void {
+    if (this.#sandbox.get()) return;
     this.board.finish();
     if (!this.#dirty) {
       this.#keepCamera();
@@ -261,7 +280,7 @@ export class Keeper {
   }
 
   #soon(): void {
-    if (!this.#dirty) return;
+    if (this.#sandbox.get() || !this.#dirty) return;
     this.#untouched.set(false);
     // while saving fails, the next try is already planned
     if (this.#status.get() === 'failed') return;
@@ -554,6 +573,7 @@ export class Keeper {
 
   /** Where the person was looking is remembered, but it is not a change to the board. */
   #keepCamera(): void {
+    if (this.#sandbox.get()) return;
     clearTimeout(this.#cameraTimer);
     const old = this.#card;
     const now = this.board.camera.now;

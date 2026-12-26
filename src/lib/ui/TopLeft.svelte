@@ -13,6 +13,7 @@
   import { besideTools } from './room';
   import { shell } from './shell.svelte';
   import { tip } from './tip.svelte';
+  import { toast } from './toasts.svelte';
 
   const narrow = new MediaQuery('max-width: 640px');
   const slim = new MediaQuery('max-width: 480px');
@@ -108,10 +109,18 @@
       {board.name || 'Untitled'}
     </button>
   {/if}
-  {#if keeper.untouched && exampleHere()}
-    <span class="example" {@attach tip('Becomes a board of yours when you change something')}>
-      Example
-    </span>
+  {#if keeper.sandbox && exampleHere()}
+    <button
+      type="button"
+      class="save-copy"
+      onclick={() =>
+        void keeper.promoteToBoard().then((ok) => {
+          if (ok) toast('Saved a copy to your Boards.');
+        })}
+      {@attach tip('Examples never clutter Boards until you save a copy')}
+    >
+      Save copy
+    </button>
   {/if}
   {#if keeper.status === 'failed'}
     <button
@@ -131,8 +140,6 @@
     >
       Backup off
     </button>
-  {:else if keeper.status === 'waiting'}
-    <span class="example">Saving…</span>
   {/if}
   <span bind:this={button}>
     <IconButton icon={More} label="Board menu" expanded={open} onclick={() => (open = !open)} />
@@ -161,11 +168,6 @@
   @media (max-width: 640px) {
     .bar {
       max-width: calc(100vw - 228px);
-    }
-
-    /* the name needs all the room there is */
-    .example {
-      display: none;
     }
   }
 
@@ -234,11 +236,22 @@
     -webkit-user-select: text;
   }
 
-  .example {
+  .save-copy {
     flex: none;
-    margin-right: 6px;
-    color: var(--faint);
-    font-size: 12.5px;
+    height: 24px;
+    margin: 0 4px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--raised);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+  }
+
+  .save-copy:hover {
+    color: var(--ink);
+    border-color: var(--line-strong);
   }
 
   .failed {

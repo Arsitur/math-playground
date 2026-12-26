@@ -21,9 +21,10 @@ export function penOutline(pts: Points, size: number, done = true): number[][] {
   for (let i = 0; i < pts.length; i += 3) input.push([pts[i], pts[i + 1], pts[i + 2]]);
   return getStroke(input, {
     size,
-    thinning: THINNING,
-    smoothing: 0.5,
-    streamline: 0,
+    // Keep thin strokes crisp and consistent rather than collapsing into beads on iPad.
+    thinning: size <= 2.5 ? 0.35 : THINNING,
+    smoothing: 0.6,
+    streamline: 0.22,
     simulatePressure: false,
     last: done
   });
@@ -79,7 +80,10 @@ function spineOf(ink: InkObject, rough: boolean): Path2D {
   const cache = rough ? roughSpines : spines;
   let path = cache.get(ink.pts);
   if (!path) {
-    path = spinePath(ink.pts, rough ? Math.max(1, Math.round(ink.pts.length / 3 / 24)) : 1);
+    // Preserve full stroke fidelity when zoomed out so dense scribbles never morph shape.
+    const count = ink.pts.length / 3;
+    const every = rough && count > 1200 ? 2 : 1;
+    path = spinePath(ink.pts, every);
     cache.set(ink.pts, path);
   }
   return path;
@@ -122,13 +126,13 @@ export function paintInk(
     return;
   }
   const width = ink.size * Math.min(sx, sy);
-  if (width < 1.6) {
-    // from far away the outline of a stroke is all noise; a thin line says the same
+  if (width < 0.9) {
+    // Only drop to the full-fidelity centerline when the stroke is genuinely sub-pixel.
     ctx.strokeStyle = color;
-    ctx.lineWidth = Math.max(ink.size * 0.8, 0.7 / Math.min(sx, sy));
+    ctx.lineWidth = Math.max(ink.size * 0.85, 0.7 / Math.min(sx, sy));
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.stroke(spineOf(ink, true));
+    ctx.stroke(spineOf(ink, false));
     return;
   }
   ctx.fillStyle = color;

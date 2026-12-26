@@ -1,23 +1,31 @@
 <!--
-@component The boards that come with the app, as cards with the formula they are about. Choosing
-one opens it as a new board.
-
-- `query`: only those that fit these words
+@component The boards that come with the app (plus user-saved examples).
+Opening an example runs in sandbox mode so it never clutters Boards; use the menu to duplicate or move.
 -->
 <script lang="ts">
+  import Copy from '@lucide/svelte/icons/copy-plus';
+  import More from '@lucide/svelte/icons/ellipsis';
+  import FolderOutput from '@lucide/svelte/icons/folder-output';
+  import Trash from '@lucide/svelte/icons/trash-2';
   import { onMount } from 'svelte';
   import type { Example } from '../examples';
   import { exampleHere } from '../examples/open';
-  import { attempt, showExample } from './actions';
+  import { deleteUserExample, duplicateExampleToBoards, isUserExampleId } from '../examples/user';
+  import { attempt, showExample, showPage } from './actions';
   import { linkTo } from './address';
   import { fuzzy, plain } from './fuzzy';
+  import IconButton from './IconButton.svelte';
   import { markup } from './math/render';
+  import Menu, { type MenuItem } from './Menu.svelte';
+  import { toast } from './toasts.svelte';
 
   let { query }: { query: string } = $props();
 
   type Shelf = { title: string; examples: readonly Example[] };
   /** Null until they have arrived. */
   let shelves = $state.raw<readonly Shelf[] | null>(null);
+  let menu = $state.raw<{ example: Example; anchor: Element } | null>(null);
+
   onMount(() => {
     let stop: (() => void) | undefined;
     void attempt(async () => {
@@ -53,6 +61,54 @@ one opens it as a new board.
     if (best) void showExample(best.id);
   }
 
+  function itemsFor(example: Example): (MenuItem | 'line')[] {
+    const custom = isUserExampleId(example.id);
+    return [
+      {
+        label: 'Duplicate to Boards',
+        icon: Copy,
+        run: () =>
+          void attempt(async () => {
+            const id = await duplicateExampleToBoards(example.id, { open: true });
+            if (id) {
+              showPage(null);
+              toast(`Copied "${example.title}" to Boards.`);
+            }
+          })
+      },
+      ...(custom
+        ? [
+            {
+              label: 'Move to Boards',
+              icon: FolderOutput,
+              run: () =>
+                void attempt(async () => {
+                  const id = await duplicateExampleToBoards(example.id, {
+                    removeExample: true,
+                    open: true
+                  });
+                  if (id) {
+                    showPage(null);
+                    toast(`Moved "${example.title}" to Boards.`);
+                  }
+                })
+            },
+            'line' as const,
+            {
+              label: 'Delete',
+              icon: Trash,
+              danger: true,
+              run: () =>
+                void attempt(async () => {
+                  await deleteUserExample(example.id);
+                  toast(`Deleted "${example.title}".`);
+                })
+            }
+          ]
+        : [])
+    ];
+  }
+
   /** Makes a formula smaller until there is room for it. */
   function fitted(card: HTMLElement) {
     const formula = card.querySelector<HTMLElement>('.formula')!;
@@ -75,21 +131,42 @@ one opens it as a new board.
   <section>
     <h2>{title}</h2>
     <ul>
-      {#each examples as { id, title, topic, about, face } (id)}
+      {#each examples as example (example.id)}
         <li>
-          <a href={linkTo({ k: 'example', id })} class={{ current: exampleHere() === id }}>
+          <a href={linkTo({ k: 'example', id: example.id })} class={{ current: exampleHere() === example.id }}>
             <span class="face" {@attach fitted}>
-              <span class="topic">{topic}</span>
-              <span class="formula">{@html markup(face, true)}</span>
+              <span class="topic">{example.topic}</span>
+              <span class="formula">{@html markup(example.face, true)}</span>
             </span>
-            <span class="title">{title}</span>
-            <span class="about">{about}</span>
           </a>
+          <div class="meta">
+            <div class="words">
+              <span class="title">{example.title}</span>
+              <span class="about">{example.about}</span>
+            </div>
+            <IconButton
+              icon={More}
+              label="More about {example.title}"
+              small
+              expanded={menu?.example.id === example.id}
+              onclick={(e) => (menu = menu ? null : { example, anchor: e.currentTarget })}
+            />
+          </div>
         </li>
       {/each}
     </ul>
   </section>
 {/each}
+
+{#if menu}
+  <Menu
+    items={itemsFor(menu.example)}
+    anchor={menu.anchor}
+    align="end"
+    label={menu.example.title}
+    onclose={() => (menu = null)}
+  />
+{/if}
 
 <style>
   .empty {
@@ -115,6 +192,10 @@ one opens it as a new board.
     margin: 0;
     padding: 0;
     list-style: none;
+  }
+
+  li {
+    position: relative;
   }
 
   a {
@@ -161,6 +242,17 @@ one opens it as a new board.
   .formula {
     font-size: 23px;
     white-space: nowrap;
+  }
+
+  .meta {
+    display: flex;
+    gap: 6px;
+    align-items: flex-start;
+  }
+
+  .words {
+    flex: 1;
+    min-width: 0;
   }
 
   .title,

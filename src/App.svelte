@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Board from './lib/board/Board.svelte';
-  import { initAutoSave, syncBoardToDisk } from './lib/board/autosave';
+  import { diskSync, flushDiskSync, initAutoSave, syncBoardToDisk } from './lib/board/autosave';
   import { board, keeper, newBoard, openBoard } from './lib/board/current.svelte';
+  import { initLanSync } from './lib/board/sync';
   import type { Point } from './lib/board/types';
   import { isTyping } from './lib/board/typing';
   import { exampleHere } from './lib/examples/open';
+  import { loadUserExamples } from './lib/examples/user';
   import { attempt, openFile, registerKinds, showBoard, showExample, showPage } from './lib/ui/actions';
   import { lastBoard, linkTo, pointAt, pointedAt, type Place } from './lib/ui/address';
   import { addPictures, listenToClipboard, pasteText } from './lib/ui/clipboard';
@@ -66,9 +68,9 @@
     if (wanted && wanted.k !== 'board') showPage(wanted.k === 'boards' ? 'boards' : 'examples');
   }
 
-  /** The board itself, whatever covers it. An example is one until somebody changes it. */
+  /** The board itself, whatever covers it. An example stays an example until saved to Boards. */
   const open = $derived.by((): Place => {
-    const example = keeper.untouched ? exampleHere() : null;
+    const example = (keeper.untouched || keeper.sandbox) ? exampleHere() : null;
     return example ? { k: 'example', id: example } : { k: 'board', id: board.id };
   });
   const here = $derived<Place>(shell.page ? { k: shell.page } : open);
@@ -108,7 +110,8 @@
   });
 
   onMount(() => {
-    void initAutoSave();
+    void initAutoSave().then(() => initLanSync(() => diskSync.folder));
+    void loadUserExamples();
     keeper.onSaved = (id) => void syncBoardToDisk(id);
     void start();
     keeper.onDeleted = () =>
@@ -130,7 +133,10 @@
   });
 
   /** The page may never come back from being hidden, above all on an iPad. */
-  const leave = () => keeper.hide();
+  const leave = () => {
+    keeper.hide();
+    flushDiskSync();
+  };
 
   let dropping = $state(false);
   /** Something of the page itself is being dragged, words in a note for example. */

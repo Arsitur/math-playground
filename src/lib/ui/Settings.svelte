@@ -1,23 +1,29 @@
 <!--
 @component Minimalist two-column Settings window (Claude / Codex / Agent Harness layout):
-General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Connect, Plugins.
+auto-saves every change immediately with a quiet Saved indicator.
 -->
 <script lang="ts">
+  import ArrowDown from '@lucide/svelte/icons/arrow-down';
+  import ArrowUp from '@lucide/svelte/icons/arrow-up';
   import Check from '@lucide/svelte/icons/check';
   import Copy from '@lucide/svelte/icons/copy';
   import Download from '@lucide/svelte/icons/download';
   import Folder from '@lucide/svelte/icons/folder';
+  import GripVertical from '@lucide/svelte/icons/grip-vertical';
   import Keyboard from '@lucide/svelte/icons/keyboard';
   import Palette from '@lucide/svelte/icons/palette';
   import Puzzle from '@lucide/svelte/icons/puzzle';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Sliders from '@lucide/svelte/icons/sliders-horizontal';
   import Smartphone from '@lucide/svelte/icons/smartphone';
   import Sparkles from '@lucide/svelte/icons/sparkles';
+  import Wifi from '@lucide/svelte/icons/wifi';
   import X from '@lucide/svelte/icons/x';
   import QRCode from 'qrcode';
   import { chooseSaveFolder, diskSync, isTauriApp, openSaveFolder } from '../board/autosave';
-  import { COLORS, type Color } from '../board/types';
+  import { lanSync, startSyncServer, stopSyncServer, syncNow } from '../board/sync';
+  import type { Color } from '../board/types';
   import { APP_VERSION, listPlugins } from '../plugins/registry';
   import {
     prefs,
@@ -31,7 +37,7 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
   import { allCommands, run } from './commands';
   import Dialog from './Dialog.svelte';
   import IconButton from './IconButton.svelte';
-  import { isIPad, onApple, shown } from './keys';
+  import { isIPad, onApple, shown, written } from './keys';
   import Segmented from './Segmented.svelte';
   import { toast } from './toasts.svelte';
 
@@ -44,10 +50,25 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
     section = initial;
   });
 
+  // Flash a calm "Saved" indicator whenever any preference changes.
+  let showSaved = $state(false);
+  let savedTimer: ReturnType<typeof setTimeout> | undefined;
+  let lastSeenSave = $state(prefs.savedAt);
+  $effect(() => {
+    const at = prefs.savedAt;
+    if (at > 0 && at !== lastSeenSave) {
+      lastSeenSave = at;
+      showSaved = true;
+      clearTimeout(savedTimer);
+      savedTimer = setTimeout(() => (showSaved = false), 1800);
+    }
+    return () => clearTimeout(savedTimer);
+  });
+
   const NAV = [
     { id: 'general', label: 'General', icon: Sliders },
     { id: 'appearance', label: 'Appearance', icon: Palette },
-    { id: 'canvas', label: 'Canvas & editor', icon: Sparkles },
+    { id: 'canvas', label: 'Canvas & toolbar', icon: Sparkles },
     { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard },
     { id: 'connect', label: 'Save & iPad', icon: Smartphone },
     { id: 'plugins', label: 'Plugins', icon: Puzzle }
@@ -85,7 +106,64 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
     { value: 2500, label: '2.5s' }
   ] as const;
 
+  const DISK_DELAYS = [
+    { value: 1000, label: '1s' },
+    { value: 3000, label: '3s' },
+    { value: 5000, label: '5s' },
+    { value: 10000, label: '10s' }
+  ] as const;
+
+  const TOGGLEABLE_TOOLS = [
+    { id: 'tool.select', label: 'Select' },
+    { id: 'tool.hand', label: 'Hand' },
+    { id: 'tool.pen', label: 'Pen' },
+    { id: 'tool.marker', label: 'Marker' },
+    { id: 'tool.eraser', label: 'Eraser' },
+    { id: 'tool.text', label: 'Text' },
+    { id: 'tool.math', label: 'Math' },
+    { id: 'tool.plane', label: 'Plane' }
+  ] as const;
+
   const ACCENT_SWATCHES = ['#58c4dd', '#1b7a99', '#5cd0b3', '#83c167', '#f0ac5f', '#e58bc9', '#b89ae0', '#fc6255'];
+
+  // AI diagram paste helper prompt.
+  const AI_PROMPT =
+    'Output a fenced math-board JSON block using format "math-playground/diagram" with items (note, plane, space, maps, table, cells, net, idea) and optional threads connecting their ids. Use { "math": "...", "id": "...", "color": "blue" } inside note content, and reference those line ids in planes with { "ref": "..." }.';
+  let copiedPrompt = $state(false);
+  async function copyAiPrompt() {
+    try {
+      await navigator.clipboard.writeText(AI_PROMPT);
+      copiedPrompt = true;
+      setTimeout(() => (copiedPrompt = false), 1500);
+    } catch {
+      toast({ text: 'Could not copy prompt automatically.', tone: 'problem' });
+    }
+  }
+
+  // Drag-and-drop color reordering (with touch ↑/↓ fallback for iPad).
+  let dragIndex = $state<number | null>(null);
+  let overIndex = $state<number | null>(null);
+
+  function onDragStart(i: number, e: DragEvent) {
+    dragIndex = i;
+    e.dataTransfer?.setData('text/plain', String(i));
+    if (e.dataTransfer) e.dataTransfer.effectAllowed = 'move';
+  }
+  function onDragOver(i: number, e: DragEvent) {
+    if (dragIndex === null) return;
+    e.preventDefault();
+    overIndex = i;
+  }
+  function onDrop(i: number, e: DragEvent) {
+    e.preventDefault();
+    if (dragIndex !== null && dragIndex !== i) prefs.moveColor(dragIndex, i);
+    dragIndex = null;
+    overIndex = null;
+  }
+  function onDragEnd() {
+    dragIndex = null;
+    overIndex = null;
+  }
 
   // Platform-aware shortcuts inside Settings.
   const apple = onApple();
@@ -112,15 +190,18 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
     return [...map];
   });
 
-  // Seamless iPad QR Connect (100% offline SVG generation).
-  const LIVE_WEB_URL = 'https://arsitur.github.io/math-playground/';
-  let qrMode = $state<'web' | 'local'>('web');
-  const localUrl = $derived(
+  // Universal iPad / Tablet QR Connect (no hardcoded personal IP).
+  const FALLBACK_WEB_URL = 'https://arsitur.github.io/math-playground/';
+  const dynamicWebUrl =
     typeof window !== 'undefined' && /^https?:/i.test(window.location.href)
       ? window.location.origin + window.location.pathname
-      : LIVE_WEB_URL
+      : FALLBACK_WEB_URL;
+
+  const qrTarget = $derived(
+    isTauriApp() && lanSync.serverRunning && lanSync.serverUrl
+      ? lanSync.serverUrl
+      : dynamicWebUrl
   );
-  const qrTarget = $derived(qrMode === 'local' ? localUrl : LIVE_WEB_URL);
   let qrSvg = $state('');
   let copiedUrl = $state(false);
 
@@ -146,6 +227,25 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
     }
   }
 
+  async function toggleLanServer() {
+    if (lanSync.serverRunning) {
+      await stopSyncServer();
+      toast('iPad Wi-Fi sync stopped.');
+    } else {
+      const dir = diskSync.folder;
+      if (!dir) {
+        toast({ text: 'Choose an auto-save folder first.', tone: 'problem' });
+        return;
+      }
+      const info = await startSyncServer(dir);
+      if (info?.running) {
+        toast(`iPad Wi-Fi sync running at ${info.url}`);
+      } else if (lanSync.error) {
+        toast({ text: lanSync.error, tone: 'problem' });
+      }
+    }
+  }
+
   function hexOf(c: Color): string {
     const v = prefs.palette[c] ?? theme.colors[c] ?? '#888888';
     return /^#[0-9a-fA-F]{6}$/.test(v) ? v : '#888888';
@@ -159,7 +259,7 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
   }
 </script>
 
-<Dialog title="Settings" width={820} bare {onclose}>
+<Dialog title="Settings" width={840} bare {onclose}>
   <div class="settings">
     <aside class="nav" aria-label="Settings sections">
       <div class="nav-title">Settings</div>
@@ -175,13 +275,19 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
         </button>
       {/each}
       <div class="nav-foot">
-        <span class="ver">v{APP_VERSION}</span>
+        <span class="ver">v{APP_VERSION} · Auto-saved</span>
       </div>
     </aside>
 
     <div class="pane">
       <header class="pane-head">
-        <h2>{NAV.find((n) => n.id === section)?.label}</h2>
+        <div class="head-left">
+          <h2>{NAV.find((n) => n.id === section)?.label}</h2>
+          <span class={['saved-pill', { show: showSaved }]} aria-live="polite">
+            <Check size={13} strokeWidth={2.2} />
+            <span>Saved</span>
+          </span>
+        </div>
         <IconButton icon={X} label="Close settings" keys="esc" small onclick={onclose} />
       </header>
 
@@ -200,6 +306,24 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
             />
           </div>
 
+          <div class="block ai-card">
+            <div class="row-label">Paste diagrams straight from your AI</div>
+            <div class="row-desc">
+              Ask Claude, ChatGPT, or Gemini to build a diagram (live math JSON, Mermaid, or SVG), copy it, and press <strong>{written('mod+v')}</strong> anywhere on the board — no drawing by hand required.
+            </div>
+            <div class="btn-row">
+              <button type="button" class="btn" onclick={() => void copyAiPrompt()}>
+                {#if copiedPrompt}
+                  <Check size={14} strokeWidth={2} />
+                  <span>Prompt copied</span>
+                {:else}
+                  <Copy size={14} strokeWidth={1.75} />
+                  <span>Copy AI prompt</span>
+                {/if}
+              </button>
+            </div>
+          </div>
+
           <div class="row">
             <div class="row-copy">
               <div class="row-label">60-second quick tour</div>
@@ -211,7 +335,7 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
           <div class="row">
             <div class="row-copy">
               <div class="row-label">Reset preferences</div>
-              <div class="row-desc">Restore theme, colors, grid, and editor defaults. Boards stay untouched.</div>
+              <div class="row-desc">Restore theme, colors, toolbar, and editor defaults. Boards stay untouched.</div>
             </div>
             <button
               type="button"
@@ -289,26 +413,105 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
             </div>
           </div>
 
+          <div class="row">
+            <div class="row-copy">
+              <div class="row-label">Toolbar colors</div>
+              <div class="row-desc">Show or hide the color strip, and choose how many appear (1–10).</div>
+            </div>
+            <div class="color-controls">
+              <Segmented
+                label="Show toolbar colors"
+                options={[
+                  { value: 'show', label: 'Show' },
+                  { value: 'hide', label: 'Hide' }
+                ]}
+                value={prefs.showToolbarColors ? 'show' : 'hide'}
+                onchange={(v) => prefs.setToolbarColors(v === 'show')}
+              />
+              {#if prefs.showToolbarColors}
+                <div class="count-wrap">
+                  <button
+                    type="button"
+                    class="step-btn"
+                    aria-label="Fewer colors"
+                    disabled={prefs.toolbarColorCount <= 1}
+                    onclick={() => prefs.setToolbarColors(true, prefs.toolbarColorCount - 1)}
+                  >−</button>
+                  <span class="count-num">{prefs.toolbarColorCount}</span>
+                  <button
+                    type="button"
+                    class="step-btn"
+                    aria-label="More colors"
+                    disabled={prefs.toolbarColorCount >= 10}
+                    onclick={() => prefs.setToolbarColors(true, prefs.toolbarColorCount + 1)}
+                  >+</button>
+                </div>
+              {/if}
+            </div>
+          </div>
+
           <div class="block">
             <div class="block-head">
               <div>
-                <div class="row-label">Custom math & ink colors</div>
-                <div class="row-desc">Customize every color dot across notes, curves, shapes, and pens.</div>
+                <div class="row-label">Color order & custom palette</div>
+                <div class="row-desc">Drag rows (or use arrows) to put your favorites first in the toolbar.</div>
               </div>
               <button type="button" class="btn-ghost" onclick={() => prefs.resetColors()}>Reset colors</button>
             </div>
-            <div class="palette-grid">
-              {#each COLORS as c (c)}
-                <label class="pal-item">
+            <div class="palette-list">
+              {#each prefs.colorOrder as c, i (c)}
+                <div
+                  class={[
+                    'pal-row',
+                    {
+                      dragging: dragIndex === i,
+                      over: overIndex === i && dragIndex !== i,
+                      inbar: prefs.showToolbarColors && i < prefs.toolbarColorCount
+                    }
+                  ]}
+                  role="listitem"
+                  draggable="true"
+                  ondragstart={(e) => onDragStart(i, e)}
+                  ondragover={(e) => onDragOver(i, e)}
+                  ondrop={(e) => onDrop(i, e)}
+                  ondragend={onDragEnd}
+                >
+                  <span class="grip" aria-hidden="true">
+                    <GripVertical size={15} strokeWidth={1.75} />
+                  </span>
                   <input
                     type="color"
                     class="picker"
+                    aria-label="Pick color for {c}"
                     value={hexOf(c)}
                     oninput={(e) => prefs.setPaletteColor(c, e.currentTarget.value)}
                   />
                   <span class="pal-name">{c}</span>
+                  {#if prefs.showToolbarColors && i < prefs.toolbarColorCount}
+                    <span class="bar-badge">Toolbar</span>
+                  {/if}
                   <span class="pal-hex">{hexOf(c)}</span>
-                </label>
+                  <div class="move-btns">
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      aria-label="Move {c} up"
+                      disabled={i === 0}
+                      onclick={() => prefs.moveColor(i, i - 1)}
+                    >
+                      <ArrowUp size={12} strokeWidth={2} />
+                    </button>
+                    <button
+                      type="button"
+                      class="mini-btn"
+                      aria-label="Move {c} down"
+                      disabled={i === prefs.colorOrder.length - 1}
+                      onclick={() => prefs.moveColor(i, i + 1)}
+                    >
+                      <ArrowDown size={12} strokeWidth={2} />
+                    </button>
+                  </div>
+                </div>
               {/each}
             </div>
           </div>
@@ -324,6 +527,25 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
               value={prefs.canvasGrid}
               onchange={(canvasGrid) => prefs.update({ canvasGrid })}
             />
+          </div>
+
+          <div class="block">
+            <div class="row-label">Visible toolbar tools</div>
+            <div class="row-desc">Enable or hide any tool in the bottom bar to keep your workspace clean.</div>
+            <div class="tool-toggles">
+              {#each TOGGLEABLE_TOOLS as tool (tool.id)}
+                {const enabled = $derived(!prefs.hiddenTools.includes(tool.id))}
+                <button
+                  type="button"
+                  class={['tool-chip', { enabled }]}
+                  aria-pressed={enabled}
+                  onclick={() => prefs.toggleTool(tool.id)}
+                >
+                  {#if enabled}<Check size={13} strokeWidth={2.2} />{/if}
+                  <span>{tool.label}</span>
+                </button>
+              {/each}
+            </div>
           </div>
 
           <div class="row">
@@ -415,9 +637,9 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
             <div class="row-label">Automatic backup folder</div>
             <div class="row-desc">
               {#if diskSync.folder}
-                Mirroring every board automatically to <code>{diskSync.folder}</code>.
+                Mirroring boards automatically to <code>{diskSync.folder}</code>.
               {:else}
-                Boards auto-save in local storage. Choose a folder to mirror portable <code>.board.json</code> backups too.
+                Boards auto-save silently in browser storage. Choose a folder to mirror portable <code>.board.json</code> backups too.
               {/if}
             </div>
             <div class="btn-row">
@@ -448,23 +670,55 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
             </div>
           </div>
 
+          <div class="row">
+            <div class="row-copy">
+              <div class="row-label">Disk backup delay</div>
+              <div class="row-desc">Wait after your last edit before writing backup files to disk (browser saves silently).</div>
+            </div>
+            <Segmented
+              label="Disk backup delay"
+              options={DISK_DELAYS}
+              value={prefs.diskSyncDelayMs}
+              onchange={(diskSyncDelayMs) => prefs.update({ diskSyncDelayMs })}
+            />
+          </div>
+
           <div class="block qr-card">
             <div class="qr-left">
-              <div class="row-label">Connect your iPad or tablet</div>
+              <div class="row-label">iPad / tablet pairing & Wi-Fi sync</div>
               <div class="row-desc">
-                Scan with the iPad camera, then tap <strong>Share → Add to Home Screen</strong> for a full-screen offline app with Apple Pencil support.
+                {#if isTauriApp()}
+                  Turn on local Wi-Fi sync to pair any iPad on the same network. Windows may ask once to allow LAN access.
+                {:else if lanSync.connected}
+                  Connected to your computer over Wi-Fi. Boards sync automatically every 5 seconds.
+                {:else}
+                  Scan with any iPad or tablet camera, then tap <strong>Share → Add to Home Screen</strong> for a full-screen offline app.
+                {/if}
               </div>
-              <div class="qr-toggle">
-                <Segmented
-                  label="QR target"
-                  options={[
-                    { value: 'web', label: 'Live web app' },
-                    { value: 'local', label: 'Current URL' }
-                  ]}
-                  value={qrMode}
-                  onchange={(m) => (qrMode = m)}
-                />
+
+              <div class="btn-row">
+                {#if isTauriApp()}
+                  <button
+                    type="button"
+                    class={['btn', { activeBtn: lanSync.serverRunning }]}
+                    onclick={() => void toggleLanServer()}
+                  >
+                    <Wifi size={14} strokeWidth={1.75} />
+                    <span>{lanSync.serverRunning ? 'Stop Wi-Fi sync' : 'Enable Wi-Fi sync'}</span>
+                  </button>
+                {:else if lanSync.connected}
+                  <button
+                    type="button"
+                    class="btn"
+                    disabled={lanSync.syncing}
+                    onclick={() => void syncNow().then((ok) => ok && toast('Boards synced with your PC.'))}
+                  >
+                    <RefreshCw size={14} strokeWidth={1.75} />
+                    <span>{lanSync.syncing ? 'Syncing…' : 'Sync now'}</span>
+                  </button>
+                {/if}
               </div>
+
               <div class="url-box">
                 <code>{qrTarget}</code>
                 <button type="button" class="btn-ghost" onclick={() => void copyUrl()}>
@@ -518,7 +772,7 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
   .settings {
     display: grid;
     grid-template-columns: 210px minmax(0, 1fr);
-    height: min(600px, calc(100dvh - 72px));
+    height: min(620px, calc(100dvh - 72px));
     background: var(--surface);
   }
 
@@ -555,11 +809,7 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
     transition: background var(--fast), color var(--fast);
   }
 
-  .nav-item:hover {
-    background: var(--raised);
-    color: var(--ink);
-  }
-
+  .nav-item:hover,
   .nav-item.active {
     background: var(--raised);
     color: var(--ink);
@@ -591,10 +841,35 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
     border-bottom: 1px solid var(--line);
   }
 
+  .head-left {
+    display: flex;
+    gap: 10px;
+    align-items: center;
+  }
+
   .pane-head h2 {
     margin: 0;
     font-size: 15px;
     font-weight: 600;
+  }
+
+  .saved-pill {
+    display: inline-flex;
+    gap: 4px;
+    align-items: center;
+    padding: 2px 8px;
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--c-green) 16%, var(--raised));
+    color: var(--c-green);
+    font-size: 12px;
+    font-weight: 500;
+    opacity: 0;
+    transition: opacity var(--calm);
+    pointer-events: none;
+  }
+
+  .saved-pill.show {
+    opacity: 1;
   }
 
   .pane-body {
@@ -638,6 +913,14 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
   .block:last-child,
   .row:last-child {
     border-bottom: 0;
+  }
+
+  .ai-card {
+    margin-top: 8px;
+    padding: 14px 16px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-m);
+    background: color-mix(in srgb, var(--raised) 60%, var(--surface));
   }
 
   .block-head {
@@ -714,8 +997,8 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
   }
 
   .picker {
-    width: 28px;
-    height: 28px;
+    width: 26px;
+    height: 26px;
     padding: 0;
     border: 1px solid var(--line);
     border-radius: 6px;
@@ -723,21 +1006,79 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
     cursor: pointer;
   }
 
-  .palette-grid {
+  .color-controls {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+  }
+
+  .count-wrap {
+    display: inline-flex;
+    align-items: center;
+    height: 30px;
+    border: 1px solid var(--line);
+    border-radius: var(--r-m);
+    background: var(--raised);
+  }
+
+  .step-btn {
+    width: 28px;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: var(--ink);
+    font-size: 15px;
+    cursor: pointer;
+  }
+
+  .step-btn:disabled {
+    color: var(--faint);
+    cursor: default;
+  }
+
+  .count-num {
+    min-width: 24px;
+    font-size: 13px;
+    font-weight: 600;
+    text-align: center;
+  }
+
+  .palette-list {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 6px 12px;
+    gap: 5px;
     margin-top: 12px;
   }
 
-  .pal-item {
+  .pal-row {
     display: flex;
     gap: 10px;
     align-items: center;
-    padding: 6px 8px;
+    padding: 5px 8px;
     border: 1px solid var(--line);
     border-radius: var(--r-s);
-    cursor: pointer;
+    background: var(--surface);
+    cursor: grab;
+    transition: border-color var(--fast), opacity var(--fast);
+  }
+
+  .pal-row:active {
+    cursor: grabbing;
+  }
+
+  .pal-row.dragging {
+    opacity: 0.45;
+  }
+
+  .pal-row.over {
+    border-color: var(--accent);
+    box-shadow: inset 0 2px 0 var(--accent);
+  }
+
+  .grip {
+    display: flex;
+    flex: none;
+    color: var(--faint);
   }
 
   .pal-name {
@@ -746,11 +1087,75 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
     text-transform: capitalize;
   }
 
+  .bar-badge {
+    padding: 1px 7px;
+    border-radius: 99px;
+    background: color-mix(in srgb, var(--accent) 16%, var(--raised));
+    color: var(--accent);
+    font-size: 11px;
+    font-weight: 500;
+  }
+
   .pal-hex {
     margin-left: auto;
     color: var(--faint);
     font-family: ui-monospace, monospace;
     font-size: 11.5px;
+  }
+
+  .move-btns {
+    display: flex;
+    gap: 2px;
+  }
+
+  .mini-btn {
+    display: grid;
+    width: 22px;
+    height: 22px;
+    padding: 0;
+    place-items: center;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--raised);
+    color: var(--muted);
+    cursor: pointer;
+  }
+
+  .mini-btn:hover:not(:disabled) {
+    color: var(--ink);
+  }
+
+  .mini-btn:disabled {
+    opacity: 0.35;
+    cursor: default;
+  }
+
+  .tool-toggles {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 7px;
+    margin-top: 12px;
+  }
+
+  .tool-chip {
+    display: inline-flex;
+    gap: 5px;
+    align-items: center;
+    height: 30px;
+    padding: 0 11px;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    background: none;
+    color: var(--muted);
+    font-size: 12.5px;
+    font-weight: 500;
+    cursor: pointer;
+  }
+
+  .tool-chip.enabled {
+    border-color: var(--line-strong);
+    background: var(--raised);
+    color: var(--ink);
   }
 
   .btn,
@@ -770,6 +1175,11 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
     border: 1px solid var(--line);
     background: var(--raised);
     color: var(--ink);
+  }
+
+  .btn.activeBtn {
+    border-color: var(--c-green);
+    color: var(--c-green);
   }
 
   .btn-ghost {
@@ -802,10 +1212,6 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
   .qr-left {
     flex: 1 1 240px;
     min-width: 0;
-  }
-
-  .qr-toggle {
-    margin-top: 12px;
   }
 
   .url-box {
@@ -945,10 +1351,6 @@ General, Appearance & Colors, Canvas & Editor, Shortcuts, Auto-Save & iPad Conne
 
     .presets {
       grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
-
-    .palette-grid {
-      grid-template-columns: 1fr;
     }
   }
 </style>
