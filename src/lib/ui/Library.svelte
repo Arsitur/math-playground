@@ -5,6 +5,7 @@
 -->
 <script lang="ts">
   import Download from '@lucide/svelte/icons/download';
+  import Folder from '@lucide/svelte/icons/folder';
   import Moon from '@lucide/svelte/icons/moon';
   import Plus from '@lucide/svelte/icons/plus';
   import Sun from '@lucide/svelte/icons/sun';
@@ -12,6 +13,7 @@
   import X from '@lucide/svelte/icons/x';
   import { onMount } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import { diskSync } from '../board/autosave';
   import { board } from '../board/current.svelte';
   import { theme } from '../theme/theme.svelte';
   import { showPage } from './actions';
@@ -76,6 +78,15 @@
       </div>
       {#if page === 'boards'}
         <div class="actions">
+          {#if diskSync.canChooseFolder}
+            <IconButton
+              icon={Folder}
+              label={diskSync.folder
+                ? `Auto-save folder: ${diskSync.folder}`
+                : 'Choose auto-save folder'}
+              onclick={() => run('boards.saveFolder')}
+            />
+          {/if}
           <IconButton
             icon={Download}
             label="Export all boards"

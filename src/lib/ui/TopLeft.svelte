@@ -4,6 +4,7 @@
   import More from '@lucide/svelte/icons/ellipsis';
   import { tick } from 'svelte';
   import { MediaQuery } from 'svelte/reactivity';
+  import { diskSync } from '../board/autosave';
   import { board, keeper } from '../board/current.svelte';
   import { exampleHere } from '../examples/open';
   import { findCommand, keysOf, possible, run } from './commands';
@@ -120,6 +121,17 @@
     >
       Not saved
     </button>
+  {:else if diskSync.status === 'error'}
+    <button
+      type="button"
+      class="failed"
+      onclick={() => run('boards.saveFolder')}
+      {@attach tip(diskSync.error ?? 'Auto-save folder failed. Choose a folder again.')}
+    >
+      Backup off
+    </button>
+  {:else if keeper.status === 'waiting'}
+    <span class="example">Saving…</span>
   {/if}
   <span bind:this={button}>
     <IconButton icon={More} label="Board menu" expanded={open} onclick={() => (open = !open)} />

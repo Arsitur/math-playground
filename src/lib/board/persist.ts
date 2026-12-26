@@ -148,6 +148,8 @@ export class Keeper {
   #asked = false;
   /** Called when another window deleted the open board. */
   onDeleted: (() => void) | null = null;
+  /** Called right after this board finishes saving locally. */
+  onSaved: ((id: string) => void) | null = null;
   /** Called when any board was saved, renamed or deleted, here or elsewhere. */
   onListed: (() => void) | null = null;
 
@@ -377,6 +379,7 @@ export class Keeper {
       this.#forgetRescue(id);
       if (!this.#dirty) this.#settle();
       this.tell({ k: 'saved', board: id, mark });
+      this.onSaved?.(id);
       this.#askToStay();
       return true;
     } catch (problem) {

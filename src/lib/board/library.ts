@@ -85,6 +85,7 @@ export async function deleteBoard(id: string): Promise<void> {
   await vault.write({
     drop: [cardKey(id), boardKey(id), ...pieces.map(([key]) => key), ...unused]
   });
+  void import('./autosave').then((m) => m.removeBoardFromDisk(id));
   keeper.tell({ k: 'deleted', board: id });
   if (!open) return;
   const next = cards.find((c) => c.id !== id);

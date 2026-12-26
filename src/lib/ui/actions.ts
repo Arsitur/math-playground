@@ -36,6 +36,7 @@ import Unwrap from '@lucide/svelte/icons/ungroup';
 import Upload from '@lucide/svelte/icons/upload';
 import ZoomIn from '@lucide/svelte/icons/zoom-in';
 import ZoomOut from '@lucide/svelte/icons/zoom-out';
+import { chooseSaveFolder, diskSync, isTauriApp, openSaveFolder } from '../board/autosave';
 import { board, live, newBoard, openBoard } from '../board/current.svelte';
 import { boundsOf } from '../board/geometry';
 import { duplicateBoard, exportBoard, exportBoards, importBoards } from '../board/library';
@@ -504,6 +505,27 @@ const boards: Command[] = [
     hint: 'as a file, with its past',
     icon: Download,
     run: () => void attempt(() => saveAsFile(board.id))
+  },
+  {
+    id: 'boards.saveFolder',
+    label: 'Choose auto-save folder',
+    hint: 'mirror every board to a folder on disk',
+    icon: Download,
+    when: () => diskSync.canChooseFolder,
+    run: () =>
+      void attempt(async () => {
+        if (await chooseSaveFolder()) {
+          toast(`Auto-saving boards to ${diskSync.folder ?? 'selected folder'}.`);
+        }
+      })
+  },
+  {
+    id: 'boards.openFolder',
+    label: 'Open auto-save folder',
+    hint: 'show backed up board files',
+    icon: Boards,
+    when: () => isTauriApp() && diskSync.folder !== null,
+    run: () => void attempt(openSaveFolder)
   },
   {
     id: 'boards.export',
