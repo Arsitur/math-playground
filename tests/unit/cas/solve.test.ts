@@ -105,6 +105,12 @@ describe('certain', () => {
     '%s depends, so nothing is certain',
     (src) => expect(sure(src)).toBeNull()
   );
+
+  test('gives up when every value is an area of areas', () => {
+    const ratio = 'int(t, 0, infinity, t^(x - 1)/(e^t - 1)/int(s, 0, infinity, s^(x - 1) e^(-s)))';
+    expect(sure(`${ratio} = x`)).toBeNull();
+    expect(sure('sum(j, 1, 9999, sum(k, 1, 9999, x/(j + k)^3)) = 2x')).toBeNull();
+  });
 });
 
 test('decimal reads an exact answer as a number', () => {

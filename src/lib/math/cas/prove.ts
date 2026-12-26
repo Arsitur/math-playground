@@ -104,7 +104,11 @@ const ROUND = new Set(['sin', 'cos', 'tan', 'cot', 'sec', 'csc']);
 
 /** Tries a few points first: most things that are not zero show it at once. */
 export function couldBeZero(x: Ex): boolean {
-  return samples(x).every(({ value, size: around }) => Math.abs(value) <= 1e-7 * around);
+  return withFuel(
+    60_000,
+    () => samples(x).every(({ value, size: around }) => Math.abs(value) <= 1e-7 * around),
+    () => true
+  );
 }
 
 /**

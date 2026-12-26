@@ -5,6 +5,7 @@
 
 import type { Node } from '../ast';
 import type { Box, Ex, Fn, Pow, Q } from './ex';
+import { spend } from './fuel';
 import { own as ownValue } from './sample';
 import { REAL } from './real';
 
@@ -97,6 +98,7 @@ function evaluateSum(x: Box, op: 'sum' | 'prod', env: Env): number {
   if (!Number.isInteger(from) || !(to - from < 20000)) return NaN;
   let total = op === 'sum' ? 0 : 1;
   for (let k = from; k <= to; k++) {
+    spend(4);
     const term = evaluate(x.kids[2], { ...env, [x.binds[0]]: k });
     total = op === 'sum' ? total + term : total * term;
   }
@@ -160,6 +162,8 @@ export function quadrature(f: (t: number) => number, a: number, b: number): numb
   if (a === -Infinity) return quadrature((u) => f(b - u / (1 - u)) / (1 - u) ** 2, 0, 1);
 
   const rule = (lo: number, hi: number): [value: number, error: number] => {
+    // an area inside another one has to be measured again and again
+    spend(60);
     const mid = (lo + hi) / 2;
     const half = (hi - lo) / 2;
     let fine = 0;
