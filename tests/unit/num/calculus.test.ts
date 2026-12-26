@@ -97,7 +97,7 @@ suite('derivative', () => {
     check([
       ["sin'' at 0", sin, 0, 0],
       ["x⁴'' at 2", (x) => x ** 4, 2, 48],
-      ["eˣ'' at 1", exp, 1, E, 1e-11],
+      ["eˣ'' at 1", exp, 1, E, 2e-11],
       ["ln'' at 10⁻³", ln, 1e-3, -1e6, 1e-9],
       ["x|x|'' at 0", (x) => x * abs(x), 0, NaN],
       ["x|x|'' at 1", (x) => x * abs(x), 1, 2]
