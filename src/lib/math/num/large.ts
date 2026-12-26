@@ -14,7 +14,7 @@ export interface Large {
 
 const ZERO: Large = { sign: 0, ln: -Infinity };
 
-const largeOf = (x: number): Large => (x === 0 ? ZERO : { sign: x < 0 ? -1 : 1, ln: Math.log(Math.abs(x)) });
+export const largeOf = (x: number): Large => (x === 0 ? ZERO : { sign: x < 0 ? -1 : 1, ln: Math.log(Math.abs(x)) });
 
 const times = (a: Large, b: Large, power = 1): Large =>
   a.sign && b.sign ? { sign: (a.sign * b.sign) as 1 | -1, ln: a.ln + power * b.ln } : ZERO;
@@ -26,15 +26,9 @@ function plus(a: Large, b: Large): Large {
   return rest === 0 ? ZERO : { sign: more.sign, ln: more.ln + Math.log(rest) };
 }
 
-/** `ln n!`, to as many digits as there are. */
-function lnFactorial(n: number): number {
-  let ln = 0;
-  if (n < 400) {
-    for (let k = 2; k <= n; k++) ln += Math.log(k);
-    return ln;
-  }
-  return n * Math.log(n) - n + Math.log(2 * Math.PI * n) / 2 + 1 / (12 * n) - 1 / (360 * n ** 3);
-}
+/** `ln n!` for a large `n`, to as many digits as there are. */
+const lnFactorial = (n: number): number =>
+  n * Math.log(n) - n + Math.log(2 * Math.PI * n) / 2 + 1 / (12 * n) - 1 / (360 * n ** 3);
 
 /** Functions that only shoot up to infinity where they have no value. */
 const POLES = new Set(['ln', 'log', 'tan', 'cot', 'sec', 'csc', 'arctanh', 'arccoth', 'coth', 'csch']);
@@ -59,7 +53,7 @@ export function largeIn(node: Node, valueOf: (node: Node) => number): Found {
     }
     case 'fact': {
       const n = valueOf(node.a);
-      return Number.isInteger(n) && n >= 0 ? { sign: 1, ln: lnFactorial(n) } : null;
+      return n > 0 ? { sign: 1, ln: lnFactorial(n) } : null;
     }
     case 'bin': {
       const [a, b] = [of(node.a), of(node.b)];
@@ -101,6 +95,10 @@ export function largeIn(node: Node, valueOf: (node: Node) => number): Found {
       if (name === 'exp') return raised(largeOf(Math.E), inside);
       if (name === 'sqrt') return raised(inside, largeOf(0.5));
       if (name === 'abs') return inside.sign ? { sign: 1, ln: inside.ln } : inside;
+      if (name === 'cosh' || name === 'sinh') {
+        const half = raised(largeOf(Math.E), { ...inside, sign: 1 });
+        return half && times(half, largeOf(name === 'sinh' ? inside.sign * 2 : 2), -1);
+      }
       return undefined;
     }
     default:

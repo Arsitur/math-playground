@@ -63,6 +63,10 @@ nudge, and `e` and `i` are the numbers they always are.
 `(f g)'(2)` has a value and `h = f + g` can be called. Where only a number makes sense, as in
 `int_0^1 f dx`, `lim_{x->2} f` or `f dx`, a function means its value `f(x)`.
 
+**What the board already knows can be defined all the same.** `relu(x) = max(0, x)` is "the same as
+the built-in relu", and `relu(x) = 2max(0, x)` replaces it. Only what has a sign of its own, like
+`sin x`, stays what it is everywhere: `sin x = x` is a claim.
+
 ---
 
 ## 2. Running quantities
@@ -299,6 +303,8 @@ An equation that is not a definition is a claim, and the board checks it.
 "Always true" means it held at many points chosen to break it, or that the two sides reduce to
 the same expression. The board says which of the two it was. When every single try takes long, it
 stops sooner and says "no solution found yet, this takes long", which is not the same as never.
+Where a claim begins or stops to be true can often only be followed to a few digits. Then it is
+"true for about 0 < x < 2π".
 
 **A capital letter without a value may be a matrix**, and `u`, `v`, `w` may be vectors. What holds
 for numbers is tried with those as well, in the plane and in space.
@@ -446,6 +452,7 @@ three numbers on two axes, or one that gives a matrix.
 | `int_0^10 ((x+1)^2 - x^2 - 2x - 1) dx` | 0 for the same reason, wherever in it something cancels |
 | `lim_{x->0} 1/x^2`, `sum_{n=1}^oo 1/n` | ∞: it grows without end |
 | `200!` | 7.886579 × 10^374, which is only too large for a computer's numbers |
+| `2000! > 2^2000` | true, although both are |
 
 **A line that takes long does not hold up the others.** It is worked out while nobody does anything.
 Until then it says `…`, or what it said before, only paler, and so does everything built on it.
@@ -453,3 +460,11 @@ Until then it says `…`, or what it said before, only paler, and so does everyt
 **What takes too long says so.** Four areas inside each other can take longer than anybody would
 wait. After a few seconds the line says "This takes too long to work out." and gives no number at
 all, rather than one that is only half worked out. The rest of the board goes on.
+
+**What nobody can tell says so too.** Better no number than a wrong one:
+
+| Expression | What the line says |
+| --- | --- |
+| `sum_{n=3}^oo 1/(n ln(n) ln(ln(n))^2)` | "This settles too slowly to tell where it ends." |
+| `int_0^1 sin(100000 x)^2 dx` | "There are too many waves or steps in there to measure this area." |
+| `lim_{n->oo} (n!)^(1/n)/n` | "There are no values far enough out to tell where this goes." |

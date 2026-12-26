@@ -18,6 +18,8 @@ const NOTHING = 1e-12;
 export function compareKnown(claim: Claim): Verdict {
   const { op } = claim;
   const [a, b] = [claim.left([]), claim.right([])];
+  const large = claim.large?.(a, b);
+  if (large) return large;
   if (isUndefined(a) || isUndefined(b)) {
     const which = !isUndefined(a) ? 'the right side' : !isUndefined(b) ? 'the left side' : 'this';
     return { is: 'unknown', say: `${which} is not defined` };

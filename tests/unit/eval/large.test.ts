@@ -19,6 +19,42 @@ describe('too large to count', () => {
   });
 });
 
+describe('too large, and compared all the same', () => {
+  test.each([
+    [r`10^{400}=10^{401}`, 'false: 10⁴⁰⁰ and 10⁴⁰¹'],
+    [r`10^{400}=10^{400}+1`, 'false'],
+    [r`10^{400}+10^{390}=10^{400}`, 'false: only the first 9 digits are the same'],
+    [r`200!=200\cdot199!`, 'true'],
+    [r`200!=200\cdot198!`, 'false: 7.886579 × 10³⁷⁴ and 3.963105 × 10³⁷²'],
+    [r`n=2000@n!>2^n`, 'true'],
+    [r`-e^{900}<-e^{800}`, 'true'],
+    [r`e^{800}<e^{900}<e^{850}`, 'second sign: false: 7.328814 × 10³⁹⁰ is larger than 1.413545 × 10³⁶⁹'],
+    [r`n=\left[4,5...2000\right]@n!>2^n`, 'true for 1 020 of 1 997, the others are too large or not defined'],
+    [r`n=4\to2000@n!>2^n`, 'true for 1 020 of 1 997, the others are too large or not defined'],
+    // what really has no end is another matter
+    [r`10^{400}<\infty`, 'true'],
+    [r`10^{400}=\infty`, 'false'],
+    [r`\lim_{x\to0}\frac{1}{x^2}=\infty`, 'true'],
+    [r`\frac10=\frac20`, 'the left side is not defined'],
+    [r`\frac10>5`, 'the left side is not defined']
+  ])('%s', (lines, answer) => {
+    expect(answerTo(lines)).toBe(answer);
+  });
+});
+
+describe('neither infinite nor to be had', () => {
+  test.each([
+    [r`\lim_{x\to800}e^x`, r`∞ = 2.726375 \times 10^{347}`],
+    [r`\cosh(800)`, r`∞ = 1.363187 \times 10^{347}`],
+    [r`171.5!`, r`∞ = 1.626398 \times 10^{310}`],
+    [r`\int_0^{30}e^{x^2}dx`, 'undefined'],
+    [r`\int_0^{400}x!dx`, 'undefined'],
+    [r`\int_0^1e^{\frac{1}{x^2}}dx`, '∞']
+  ])('%s', (lines, answer) => {
+    expect(answerTo(lines)).toBe(answer);
+  });
+});
+
 describe('sines of large numbers', () => {
   test.each([
     // rounded, both are next to a multiple of π, and only one of them is one

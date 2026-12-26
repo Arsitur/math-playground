@@ -830,5 +830,13 @@ describe('11. When something is missing', () => {
     expect(sheet.number('lim_{x->0} 1/x^2')).toBe(Infinity);
     expect(sheet.number('sum_{n=1}^oo 1/n')).toBe(Infinity);
     expect(sheet.part('200!').exact).toBe('7.886579 \\times 10^{374}');
+    expect(says('2000! > 2^2000')).toBe('true');
+  });
+
+  test('what nobody can tell', () => {
+    const problem = (typed: string) => new Sheet().ask(typed).problem?.message;
+    expect(problem('sum_{n=3}^oo 1/(n ln(n) ln(ln(n))^2)')).toBe('This settles too slowly to tell where it ends.');
+    expect(problem('int_0^1 sin(100000 x)^2 dx')).toMatch('There are too many waves or steps in there');
+    expect(problem('lim_{n->oo} (n!)^(1/n)/n')).toMatch('There are no values far enough out');
   });
 });

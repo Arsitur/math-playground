@@ -9,6 +9,7 @@ import { limit } from '../num/calculus';
 import { MathError, type Value } from '../value';
 import type { Verdict } from '../world-types';
 import { everyMember, sizeOf } from './axis';
+import { areTooLarge, asFarAsKnown, betweenLarge, grouped, isAboutInfinity } from './endless';
 import type { Bound, Entry, Locals, Sides } from './entry';
 import { besides, countingIn, isIdentity, TRYING, tryMatrices } from './matrices';
 import { fitting, nudgesOf, piecesAt } from './nudges';
@@ -142,6 +143,7 @@ function overOpenNames(
     names,
     trees: trees && (flip ? { left: trees.right, right: trees.left } : trees),
     digits: decimals(nodes[r]) || undefined,
+    large: (a, b) => betweenLarge(world, entry, k, flip ? [b, a] : [a, b]),
     whole: names.filter((name) => COUNTING.has(spelled(name)))
   });
   if (tried !== 'unknown') return quick ? verdict : besides(verdict, ops[k], tries);
@@ -275,13 +277,16 @@ function overFamily({ axes, size, needs, sides }: Bound, entry: Entry): Verdict 
   const { ops, items } = sides!;
   const frame: Locals = new Array(size);
   const holds = signsOf(sides!);
+  const mayBeEndless = isAboutInfinity(entry);
   let checked = 0;
   let held = 0;
+  let skipped = 0;
   let counter: Verdict['counter'];
   let first = '';
   everyMember(axes, () => {
     const values = items.map((side) => side.run(frame));
     if (values.some((x) => typeof x === 'number' && Number.isNaN(x))) return;
+    if (!mayBeEndless && ops.some((_, k) => areTooLarge(values[k], values[k + 1]))) return void skipped++;
     checked++;
     const wrong = holds.findIndex((isTrue) => !isTrue(values));
     if (wrong < 0) held++;
@@ -295,9 +300,14 @@ function overFamily({ axes, size, needs, sides }: Bound, entry: Entry): Verdict 
       if (typeof a === 'number' && typeof b === 'number') counter = { at, left: a, right: b };
     }
   });
-  const all = `${sizeOf(axes).toLocaleString('en-US').replaceAll(',', ' ')}`;
-  if (!checked) return { is: 'unknown', say: `not defined for any ${names.join(', ')}` };
-  if (held === checked) return { is: 'true', by: 'value', say: `true for all ${all}` };
+  const all = grouped(sizeOf(axes));
+  if (!checked) {
+    return { is: 'unknown', say: `${skipped ? 'too large or ' : ''}not defined for any ${names.join(', ')}` };
+  }
+  if (held === checked) {
+    const say = skipped ? asFarAsKnown(skipped, sizeOf(axes)) : `true for all ${all}`;
+    return { is: 'true', by: 'value', say };
+  }
   if (!held) return { is: 'false', by: 'value', say: `false: ${first}`, counter };
   return { is: 'sometimes', by: 'value', say: `true for ${held} of ${all}: ${first}`, counter };
 }

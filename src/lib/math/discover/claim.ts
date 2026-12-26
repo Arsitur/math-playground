@@ -15,6 +15,7 @@ import {
   NotFound,
   type Value
 } from '../value';
+import type { Verdict } from '../world-types';
 import type { Rounding } from './rounding';
 
 export interface Claim {
@@ -30,6 +31,8 @@ export interface Claim {
   digits?: number;
   /** The open names that stand for whole numbers. */
   whole?: readonly string[];
+  /** What can be said about these two values when one of them is too large for a computer. */
+  large?: (left: Value, right: Value) => Verdict | undefined;
 }
 
 /** Below, equal, above. Undefined where one of the sides has no value. */

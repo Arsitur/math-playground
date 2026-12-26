@@ -4,7 +4,7 @@ import { ifQuick, TooLong } from '../clock';
 import { isMet, pattern, recognize } from '../discover';
 import { formatNumber, isNowhere, nameOf } from '../format';
 import { builtin, isNudge, spelled } from '../names';
-import { largeIn, writeLarge } from '../num/large';
+import { writeLarge } from '../num/large';
 import { area, isBody, perimeter } from '../num/shapes';
 import { Total } from '../num/total';
 import { parse, toLatex } from '../parse';
@@ -12,6 +12,7 @@ import { isFn, isShape, list, type Shape } from '../value';
 import type { Hint, Line, Part, Problem, Reading, Verdict } from '../world-types';
 import { snapshot } from './axis';
 import { aboutFunctions, isBuiltIn, verdictOf } from './claims';
+import { behindInfinity, isAboutInfinity, MOST_LN } from './endless';
 import type { Entry } from './entry';
 import {
   formulaOf,
@@ -258,33 +259,17 @@ function isKnownAs(world: World, entry: Entry, { latex }: Hint): boolean {
 /** `1/0` has no value, and `200!` is only too large. What heads for infinity is infinite. */
 function endlessPart(world: World, entry: Entry, part: Part, value: number): Part {
   const said: Part = { ...part, value };
-  if (isAboutInfinity(entry)) return said;
-  const tree = writtenOut(world, entry);
-  const large = tree && largeIn(tree, (node) => numberFrom(world, node, entry));
-  if (large) {
-    if (large.ln > MOST_LN) return { ...said, value: large.sign * Infinity, exact: writeLarge(large).latex };
-    // 200!/198! is no large number at all, and algebra knows it to the last digit
-    const small = formulaOf(world, entry, { numbers: true });
-    if (small?.k === 'num') return { ...said, value: small.v };
-    return { ...said, value: large.sign * Math.exp(large.ln), exact: small && toLatex(small) };
+  const large = behindInfinity(world, entry);
+  if (large === 'endless') return said;
+  if (large === 'nothing' || (large === 'unclear' && Number.isNaN(value))) return { ...said, value: NaN };
+  if (large === 'unclear') {
+    return { ...said, value: NaN, notes: [...(part.notes ?? []), 'too large, or divided by 0'] };
   }
-  if (large === null || Number.isNaN(value)) return { ...said, value: NaN };
-  return { ...said, value: NaN, notes: [...(part.notes ?? []), 'too large, or divided by 0'] };
-}
-const MOST_LN = Math.log(Number.MAX_VALUE);
-
-/** Whether something in it, or behind it, may go on for ever: `∞`, a limit, an area. */
-function isAboutInfinity(entry: Entry, seen = new Set<Entry>()): boolean {
-  if (seen.has(entry)) return false;
-  seen.add(entry);
-  let found = false;
-  if (entry.body) {
-    walk(entry.body, (n) => {
-      if (n.k === 'lim' || n.k === 'int' || (n.k === 'sym' && n.name === 'infinity')) found = true;
-      return !found;
-    });
-  }
-  return found || [...entry.deps].some((dep) => isAboutInfinity(dep, seen));
+  if (large.ln > MOST_LN) return { ...said, value: large.sign * Infinity, exact: writeLarge(large).latex };
+  // 200!/198! is no large number at all, and algebra knows it to the last digit
+  const small = formulaOf(world, entry, { numbers: true });
+  if (small?.k === 'num') return { ...said, value: small.v };
+  return { ...said, value: large.sign * Math.exp(large.ln), exact: small && toLatex(small) };
 }
 
 /** `y = 1/x` where `x` is 0. Then `1/y` is not 0. */

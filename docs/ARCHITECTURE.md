@@ -13,19 +13,26 @@ feel right with a mouse on a PC and with a finger and Apple Pencil on an iPad.
 
 ```
 src/lib/
-  math/      the language. Pure TypeScript, no DOM, no Svelte. Fully unit-tested
+  math/      the language. Pure TypeScript, no DOM, no Svelte
     ast.ts value.ts world-types.ts     contracts
-    parse/   LaTeX and typed text → tree, tree → LaTeX
-    num/     values, built-in functions, shapes, linear algebra, numeric calculus
-    cas/     exact derivatives, simplification, antiderivatives, solving
-    discover/  claims, "looks like ln 2", patterns, shrinking a nudge
-    eval/    names → meaning, families, the world that keeps every line consistent
-  board/     the infinite board: store, undo, camera, tools, saving
+    parse/     LaTeX and typed text → tree, tree → LaTeX and text
+    eval/      names → meaning, families, and the World that keeps every line consistent
+    num/       values, built-in functions, shapes, linear algebra; num/calculus: areas, limits, sums
+    cas/       exact math: derivatives, simplification, antiderivatives, solving, proofs
+    discover/  is this claim true, and where; "looks like ln 2"; the rule behind a sequence
+    net/       small neural networks
+    clock.ts pace.ts                   nobody waits for ever
+  draw/      pictures of math on a canvas, without knowing what a board is
+  board/     the infinite board: store, history, camera, tools, saving
   objects/   one folder per kind of object, plus registry.ts and index.ts
-  trail/     how you got here: threads, branching, walking back, time travel
-  ui/        chrome shared by everything: toolbar, panels, math field, icons
+  trail/     how you got here: threads, branches, the way back, time travel, all ideas
+  examples/  boards to take apart
+  ui/        chrome shared by everything: toolbar, panels, menus; ui/math: the math field and answers
   theme/     tokens.css (two papers), theme.svelte.ts
 ```
+
+Almost every file begins by saying what it is for. This document is about what no single file
+can say.
 
 ## Who talks to whom
 
@@ -35,7 +42,7 @@ person ─▶ board/tools ─▶ BoardStore ─▶ objects (Svelte components)
                               ▼  kind.lines(object)
                             Live  ──▶ World (math/eval)
                               │
-          objects read  ◀─────┘  live.read(lineId), live.view(lineId)
+          objects read  ◀─────┘  live.read(line), live.view(line, axes)
 ```
 
 - `BoardStore` owns the data. Objects are immutable JSON; a change replaces the object.
@@ -43,83 +50,178 @@ person ─▶ board/tools ─▶ BoardStore ─▶ objects (Svelte components)
   makes the answers reactive.
 - An object component gets `object` as a prop, reads math through `live`, and changes itself
   through the store. It never keeps a second copy of its data.
-- Adding a kind of object = a type in `board/types.ts` + a folder in `objects/` + one `register`
-  call. Nothing else in the app should need to know.
+- `board/current.svelte.ts` exports the open board as `board` and its math as `live`. Components
+  import those; they do not receive them through props.
 
-## BoardStore (`board/store.svelte.ts`)
+**To add a kind of object:** its type in `board/types.ts`, a folder in `objects/`, one `register`
+call (`objects/registry.ts` says what a kind can bring along), and a line in `objects/index.ts`.
+Nothing else in the app should need to know.
 
-```ts
-class BoardStore {
-  readonly id: string;
-  name: string;                                  // reactive
-  readonly order: readonly string[];             // back to front, reactive
-  get(id: string): BoardObject | undefined;      // reactive per object: an effect that reads one
-                                                 //   object reruns only when that object changes
-  list(): BoardObject[];                         // back to front
-  readonly loaded: boolean;
+**To add a built-in function:** a row in `math/names.ts` (the only list there is: help, spelling
+and typing all read it), what it does in `num/builtin/`, and an example of it in
+`tests/unit/num/builtins.test.ts`, which fails until there is one. For exact answers also its
+slope in `cas/diff.ts`, what is known about it in `cas/fns.ts`, and its area in
+`cas/integrate.ts`.
 
-  add(draft: Draft | Draft[], how?: { select?: boolean; label?: string }): string[];
-  update<T extends BoardObject>(id: string, patch: Partial<T>, label?: string): void;
-  remove(ids: string[], label?: string): void;   // also removes threads to them, and what an idea holds
-  arrange(ids: string[], to: 'front' | 'back'): void;
+## The board (`board/`)
 
-  gesture(label: string): Gesture;               // many small changes, one undo step
-  undo(): void; redo(): void;
-  readonly canUndo: boolean; readonly canRedo: boolean;
-  readonly log: Log;                             // everything that ever happened, for time travel
+`BoardStore` is documented where it is written. What to know before:
 
-  readonly selection: readonly string[];         // reactive
-  select(ids: string[]): void; toggle(id: string): void;
-  readonly inside: string | null;                // the object being worked on from inside
-  enter(id: string, at?: Point): void; leave(): void;
+- `get(id)` is reactive per object: an effect that reads one object runs again only when that
+  object changes. `objects` is the same as a plain map, for whoever looks at everything at once.
+- `gesture(label)` turns many small changes into one step. Everything that is dragged uses it.
+- `log` holds every step there ever was, and undo and redo are steps too. Time travel, "how did I
+  get here", and saving are made from it. Playing it from an empty board gives the board.
+- An object belongs to the innermost idea whose box contains its centre. The store decides that,
+  when it is made and when a move ends.
 
-  tool: ToolName;                                // reactive
-  pen: { color: Color; size: number };           // current ink, reactive
-  readonly camera: CameraState;
-}
-interface Gesture {
-  update(id: string, patch: object): void; add(d: Draft): string; remove(ids: string[]): void;
-  commit(): void; cancel(): void;                // cancel puts everything back
-}
-/** A finished change. The log is append-only: undo and redo are steps too. */
-interface Step { at: number; label: string; changes: Change[] }
-interface Change { id: string; before: BoardObject | null; after: BoardObject | null;
-                   index?: [before: number | null, after: number | null] }
-```
+**On screen.** `Board.svelte` stacks, back to front: the dotted paper (canvas) → ideas, threads and
+objects, moved together by one `transform` → ink (canvas) → selection, handles and guides. Objects
+render in board units inside a `w × h` box. Canvases (`Canvas.svelte`) take their resolution from
+the camera and are painted again when it rests. Only what is near the screen is mounted, a few at a
+time while something moves (`mounter.ts`); the math of the others still counts.
 
-`Draft` is an object without `id`, `idea`, `born` (all optional). The store sets `idea` to the
-innermost idea whose box contains the centre of the object, on creation and when a move ends.
+**Saving** (`persist.ts`, `vault.ts`). IndexedDB keeps, for each board, a card for the list, its
+objects as of some step, and its log in pieces, so that a stroke of the pen writes one small piece.
+Two windows with the same board are brought together per object and per key (`merge.ts`). What
+comes from a file is not trusted: `validate.ts` and `past.ts` read it, `exchange.ts` puts boards,
+histories and pictures into one.
 
-There is one `store` for the open board, exported from `board/current.svelte.ts` as `board`
-together with `live`. Components import those; they do not receive them through props.
+**Boards belong to the address of the page.** That is why the app runs on port 5180, always, both
+while it is worked on and when it is finished, and tests on others.
 
-## Live (`board/live.svelte.ts`)
+## The language (`math/parse`, `math/eval`)
 
-```ts
-class Live {
-  read(line: string): Reading;                   // reactive
-  view(line: string): View[];                    // reactive
-  handles(line: string): Handle[];               // reactive
-  tokens(line: string): Token[];                 // reactive
-  sources(line: string): string[];               // lines this one is built on
-  users(line: string): string[];                 // lines built on this one
-  whereIs(line: string): string | undefined;     // the object that owns a line
-  /** Drag a number. Rewrites the source of the line it lives in, through the store. */
-  tune(t: Tune, value: number, gesture?: Gesture): void;
-  sweep(line: string, nudge?: string): Sweep | null;
-  probe(line: string, given: Record<string, number>): Value | null;
-}
-```
+A line goes through these, and each step only knows what it has to:
 
-## The board on screen
+1. **Read** (`parse/`): LaTeX or typed text → tokens → a tree. What a name means is not known yet,
+   except for which words exist and which letters have a meaning, since `AB = C` depends on it.
+   What can be meant in two ways is marked (`maybe`, `brackets`, `apart`) and left open.
+2. **Look up** (`eval/scopes.ts`): from the inside out, the same note, the same idea, the ideas
+   around it, the open board; among equals the closest one. A name means one thing. The second
+   definition of it on a board is a claim about the first.
+3. **Read again** (`eval/reread.ts`, `kinds.ts`): now that it is known what everything is, `(f + g)(2)`
+   turns out to be a call, `u · A v` a dot product, `f^{-1}(x)` the inverse.
+4. **Compile** (`eval/compile.ts`): to functions of a frame of slots, and next to them to JavaScript
+   text wherever it is plain arithmetic. That is what makes a sum of 300 000 pieces follow a finger.
+   Both must always agree, and `tests/unit/eval/fast.test.ts` checks it.
+5. **Say** (`eval/reading.ts`): value, exact form, hint, verdict, remarks.
 
-`Board.svelte` stacks, back to front: the dotted paper (canvas) → the world layer (one `div` with
-`transform: translate() scale()`; ideas, threads as SVG, then every object component) → ink
-(canvas) → selection, handles, guides (screen space). Objects outside the screen are not mounted,
-but their math still counts.
+Three ideas do most of the work:
 
-Objects render inside a `w × h` box in board units and must stay sharp when zoomed: canvases take
-their backing resolution from `camera.z * devicePixelRatio` (capped), updated when zooming stops.
+- **A running quantity is a loop waiting to happen.** With `x = 0 -> 3`, an expression with `x` is a
+  *family*: a value for every piece. Its axes are part of the compiled code, and `sum`, `cumsum`,
+  `sort` … take them away again. `df` is what `f` changes by over one real step.
+- **What does not change is worked out once.** Something that reads no local slot is kept, and so are
+  running totals, terms of sequences, partial sums and areas up to a moving end (`Kept` in
+  `eval/entry.ts`, cleared together when something it depends on changes).
+- **Views, not graphs.** `views.ts` says what there is to see in a line, given the names of the axes:
+  curves, strips, fields, maps. An object chooses which of them to show and how. When there is
+  nothing to see, `unseen` says why.
+
+`World.set` notes that a line has changed; everything that depends on it is worked out again when
+somebody asks. Listeners hear which lines may say something else now.
+
+**Letters without a value** do not make an error but a question. An equation is solved for them
+(`unknowns.ts` for vectors and matrices, `cas/solve.ts` for numbers), a rule is tried with numbers,
+then with matrices and vectors when the letters look like it (`matrices.ts`), and rules about
+functions nobody has written with functions everybody knows (`samples.ts`).
+
+## Never silently wrong
+
+This is the rule everything here is measured by. Better "I cannot tell" than a wrong number.
+
+- **Mistakes and undefined values are two things.** `NaN` means "not defined here" and is drawn as a
+  gap. A `MathError` is a sentence for the person who wrote the line. A `NotFound` means that there
+  may well be an answer, but nobody found it. Whoever catches one lets everything else pass.
+- **What cancels to nothing is nothing** (`num/total.ts`): `0.1 + 0.2 - 0.3` is 0. Sums carry their
+  rounding along, and a sine knows how far off its angle may be (`num/angle.ts`).
+- **Whoever chooses says so** (`num/choices.ts`). Steps of 0.001 look just like the last digits of a
+  number. So `⌊x⌋`, `|x|`, `x < 3` and cases tell which way they went and how close it was. Between
+  two different choices a jump is meant; every other jump is rounding.
+- **Second opinions.** Short cuts are only taken when something independent agrees: a pattern in the
+  terms of a sum with what the terms do far away (`ahead.ts`), an exact form with the number, a
+  formula with a few values. `tests/unit/eval/second-opinion.test.ts` does the same from outside.
+- **What cannot be seen is said** (`draw/sight.ts`): outside of the window, thinner than a pixel,
+  hidden behind something, or drawn only in part.
+
+### Calculus with numbers (`num/calculus/`)
+
+For everything that has no formula.
+
+- `integral.ts` divides the line and looks for where a function has corners, jumps, poles and waves;
+  `area.ts` measures one stretch; `digits.ts` finds out where only rounding is left; `scale.ts` how
+  large the things are that a function is about; `waves.ts` follows waves that go on for ever.
+- An area is as exact as `accuracy.ts` says, and that depends on who asks: inside another area or in
+  a picture fewer digits do. `alone(…)` starts afresh, for what is kept and used by others.
+  `routine.ts` notices that an inner area always has the same shape, and takes the shortest way.
+  `accumulated.ts` puts areas that share almost everything together from pieces.
+- `limit.ts` and `walk.ts` go towards a place in steps that halve. The first part of the way that
+  already points somewhere decides, because the digits run out later on. Places in between have to
+  agree. `derivative.ts` is the same for slopes.
+- `series.ts` adds up without an end: patterns (`heading.ts`), what is still to come as an area
+  (`rest.ts`), and a look far ahead (`ahead.ts`).
+
+### Exact math (`cas/`)
+
+`read.ts` turns a tree into a normal form (`ex.ts`, `algebra.ts`), `write.ts` turns it back into what a
+person would write, and `simplify.ts` looks for what is shortest to read. The normal form writes
+`ln x` as `ln |x|`, so `prove.ts` only calls something zero where there is a value at all. Algebra can
+explode; `fuel.ts` counts its steps. It never looks at the clock: the same line has the same formula
+on every computer.
+
+### Claims (`discover/`)
+
+`judge.ts` asks in this order: is there a proof; do both sides have a value; where do they agree
+(`line.ts` walks along the number line, `places.ts` makes a place exact). `rounding.ts` says how much
+of a difference may be nothing but rounding, so that identities which lose digits are not called
+false. A verdict always says how it knows: by proof, by trying, by value.
+
+## Nobody waits, and nothing freezes
+
+A short line can ask for more than anybody would wait for. Three layers deal with that:
+
+- **The clock** (`math/clock.ts`). `within(ms, run)` gives some work a deadline; loops call `beat()` or
+  `tick()`. Work that has missed its deadline has no result, even when somebody on the way caught the
+  error. `undisturbed` stops in the middle as soon as the person does something.
+- **Late lines** (`eval/world.ts`, `board/late.ts`). A line gets a few dozen milliseconds. What takes
+  longer keeps what it said before, marked `late`, and is worked out when nobody does anything.
+  While something is dragged there is a `quick` version of everything: fewer digits, no proofs.
+- **Pictures bit by bit** (`objects/easel.ts`, `studio.svelte.ts`, `draw/draft.ts`). What cannot be
+  drawn in one go is drawn a little in every frame, coarse at first, and everything on the board gets
+  its turn. Meanwhile the old picture stands where it belongs now (`carried.ts`). `craft.ts` in
+  `plane/` and `space/` says how each kind of view is drawn that way. Single results that take long, in
+  tables and cells and on number lines, come through `objects/later.svelte.ts`.
+
+`math/pace.ts` remembers how long something took, so that what was too slow is not tried in every
+frame. `Unfinished.svelte` tells the person when a picture is rough, partial, or too slow.
+
+Traps: a verdict or a picture must not depend on how fast the computer is in a way that makes it
+wrong, only in how much it says. Tests that need a slow computer set the clock by hand. And never
+write `xs.map(f)` with one of these functions: the index becomes a second number.
+
+## Pictures (`draw/`, `objects/plane`, `objects/space`)
+
+- `sample.ts` follows a curve and looks closer where it bends or jumps. `contour.ts` draws equations
+  and inequalities, also where two sides only touch (`touching.ts`). `labels.ts` puts names next to
+  things without covering others.
+- `plane.ts` and `pieces.ts` turn views into something that can be painted at any zoom.
+- A space is made without a graphics card (`space/model.ts`, `solid.ts`, `drape.ts`, tested in Node)
+  and painted by three.js (`space/card/`), in one canvas that all spaces of the board share.
+- Planes can share an axis or a scale (`plane/ties.ts`): that is how graphs stay proportional.
+
+## The trail (`trail/`)
+
+Threads say what came from what; dragging out of a line makes one by itself. A branch is a copy to
+try something else, with a note of what is different. *How did I get here* follows threads, the use
+of names and the log back to the beginning. The strip at the bottom plays the whole board from its
+log. *All ideas* lists everything by idea.
+
+## Examples (`examples/`)
+
+They are written the way a person would type them (`page.ts`), and are drawn anew each time. An
+example is not stored until somebody changes it, and then it is a board like any other. Their texts
+are our own words.
 
 ## Pointer rules
 
@@ -137,14 +239,18 @@ their backing resolution from `camera.z * devicePixelRatio` (capped), updated wh
   Escape goes out, then deselects.
 - Inside a plane or a space, dragging and the wheel move *its* view, not the board.
 - Anything with `data-grab` handles its own dragging (sliders, points on a curve, numbers).
+- `board/input.ts` listens on the board itself, before Svelte does. A component that wants to be first
+  uses `onpointerdowncapture`. Everything is timed by the event, not by when the page got to it.
 - Moving and resizing snap to the edges and centres of nearby objects, with a thin guide. Alt
   turns that off.
 - Every target is at least 32px with a mouse and 44px on touch (`@media (pointer: coarse)`).
 
 Keys: `V` select, `H` hand, `P` pen, `Y` marker, `E` eraser, `T` text, `M` math, `G` plane,
-`I` idea, `A` arrow, `L` line, `R` rectangle, `O` ellipse, `B` branch, `/` or `ctrl+K` everything
-else. `ctrl+D` duplicate, `ctrl+A`, `delete`, arrows nudge, `ctrl+C/X/V`, `shift+1` fit everything,
-`shift+2` fit selection, `ctrl+0` 100%. Shortcuts never fire while typing.
+`A` arrow, `L` line, `R` rectangle, `O` ellipse, `I` idea, or wrap what is selected in one, `B` branch,
+`J` how did I get here, `N` roll again, `shift+I` all ideas, `shift+T` the board through time, `/` or
+`ctrl+K` everything else, `?` all keys. `ctrl+D` duplicate, `ctrl+A`, `delete`, arrows nudge,
+`ctrl+C/X/V`, `shift+1` fit everything, `shift+2` fit selection, `ctrl+0` 100%. They are registered
+with their commands (`ui/commands.ts`) and never fire while typing.
 
 ## Look
 
@@ -161,12 +267,25 @@ out of the way. Two papers: night (default) and paper.
 - Words: sentence case, short, plain. Say what happens ("Delete board"), and in errors what to do
   next. The person may not know the jargon.
 
+## Without a connection
+
+`scripts/offline` writes a service worker with the list of files of each build, and `offline.ts` starts
+it, only in the finished page. An address on this computer or with https keeps a copy and opens by
+itself; plain http from another device cannot.
+
 ## Working on this repository
 
 - Contracts: `math/ast.ts`, `math/value.ts`, `math/world-types.ts`, `board/types.ts`,
-  `objects/registry.ts`, and the interfaces above. Do not change them on your own.
-- Pure logic lives in `.ts` files with tests in `tests/unit/<area>/*.test.ts` (Vitest). Components
-  stay thin.
+  `objects/registry.ts`. A change there touches everything.
+- A new version of the file format needs a function in `MIGRATIONS` (`board/persist.ts`): boards from
+  last year have to open.
+- Pure logic lives in `.ts` files with tests in `tests/unit/<area>/*.test.ts` (Vitest, in Node).
+  Components stay thin.
+- **Every row of the tables in `LANGUAGE.md` is a test** (`tests/unit/language.test.ts`). To change the
+  language, change the row first. `new Sheet(…)` in `tests/unit/eval/sheet.ts` is a board without a
+  board: it takes typed lines and answers questions about them.
+- `tests/e2e` drives the real app with `Desk` (`desk.ts`), which can look at the board through
+  `window.playground`. That exists only while developing.
 - Comments explain why, not what. No commented-out code, no TODOs left behind.
 - `npm run check` (types), `npm test`, `npm run build`, `npm run e2e`.
 - To look at the app: `scripts/stage.mjs` starts it on a free port in a real Chromium and hands you
