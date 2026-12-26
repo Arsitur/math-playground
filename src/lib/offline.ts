@@ -4,6 +4,8 @@
  * https and for pages from this very computer.
  */
 export function keepOffline(): void {
+  // Desktop app already serves bundled assets locally.
+  if (typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window) return;
   const { serviceWorker } = navigator;
   if (!serviceWorker) return;
   const worker = new URL('sw.js', document.baseURI);
