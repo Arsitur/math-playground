@@ -1,12 +1,12 @@
 ---
 gsd_state_version: '1.0'
-status: planning
+status: in_progress
 progress:
   total_phases: 7
-  completed_phases: 0
-  total_plans: 0
-  completed_plans: 0
-  percent: 0
+  completed_phases: 1
+  total_plans: 3
+  completed_plans: 3
+  percent: 14
 ---
 
 # Project State
@@ -17,30 +17,30 @@ See: [.planning/PROJECT.md](PROJECT.md) (updated 2026-12-27)
 
 **Core value:** Write math naturally on an infinite canvas — by hand, keyboard, or `Ctrl+V` from AI agents — and watch every connected idea stay live, honest, and reliably saved across PC and iPad without mandatory accounts or cloud servers.
 **Baseline:** `v0.1.0-beta.3` (commit `9234572`, 2026-12-27)
-**Current focus:** Phase 1 — Sync v2 Reliability, Security & Tauri Hardening
+**Current focus:** Phase 2 — Security, Bundle Splitting, Version Hygiene & CI Expansion
 **Mode:** `mvp`
 
 ## Current Position
 
-Phase: 0 complete (Onboarding ready) → Phase 1 of 7 queued (Sync v2 Reliability, Security & Tauri Hardening)
-Plan: 0 of TBD in current phase
-Status: Ready to plan Phase 1
-Last activity: 2026-12-27 — Initialized roadmap (7 phases, 39/39 v1.0 requirements mapped) and project state
+Phase: 1 of 7 complete (Verified PASS: 10/10 requirements, 5/5 success criteria) → Phase 2 queued
+Plan: 3 of 3 complete in Phase 1
+Status: Ready to plan Phase 2
+Last activity: 2026-12-27 — Completed & verified Phase 1 (Sync v2 Reliability, Security & Tauri Hardening; `01-VERIFICATION.md` PASS)
 
-Progress: [░░░░░░░░░░] 0%
+Progress: [█░░░░░░░░░] 14%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 0
-- Average duration: - min
-- Total execution time: 0.0 hours
+- Total plans completed: 3
+- Average duration: ~6 min
+- Total execution time: 0.3 hours
 
 **By Phase:**
 
 | Phase | Plans | Total | Avg/Plan |
 |-------|-------|-------|----------|
-| - | - | - | - |
+| 1. Sync v2 Reliability, Security & Tauri Hardening | 3/3 | ~18m | ~6m |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -72,7 +72,7 @@ None yet.
 
 ### Blockers/Concerns
 
-- **Phase 1 (P0):** Active LAN sync duplication/resurrection bugs, silent `> 30 MiB` truncation, wildcard CORS, missing pairing auth, `csp: null`, and unrestricted `dir: String` Tauri IPC.
+- **Phase 1 Complete (2026-12-27):** Fixed LAN sync duplicate loops, added deletion tombstones, pairing token auth (`#sync=<token>` → `X-Sync-Token`), strict Origin/CORS, `413`/`409` handling, offline LAN IP discovery, Rust `ApprovedDir` IPC state, canonical TS/Rust filename sanitization, conflict resolution UI, and Rust + TS test suites. Four non-blocking INFO advisories remain in `01-VERIFICATION.md`.
 - **Phase 2:** Must verify exact Tauri CSP against MathLive, strict Mermaid, WebGL2, and LAN `http://` sync; confirm whether `prosemirror-history` / `prosemirror-inputrules` are unused.
 - **Phase 5:** Boards > 50 MiB with embedded base64 pictures will hit `413` until v2 content-addressed `/api/sync/picture/<hash>` lands.
 - **Phase 7B:** macOS/Xcode/Apple Developer account required for signed macOS notarization and native iPadOS builds; real iPad hardware QA still needed beyond CI WebKit smoke.
@@ -86,5 +86,5 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-12-27
-Stopped at: ROADMAP.md, STATE.md, and REQUIREMENTS.md traceability initialized (commit baseline `9234572`, `v0.1.0-beta.3`).
+Stopped at: Phase 1 complete and verified (`01-VERIFICATION.md` PASS); ready to plan Phase 2.
 Resume file: None

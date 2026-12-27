@@ -86,16 +86,16 @@
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| SYNC-01 | Phase 1 | Pending |
-| SYNC-02 | Phase 1 | Pending |
-| SYNC-03 | Phase 1 | Pending |
-| SYNC-04 | Phase 1 | Pending |
-| SYNC-05 | Phase 1 | Pending |
-| SYNC-06 | Phase 1 | Pending |
-| SYNC-07 | Phase 1 | Pending |
-| SYNC-08 | Phase 1 | Pending |
-| SYNC-09 | Phase 1 | Pending |
-| SYNC-10 | Phase 1 | Pending |
+| SYNC-01 | Phase 1 | Complete |
+| SYNC-02 | Phase 1 | Complete |
+| SYNC-03 | Phase 1 | Complete |
+| SYNC-04 | Phase 1 | Complete |
+| SYNC-05 | Phase 1 | Complete |
+| SYNC-06 | Phase 1 | Complete |
+| SYNC-07 | Phase 1 | Complete |
+| SYNC-08 | Phase 1 | Complete |
+| SYNC-09 | Phase 1 | Complete |
+| SYNC-10 | Phase 1 | Complete |
 | SEC-01 | Phase 2 | Pending |
 | SEC-02 | Phase 2 | Pending |
 | ARCH-02 | Phase 2 | Pending |

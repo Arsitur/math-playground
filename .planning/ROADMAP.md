@@ -17,7 +17,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - **v1.0 Bonus / Post-Core:** Phase 6 (Lasso → AI Diagram)
 - **Optional / Separate Signing Track:** Phase 7 (7A zero-dep Study Lenses; 7B Native iPadOS Groundwork requiring macOS/Xcode/Apple signing)
 
-- [ ] **Phase 1: Sync v2 Reliability, Security & Tauri Hardening** - Fix duplicate/resurrection sync bugs, lock down LAN HTTP auth/CORS/limits and Tauri IPC `ApprovedDir`, detect offline LAN IPs, and add Rust + TS round-trip tests.
+- [x] **Phase 1: Sync v2 Reliability, Security & Tauri Hardening** - Fix duplicate/resurrection sync bugs, lock down LAN HTTP auth/CORS/limits and Tauri IPC `ApprovedDir`, detect offline LAN IPs, and add Rust + TS round-trip tests.
 - [ ] **Phase 2: Security, Bundle Splitting, Version Hygiene & CI Expansion** - Replace regex SVG sanitization with `DOMPurify` inside modular `src/lib/ui/diagram/`, add explicit Tauri CSP, eliminate `[INEFFECTIVE_DYNAMIC_IMPORT]` warnings, switch SW precache to core-only, unify `APP_VERSION`, and expand CI with `cargo test`, Playwright E2E, and WebKit smoke checks.
 - [ ] **Phase 3: Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish** - Decompose `Settings.svelte` and `input.ts`, fix plain-HTTP iPad clipboard calls, harden `webglcontextlost`/memory handling, and meet WCAG AA contrast and `44×44px` coarse-pointer targets.
 - [ ] **Phase 4: Community Plugin Ecosystem v1** - Validate plugin manifests strictly, isolate async setup and runtime errors, add enable/disable/remove/local-loader UI with trust warning, and update `docs/PLUGINS.md` plus 3 CI-checked starter templates.
@@ -38,7 +38,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. QR pairing resolves reachable offline/isolated LAN adapters (skipping loopback, link-local, WSL, and Docker), embeds `#sync=<token>` stripped to `sessionStorage` and verified in constant time via `X-Sync-Token` with a **Regenerate token** control in Settings, locks CORS/Origin against `Host`, and rejects uploads `> 50 MiB` with HTTP `413` instead of truncating.
   4. Conflicting offline edits return `409 Conflict` with non-destructive conflict copies and an optional Resolve dialog (`Keep PC` / `Keep iPad` / `Keep both`); polling pauses when `document.hidden` with exponential backoff on disconnect; and the top bar shows a quiet sync status pill.
   5. Shared TS and Rust test vectors pass for canonical board filenames (Unicode NFC, Windows reserved names, trailing dots/spaces), and `cargo test` plus TS sync round-trip integration tests pass.
-**Plans**: TBD
+**Plans**: 3/3 complete (`01-01`, `01-02`, `01-03` — Verified PASS in `01-VERIFICATION.md`)
 **UI hint**: yes
 
 ### Phase 2: Security, Bundle Splitting, Version Hygiene & CI Expansion
@@ -126,7 +126,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 (Phase 7B
 
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
-| 1. Sync v2 Reliability, Security & Tauri Hardening | 0/TBD | Not started | - |
+| 1. Sync v2 Reliability, Security & Tauri Hardening | 3/3 | Complete | 2026-12-27 |
 | 2. Security, Bundle Splitting, Version Hygiene & CI Expansion | 0/TBD | Not started | - |
 | 3. Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish | 0/TBD | Not started | - |
 | 4. Community Plugin Ecosystem v1 | 0/TBD | Not started | - |
