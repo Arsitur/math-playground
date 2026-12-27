@@ -1,6 +1,7 @@
 import type { Desk } from '../desk';
 import type { ToolName } from '../store.svelte';
 import { EraserTool } from './eraser';
+import { LassoTool } from './lasso';
 import { PenTool } from './pen';
 import { PlaceTool } from './place';
 import { SelectTool } from './select';
@@ -21,7 +22,8 @@ const makers = new Map<ToolName, Maker>([
   ['line', (desk) => new ShapeTool(desk, 'line')],
   ['arrow', (desk) => new ShapeTool(desk, 'arrow')],
   ['rect', (desk) => new ShapeTool(desk, 'rect')],
-  ['ellipse', (desk) => new ShapeTool(desk, 'ellipse')]
+  ['ellipse', (desk) => new ShapeTool(desk, 'ellipse')],
+  ['lasso', (desk) => new LassoTool(desk)]
 ]);
 
 /** Adds a tool that is chosen with `board.tool = name`. Call it before the board is shown. */

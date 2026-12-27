@@ -1,4 +1,5 @@
 pub mod filename;
+pub mod secrets;
 pub mod sync_server;
 
 use serde::{Deserialize, Serialize};
@@ -530,7 +531,11 @@ pub fn run() {
             sync_server_start,
             sync_server_stop,
             sync_server_status,
-            sync_server_regenerate_token
+            sync_server_regenerate_token,
+            secrets::secret_set,
+            secrets::secret_get,
+            secrets::secret_delete,
+            secrets::secret_has
         ])
         .run(tauri::generate_context!())
         .expect("error while running Math Playground");

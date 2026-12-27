@@ -5,6 +5,21 @@ export type ThemeMode = 'night' | 'paper' | 'system';
 export type CanvasGrid = 'dots' | 'grid' | 'none';
 export type NoteFont = 'serif' | 'sans' | 'hand';
 export type HoldShapeKind = 'line' | 'rectangle' | 'circle' | 'ellipse' | 'triangle' | 'wave';
+export type AiProviderPref = 'none' | 'local' | 'openai' | 'gemini' | 'anthropic';
+
+export interface AiCloudModels {
+  openai: string;
+  gemini: string;
+  anthropic: string;
+}
+
+export const DEFAULT_AI_LOCAL_URL = 'http://localhost:11434/v1/chat/completions';
+export const DEFAULT_AI_LOCAL_MODEL = 'qwen2.5vl:7b';
+export const DEFAULT_AI_CLOUD_MODELS: Readonly<AiCloudModels> = {
+  openai: 'gpt-4o-mini',
+  gemini: 'gemini-2.5-flash',
+  anthropic: 'claude-sonnet-4-20250514'
+};
 
 export const HOLD_SHAPE_KINDS: readonly HoldShapeKind[] = [
   'line',
@@ -125,6 +140,10 @@ export interface PrefsState {
   holdToShape: boolean;
   holdShapes: Record<HoldShapeKind, boolean>;
   shortcuts: Record<string, string>;
+  aiProvider: AiProviderPref;
+  aiLocalUrl: string;
+  aiLocalModel: string;
+  aiCloudModel: AiCloudModels;
 }
 
 const KEY = 'math-playground:prefs:v1';
@@ -147,7 +166,11 @@ export const DEFAULT_PREFS: PrefsState = {
   diskSyncDelayMs: 3000,
   holdToShape: true,
   holdShapes: { ...DEFAULT_HOLD_SHAPES },
-  shortcuts: {}
+  shortcuts: {},
+  aiProvider: 'none',
+  aiLocalUrl: DEFAULT_AI_LOCAL_URL,
+  aiLocalModel: DEFAULT_AI_LOCAL_MODEL,
+  aiCloudModel: { ...DEFAULT_AI_CLOUD_MODELS }
 };
 
 function normalizeColorOrder(raw: unknown): Color[] {
@@ -174,7 +197,8 @@ function freshDefaults(): PrefsState {
     colorOrder: [...DEFAULT_COLOR_ORDER],
     hiddenTools: [],
     holdShapes: { ...DEFAULT_HOLD_SHAPES },
-    shortcuts: {}
+    shortcuts: {},
+    aiCloudModel: { ...DEFAULT_AI_CLOUD_MODELS }
   };
 }
 
@@ -239,6 +263,38 @@ export function parsePrefs(raw: string | null | undefined): PrefsState {
         }
       }
     }
+    const aiProvider: AiProviderPref =
+      parsed.aiProvider === 'local' ||
+      parsed.aiProvider === 'openai' ||
+      parsed.aiProvider === 'gemini' ||
+      parsed.aiProvider === 'anthropic' ||
+      parsed.aiProvider === 'none'
+        ? parsed.aiProvider
+        : DEFAULT_PREFS.aiProvider;
+    let aiLocalUrl = DEFAULT_AI_LOCAL_URL;
+    if (typeof parsed.aiLocalUrl === 'string' && parsed.aiLocalUrl.trim().length > 0) {
+      try {
+        const u = new URL(parsed.aiLocalUrl.trim());
+        if (u.protocol === 'http:' || u.protocol === 'https:') {
+          aiLocalUrl = parsed.aiLocalUrl.trim();
+        }
+      } catch {
+        // Keep safe default on invalid URL.
+      }
+    }
+    const aiLocalModel =
+      typeof parsed.aiLocalModel === 'string' && parsed.aiLocalModel.trim().length > 0
+        ? parsed.aiLocalModel.trim()
+        : DEFAULT_AI_LOCAL_MODEL;
+    const aiCloudModel: AiCloudModels = { ...DEFAULT_AI_CLOUD_MODELS };
+    if (parsed.aiCloudModel && typeof parsed.aiCloudModel === 'object' && !Array.isArray(parsed.aiCloudModel)) {
+      for (const key of ['openai', 'gemini', 'anthropic'] as const) {
+        const value = (parsed.aiCloudModel as Record<string, unknown>)[key];
+        if (typeof value === 'string' && value.trim().length > 0) {
+          aiCloudModel[key] = value.trim();
+        }
+      }
+    }
     return {
       themeMode,
       preset: typeof parsed.preset === 'string' ? parsed.preset : DEFAULT_PREFS.preset,
@@ -260,7 +316,11 @@ export function parsePrefs(raw: string | null | undefined): PrefsState {
       diskSyncDelayMs,
       holdToShape: typeof parsed.holdToShape === 'boolean' ? parsed.holdToShape : DEFAULT_PREFS.holdToShape,
       holdShapes,
-      shortcuts
+      shortcuts,
+      aiProvider,
+      aiLocalUrl,
+      aiLocalModel,
+      aiCloudModel
     };
   } catch {
     return freshDefaults();
@@ -312,6 +372,10 @@ class Prefs {
   holdToShape = $state<boolean>(true);
   holdShapes = $state<Record<HoldShapeKind, boolean>>({ ...DEFAULT_HOLD_SHAPES });
   shortcuts = $state<Record<string, string>>({});
+  aiProvider = $state<AiProviderPref>('none');
+  aiLocalUrl = $state<string>(DEFAULT_AI_LOCAL_URL);
+  aiLocalModel = $state<string>(DEFAULT_AI_LOCAL_MODEL);
+  aiCloudModel = $state<AiCloudModels>({ ...DEFAULT_AI_CLOUD_MODELS });
   /** Updated on every save so Settings can flash a quiet auto-saved indicator. */
   savedAt = $state<number>(0);
 
@@ -347,6 +411,10 @@ class Prefs {
     this.holdToShape = next.holdToShape;
     this.holdShapes = { ...next.holdShapes };
     this.shortcuts = { ...next.shortcuts };
+    this.aiProvider = next.aiProvider;
+    this.aiLocalUrl = next.aiLocalUrl;
+    this.aiLocalModel = next.aiLocalModel;
+    this.aiCloudModel = { ...next.aiCloudModel };
   }
 
   #save() {
@@ -369,7 +437,11 @@ class Prefs {
         diskSyncDelayMs: this.diskSyncDelayMs,
         holdToShape: this.holdToShape,
         holdShapes: { ...this.holdShapes },
-        shortcuts: { ...this.shortcuts }
+        shortcuts: { ...this.shortcuts },
+        aiProvider: this.aiProvider,
+        aiLocalUrl: this.aiLocalUrl,
+        aiLocalModel: this.aiLocalModel,
+        aiCloudModel: { ...this.aiCloudModel }
       };
       localStorage.setItem(KEY, JSON.stringify(snapshot));
       if (!this.#booting) this.savedAt = Date.now();
@@ -538,9 +610,40 @@ class Prefs {
         | 'toolbarIdleMs'
         | 'diskSyncDelayMs'
         | 'holdToShape'
+        | 'aiProvider'
+        | 'aiLocalUrl'
+        | 'aiLocalModel'
+        | 'aiCloudModel'
       >
     >
   ) {
+    if (patch.aiLocalUrl !== undefined) {
+      try {
+        const u = new URL(patch.aiLocalUrl.trim());
+        if (u.protocol === 'http:' || u.protocol === 'https:') {
+          this.aiLocalUrl = patch.aiLocalUrl.trim();
+        }
+      } catch {
+        // Ignore invalid local endpoint URL updates.
+      }
+      const { aiLocalUrl: _skip, ...rest } = patch;
+      patch = rest;
+    }
+    if (patch.aiCloudModel !== undefined) {
+      this.aiCloudModel = {
+        openai: patch.aiCloudModel.openai?.trim() || this.aiCloudModel.openai,
+        gemini: patch.aiCloudModel.gemini?.trim() || this.aiCloudModel.gemini,
+        anthropic: patch.aiCloudModel.anthropic?.trim() || this.aiCloudModel.anthropic
+      };
+      const { aiCloudModel: _skip, ...rest } = patch;
+      patch = rest;
+    }
+    if (patch.aiLocalModel !== undefined) {
+      const trimmed = patch.aiLocalModel.trim();
+      if (trimmed) this.aiLocalModel = trimmed;
+      const { aiLocalModel: _skip, ...rest } = patch;
+      patch = rest;
+    }
     Object.assign(this, patch);
     this.#save();
   }

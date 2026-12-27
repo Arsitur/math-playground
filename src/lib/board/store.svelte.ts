@@ -35,13 +35,14 @@ export type ToolName =
   | 'arrow'
   | 'rect'
   | 'ellipse'
+  | 'lasso'
   | `place:${string}`
   | (string & {});
 
 /** Many small changes that become one undo step. */
 export interface Gesture {
   update(id: string, patch: object): void;
-  add(draft: Draft): string;
+  add(draft: Draft, keep?: boolean): string;
   remove(ids: string[]): void;
   commit(): void;
   /** Puts everything back. */
@@ -359,9 +360,9 @@ export class BoardStore {
       update: (id, patch) => {
         if (open) this.batch(() => this.#write(writer, id, patch));
       },
-      add: (draft) => {
+      add: (draft, keep) => {
         if (!open) return '';
-        return this.batch(() => this.#make(writer, [draft], false)[0]);
+        return this.batch(() => this.#make(writer, [draft], keep ?? false)[0]);
       },
       remove: (ids) => {
         if (open) this.batch(() => this.#drop(writer, this.#withRest(ids)));
