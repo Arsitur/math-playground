@@ -152,7 +152,7 @@ test('copies between boards, and lists, finds, renames and deletes them', async 
 
   await page.getByRole('button', { name: 'All boards' }).click();
   await page.getByRole('button', { name: 'New board' }).click();
-  await expect(page.getByText('Double-click anywhere and write')).toBeVisible();
+  await expect(page.getByText('Write, sketch, or paste an AI diagram')).toBeVisible();
   await page.keyboard.press('Control+v');
   expect(await desk.objects()).toHaveLength(1);
   await desk.saved();
