@@ -21,6 +21,7 @@ jobs:
       - run: npm ci
       - run: npm run check:versions
       - run: npm run check
+      - run: npm run check:plugins
       - run: npm test
       - name: Build and fail on ineffective dynamic imports
         run: |
