@@ -289,7 +289,7 @@ export function parsePrefs(raw: string | null | undefined): PrefsState {
     const aiCloudModel: AiCloudModels = { ...DEFAULT_AI_CLOUD_MODELS };
     if (parsed.aiCloudModel && typeof parsed.aiCloudModel === 'object' && !Array.isArray(parsed.aiCloudModel)) {
       for (const key of ['openai', 'gemini', 'anthropic'] as const) {
-        const value = (parsed.aiCloudModel as Record<string, unknown>)[key];
+        const value: unknown = parsed.aiCloudModel[key];
         if (typeof value === 'string' && value.trim().length > 0) {
           aiCloudModel[key] = value.trim();
         }

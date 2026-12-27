@@ -17,6 +17,7 @@ import Hand from '@lucide/svelte/icons/hand';
 import Hundred from '@lucide/svelte/icons/search';
 import ImageIcon from '@lucide/svelte/icons/image-plus';
 import Keyboard from '@lucide/svelte/icons/keyboard';
+import Lasso from '@lucide/svelte/icons/lasso';
 import Line from '@lucide/svelte/icons/slash';
 import Marker from '@lucide/svelte/icons/highlighter';
 import MathIcon from '@lucide/svelte/icons/sigma';
@@ -35,6 +36,7 @@ import Trash from '@lucide/svelte/icons/trash-2';
 import Undo from '@lucide/svelte/icons/undo-2';
 import Unwrap from '@lucide/svelte/icons/ungroup';
 import Upload from '@lucide/svelte/icons/upload';
+import WandSparkles from '@lucide/svelte/icons/wand-sparkles';
 import ZoomIn from '@lucide/svelte/icons/zoom-in';
 import ZoomOut from '@lucide/svelte/icons/zoom-out';
 import SettingsIcon from '@lucide/svelte/icons/settings';
@@ -46,13 +48,16 @@ import type { ToolName } from '../board/store.svelte';
 import { surface } from '../board/surface';
 import { COLORS, type BoardObject, type Color, type ObjectType } from '../board/types';
 import { openExample } from '../examples/open';
+import { inkBounds } from '../objects/ink/stroke';
 import { allKinds, findKind } from '../objects/registry';
+import type { LassoTarget } from '../sketch/lasso-geometry';
+import { renderSketchSnapshot } from '../sketch/snapshot';
 import { theme } from '../theme/theme.svelte';
 import { prefs } from '../theme/prefs.svelte';
 import { addPictures, canPaste, copy, cut, duplicate, paste } from './clipboard';
 import { registerCommand, run, type Command } from './commands';
 import { download, messageOf, pickFiles } from './files';
-import { shell } from './shell.svelte';
+import { openLassoSession, shell } from './shell.svelte';
 import { toast, toasts } from './toasts.svelte';
 
 const present = () => board.past === null;
@@ -158,6 +163,12 @@ export const NOTE_SIZES: readonly { size: number; label: string }[] = [
   { size: 48, label: 'Huge' }
 ];
 
+const selectedSketchTargets = (): LassoTarget[] =>
+  board.selection
+    .map((id) => board.objects.get(id))
+    .filter((o): o is LassoTarget => o !== undefined && (o.type === 'ink' || o.type === 'shape'))
+    .sort((a, b) => board.orderIndex(a.id) - board.orderIndex(b.id));
+
 const choose = (tool: ToolName) => () => {
   board.tool = tool;
 };
@@ -168,6 +179,34 @@ const tools: Command[] = [
   { id: 'tool.pen', label: 'Pen', keys: ['q', 'p'], icon: Pen, run: choose('pen') },
   { id: 'tool.marker', label: 'Marker', keys: 'y', icon: Marker, run: choose('marker') },
   { id: 'tool.eraser', label: 'Eraser', keys: 'e', icon: Eraser, run: choose('eraser') },
+  { id: 'tool.lasso', label: 'Lasso sketch', keys: 'w', icon: Lasso, run: choose('lasso') },
+  {
+    id: 'sketch.convert',
+    label: 'Convert sketch to diagram',
+    icon: WandSparkles,
+    menu: 'selection' as const,
+    quiet: true,
+    when: () => present() && selectedSketchTargets().length > 0,
+    run: () =>
+      void attempt(() => {
+        const targets = selectedSketchTargets();
+        if (targets.length === 0) return;
+        const box = boundsOf(
+          targets.map((o) => (o.type === 'ink' ? inkBounds(o) : { x: o.x, y: o.y, w: o.w, h: o.h }))
+        );
+        if (!box) return;
+        const snap = renderSketchSnapshot(targets, box);
+        openLassoSession({
+          homeBoardId: board.id,
+          bounds: snap.bounds,
+          objectIds: targets.map((o) => o.id),
+          dataUrl: snap.dataUrl,
+          width: snap.width,
+          height: snap.height,
+          toBlob: snap.toBlob
+        });
+      })
+  },
   {
     id: 'tool.text',
     label: 'Text',

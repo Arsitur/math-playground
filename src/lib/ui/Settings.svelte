@@ -9,11 +9,13 @@
   import Sliders from '@lucide/svelte/icons/sliders-horizontal';
   import Smartphone from '@lucide/svelte/icons/smartphone';
   import Sparkles from '@lucide/svelte/icons/sparkles';
+  import WandSparkles from '@lucide/svelte/icons/wand-sparkles';
   import X from '@lucide/svelte/icons/x';
   import { APP_VERSION } from '../plugins/registry';
   import { prefs } from '../theme/prefs.svelte';
   import Dialog from './Dialog.svelte';
   import IconButton from './IconButton.svelte';
+  import AiSection from './settings/AiSection.svelte';
   import AppearanceSection from './settings/AppearanceSection.svelte';
   import CanvasToolbarSection from './settings/CanvasToolbarSection.svelte';
   import ConnectSection from './settings/ConnectSection.svelte';
@@ -22,7 +24,7 @@
   import ShortcutsSection from './settings/ShortcutsSection.svelte';
   import './settings/settings.css';
 
-  type Section = 'general' | 'appearance' | 'canvas' | 'shortcuts' | 'connect' | 'plugins';
+  type Section = 'general' | 'appearance' | 'canvas' | 'shortcuts' | 'connect' | 'plugins' | 'ai';
 
   let { onclose, initialSection = 'general' }: { onclose: () => void; initialSection?: Section } = $props();
 
@@ -52,7 +54,8 @@
     { id: 'canvas', label: 'Canvas & toolbar', icon: Sparkles },
     { id: 'shortcuts', label: 'Shortcuts', icon: Keyboard },
     { id: 'connect', label: 'Save & iPad', icon: Smartphone },
-    { id: 'plugins', label: 'Plugins', icon: Puzzle }
+    { id: 'plugins', label: 'Plugins', icon: Puzzle },
+    { id: 'ai', label: 'AI & Sketch', icon: WandSparkles }
   ] as const;
 </script>
 
@@ -101,6 +104,8 @@
           <ConnectSection {onclose} />
         {:else if section === 'plugins'}
           <PluginsSection />
+        {:else if section === 'ai'}
+          <AiSection />
         {/if}
       </div>
     </div>

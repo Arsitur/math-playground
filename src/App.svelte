@@ -17,6 +17,7 @@
   import EmptyHint from './lib/ui/EmptyHint.svelte';
   import History from './lib/ui/History.svelte';
   import { keepInks, recallInks } from './lib/ui/inks';
+  import LassoDialog from './lib/ui/LassoDialog.svelte';
   import Library from './lib/ui/Library.svelte';
   import LostHint from './lib/ui/LostHint.svelte';
   import Menu from './lib/ui/Menu.svelte';
@@ -249,6 +250,7 @@
   {/await}
 {/if}
 {#if shell.syncConflicts}<SyncConflictDialog onclose={() => (shell.syncConflicts = false)} />{/if}
+{#if shell.lasso}<LassoDialog session={shell.lasso} onclose={() => (shell.lasso = null)} />{/if}
 {#if shell.deleting}<ConfirmDelete {...shell.deleting} />{/if}
 <Toast />
 <Tooltip />

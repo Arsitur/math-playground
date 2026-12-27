@@ -26,6 +26,7 @@ less used parts move into the colour button and into the plus menu, so that it a
     'tool.pen': 'pen',
     'tool.marker': 'marker',
     'tool.eraser': 'eraser',
+    'tool.lasso': 'lasso',
     'tool.text': 'place:note/text',
     'tool.math': 'place:note/math',
     'tool.line': 'line',
@@ -38,12 +39,12 @@ less used parts move into the colour button and into the plus menu, so that it a
 
   const GROUPS: readonly (readonly string[])[] = [
     ['tool.select', 'tool.hand'],
-    ['tool.pen', 'tool.marker', 'tool.eraser'],
+    ['tool.pen', 'tool.marker', 'tool.eraser', 'tool.lasso'],
     ['tool.text', 'tool.math'],
     ['tool.plane']
   ];
   /** What goes into the plus menu first when there is no room. */
-  const LEAST = ['tool.hand', 'tool.plane', 'tool.marker', 'tool.text'];
+  const LEAST = ['tool.hand', 'tool.plane', 'tool.marker', 'tool.lasso', 'tool.text'];
 
   const coarse = new MediaQuery('pointer: coarse');
   const ipad = isIPad();

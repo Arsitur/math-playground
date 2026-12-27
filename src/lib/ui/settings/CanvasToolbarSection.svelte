@@ -42,6 +42,7 @@
     { id: 'tool.pen', label: 'Pen' },
     { id: 'tool.marker', label: 'Marker' },
     { id: 'tool.eraser', label: 'Eraser' },
+    { id: 'tool.lasso', label: 'Lasso sketch' },
     { id: 'tool.text', label: 'Text' },
     { id: 'tool.math', label: 'Math' },
     { id: 'tool.plane', label: 'Plane' }
