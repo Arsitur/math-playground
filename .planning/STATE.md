@@ -61,11 +61,12 @@ Full log lives in `.planning/PROJECT.md`. Recent decisions guiding execution:
 
 ### Open Questions (from Research Summary)
 
-1. **SVG sanitizer (Phase 2):** Approve adding `dompurify` (~11.9 KB gz, recommended) or stay zero-new-JS-deps with a custom `DOMParser` allowlist walker?
-2. **Next release version mapping (Phase 2):** `tauri.conf.json` is already `0.1.2`; confirm monotonic bump (e.g., `0.1.3` numeric / `0.1.0-beta.4` SemVer vs bumping both to `0.2.0` / `1.0.0-rc.1`).
-3. **Sync conflict UX default (Phase 1):** Auto-create `"<name> (conflict copy)"` immediately on `409` with optional Resolve dialog, or block on the modal first?
+1. **SVG sanitizer (Phase 2):** Resolved — using dedicated `DOMPurify` SVG allowlist.
+2. **Next release version mapping:** `tauri.conf.json` is already `0.1.2`; confirm monotonic bump on next public tag (e.g., `0.1.3` numeric / `0.1.0-beta.4` SemVer).
+3. **Sync conflict UX default (Phase 1):** Resolved — auto-creates non-destructive conflict copy on `409` with optional `SyncConflictDialog`.
 4. **Desktop BYO-key storage (Phase 6):** Use `keyring` crate (OS credential vault) or `tauri-plugin-stronghold` (keeping web strictly session-memory default)?
 5. **v1.0 release boundary (Phase 7B):** Confirm shipping v1.0 on Web/PWA + Desktop + LAN-paired iPad while tracking native iPadOS App Store signing as its own post-v1.0 milestone.
+6. **Cut-off user request (2026-12-27):** Artur wrote `"am zis ca vreau un fucking shortcut pentru"` (missing end of sentence) — ask him which specific shortcut he meant so we wire it immediately!
 
 ### Pending Todos
 

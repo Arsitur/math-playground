@@ -19,7 +19,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Sync v2 Reliability, Security & Tauri Hardening** - Fix duplicate/resurrection sync bugs, lock down LAN HTTP auth/CORS/limits and Tauri IPC `ApprovedDir`, detect offline LAN IPs, and add Rust + TS round-trip tests.
 - [x] **Phase 2: Security, Bundle Splitting, Version Hygiene & CI Expansion** - Replace regex SVG sanitization with `DOMPurify` inside modular `src/lib/ui/diagram/`, add explicit Tauri CSP, eliminate `[INEFFECTIVE_DYNAMIC_IMPORT]` warnings, switch SW precache to core-only, unify `APP_VERSION`, and expand CI with `cargo test`, Playwright E2E, and WebKit smoke checks.
-- [ ] **Phase 3: Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish** - Decompose `Settings.svelte` and `input.ts`, fix plain-HTTP iPad clipboard calls, harden `webglcontextlost`/memory handling, and meet WCAG AA contrast and `44×44px` coarse-pointer targets.
+- [ ] **Phase 3: Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish** - Decompose `Settings.svelte` and `input.ts`, fix plain-HTTP iPad clipboard calls, harden `webglcontextlost`/memory handling, meet WCAG AA contrast and `44×44px` coarse-pointer targets, and ship color hotkeys `1–9,0`, custom shortcut rebinding (Pen=`Q`), hold-to-shape settings (`+Wave` & no-match cue), and easy tiny-object moving.
 - [ ] **Phase 4: Community Plugin Ecosystem v1** - Validate plugin manifests strictly, isolate async setup and runtime errors, add enable/disable/remove/local-loader UI with trust warning, and update `docs/PLUGINS.md` plus 3 CI-checked starter templates.
 - [ ] **Phase 5: Performance Scaling, Lightweight Org & Print Export** - Add `SpatialGrid(256)` indexing, zoom-independent ink precision, LRU compiled-function eviction, backward-compatible optional pinning/tags, and light-paper vector PDF print export.
 - [ ] **Phase 6: Handwriting Lasso → AI Diagram Pipeline** - Add freehand Lasso cropper with zero-key copy-prompt preview handoff (default) and optional opt-in BYO-key / local Ollama vision adapters routing into Undo-safe board placement.
@@ -57,12 +57,13 @@ Decimal phases appear between their surrounding integers in numeric order.
 **Goal:** Decomposes `Settings.svelte` and `input.ts` into focused modules, fixes plain-HTTP iPad clipboard and WebGL/touch stability bugs, and elevates contrast, coarse-pointer tap targets, and modal keyboard navigation to WCAG AA / tablet standards.
 **Mode:** mvp
 **Depends on:** Phase 2
-**Requirements:** ARCH-01, ARCH-03, UI-01, UI-02, UI-03
+**Requirements:** ARCH-01, ARCH-03, UI-01, UI-02, UI-03, UI-04, UI-05, UI-06, UI-07
 **Success Criteria** (what must be TRUE):
   1. Opening Settings lazy-loads modular `src/lib/ui/settings/` section components with dynamic `qrcode` import, supports deep-link navigation straight to target sections from status pills/toasts, and routes every Settings copy button through HTTP-safe `src/lib/ui/clipboard.ts` so copying works on plain-HTTP LAN-paired iPads.
   2. Pointer and touch handling runs through modular `src/lib/board/input/` (`contacts.ts`, `gestures.ts`, `inertia.ts`) with stale-contact cleanup on `pointercancel`/`blur`/`visibilitychange` and palm-pinch cooldown preventing ghost contacts or unintended jumps.
   3. Shared WebGL2 `painter.ts` calls `event.preventDefault()` on `webglcontextlost`, resizes strictly to exact `(w, h)` buffers, applies tighter iPad canvas memory caps (`MOST`), and surfaces `QuotaExceededError` toasts cleanly instead of blanking cards or dropping writes silently.
   4. `--faint` text meets WCAG AA (`>= 4.5:1` contrast), `@media (pointer: coarse)` controls in Settings and `TopLeft` pills meet `>= 44×44px` tap targets, and keyboard focus traps / navigation work across modals on desktop and tablet viewports.
+  5. Color hotkeys `1–9, 0` follow `prefs.colorOrder`, Pen defaults to `Q` (keeping `P` alias) with live shortcut rebinding/reset in `Settings → Shortcuts`, hold-to-shape settings (6 shapes including `Wave`) work for mouse/tablet/Apple Pencil with a subtle "no shape matched" visual cue, and small selected objects (`min(w, h) < 48px`) move easily anywhere inside their bounding box.
 **Plans**: TBD
 **UI hint**: yes
 
@@ -115,7 +116,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   2. *(Sub-track 7A)* Fourier/wave rows provide an opt-in Web Audio API `PeriodicWave` **Listen (`▶`)** control with safety gain limiting and zero Tone.js dependency.
   3. *(Sub-track 7A)* Apple Pencil hover displays a subtle preview ring on the `over` canvas on hover-capable devices.
   4. *(Sub-track 7B)* Desktop-only Rust commands (`xdg-open`, `sync_server_*`, `autosave_open_folder`) are gated with `#[cfg(desktop)]` so iOS/iPadOS targets compile cleanly.
-  5. *(Sub-track 7B)* Tauri 2 iOS scaffolding (`tauri ios init`, `Info.plist` local network/Files/`.board.json` UTI permissions) and a Swift `UIPencilInteraction` double-tap (Pen ↔ Eraser) plugin spec/bridge exist in-repo without blocking web or desktop v1.0 releases.
+  5. *(Sub-track 7B)* Tauri 2 iOS scaffolding (`tauri ios init`, `Info.plist` local network/Files/`.board.json` UTI permissions) and a Swift `UIPencilInteraction` plugin spec/bridge for Apple Pencil double-tap (Pen ↔ Eraser) and Pro Squeeze customizable radial wheel (default: color wheel) exist in-repo without blocking web or desktop v1.0 releases.
 **Plans**: TBD
 **UI hint**: yes
 

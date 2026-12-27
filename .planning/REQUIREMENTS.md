@@ -36,6 +36,10 @@
 - [ ] **UI-01**: All Settings copy buttons (`Settings.svelte` lines 135/222) route through HTTP-safe `src/lib/ui/clipboard.ts` so copying works on plain-HTTP LAN-paired iPads.
 - [ ] **UI-02**: Shared WebGL2 `painter.ts` calls `event.preventDefault()` on `webglcontextlost`, resizes strictly to exact `(w, h)` buffers (not `max×max`), applies tighter iPad canvas memory caps (`MOST`), and surfaces `QuotaExceededError` toasts cleanly.
 - [ ] **UI-03**: `impeccable` UI polish fixes raise `--faint` text contrast to WCAG AA (`>= 4.5:1`), expand `@media (pointer: coarse)` tap targets in `Settings.svelte` and `TopLeft.svelte` pills to `>= 44×44px`, and verify keyboard focus traps / navigation across modals on desktop and tablet viewports.
+- [ ] **UI-04**: Number keys `1`–`9` and `0` switch active color slots following `prefs.colorOrder` (works across pen, marker, shape, selected objects, and active note color).
+- [ ] **UI-05**: Users can rebind keyboard shortcuts easily in `Settings → Shortcuts` (with conflict notice, per-shortcut reset, and reset all); **Pen** defaults to **`Q`** (right next to **`E`** Eraser, keeping `P` as legacy alias).
+- [ ] **UI-06**: Hold-to-shape settings (master toggle + per-shape toggles for `Line`, `Rectangle`, `Circle`, `Ellipse`, `Triangle`, `Wave`) are available on both desktop (mouse/drawing tablet) and iPad (Apple Pencil), `recognize.ts` supports smooth sine waves (`wave`), and `PenTool` shows a brief subtle "no shape matched" visual cue when hold fires with no match.
+- [ ] **UI-07**: Small selected objects (`min(w, h) < 48px` on screen) prioritize moving anywhere inside their bounding box instead of accidental resizing; corner handles stay reachable from the outer rim.
 
 ### Community Plugin Ecosystem v1 (`PLUG`)
 
@@ -64,9 +68,11 @@
 - [ ] **LENS-02**: Fourier/wave rows offer an opt-in Web Audio API `PeriodicWave` **Listen (`▶`)** control with safety gain limiting (no Tone.js dependency).
 - [ ] **LENS-03**: Apple Pencil hover shows a subtle preview ring on the `over` canvas where supported.
 - [ ] **IPAD-01**: Desktop-only Rust commands (`xdg-open`, `sync_server_*`, `autosave_open_folder`) are gated with `#[cfg(desktop)]` so iOS/iPadOS builds compile cleanly.
-- [ ] **IPAD-02**: Tauri 2 iOS scaffolding (`tauri ios init`, `Info.plist` permissions for local network, `UIFileSharingEnabled`, `LSSupportsOpeningDocumentsInPlace`, `.board.json` UTI) and a Swift `UIPencilInteraction` plugin spec/bridge for Apple Pencil double-tap (Pen ↔ Eraser) are prepared without blocking web/desktop `v1.0` releases.
+- [ ] **IPAD-02**: Tauri 2 iOS scaffolding (`tauri ios init`, `Info.plist` permissions for local network, `UIFileSharingEnabled`, `LSSupportsOpeningDocumentsInPlace`, `.board.json` UTI) and a Swift `UIPencilInteraction` plugin spec/bridge for Apple Pencil double-tap (Pen ↔ Eraser) **plus Apple Pencil Pro Squeeze customizable radial wheel** (default: drag-and-release color wheel; optional tool list) are prepared without blocking web/desktop `v1.0` releases.
 
 ## v2 / Deferred Requirements
+
+- Compact **"Center / Back to Content"** button next to the Zoom controls (mirroring `Shift+3` jump-to-last/main content — intentionally deferred, not added yet).
 
 - Content-addressed binary picture sync endpoint (`/api/sync/picture/<hash>`) to remove base64 bloat and lift the 50 MiB sync cap.
 - Signed/notarized macOS universal builds and App Store iPadOS submission (requires Apple Developer account + Xcode host).
@@ -108,6 +114,10 @@
 | UI-01 | Phase 3 | Pending |
 | UI-02 | Phase 3 | Pending |
 | UI-03 | Phase 3 | Pending |
+| UI-04 | Phase 3 | Pending |
+| UI-05 | Phase 3 | Pending |
+| UI-06 | Phase 3 | Pending |
+| UI-07 | Phase 3 | Pending |
 | PLUG-01 | Phase 4 | Pending |
 | PLUG-02 | Phase 4 | Pending |
 | PLUG-03 | Phase 4 | Pending |
@@ -126,4 +136,4 @@
 | IPAD-01 | Phase 7 | Pending |
 | IPAD-02 | Phase 7 | Pending |
 
-**Coverage:** 39/39 v1.0 requirements mapped (0 orphaned, 0 duplicated).
+**Coverage:** 43/43 v1.0 requirements mapped (0 orphaned, 0 duplicated).
