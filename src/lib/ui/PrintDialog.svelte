@@ -4,6 +4,9 @@
   import { tick } from 'svelte';
   import { board } from '../board/current.svelte';
   import { boundsOf } from '../board/geometry';
+  import type { InkObject } from '../board/types';
+  import { paintInk } from '../objects/ink/stroke';
+  import { theme } from '../theme/theme.svelte';
   import Button from './Button.svelte';
   import Dialog from './Dialog.svelte';
   import {
@@ -12,7 +15,8 @@
     triggerBoardPrint,
     type PaperSize,
     type PrintMode,
-    type PrintOrientation
+    type PrintOrientation,
+    type PrintPageRect
   } from './print';
   import Segmented from './Segmented.svelte';
 
@@ -50,8 +54,31 @@
     return `${count} ${count === 1 ? 'page' : 'pages'} (${plan.cols}×${plan.rows})`;
   });
 
+  function renderInkTile(rect: PrintPageRect, scale: number): string | null {
+    const ids = [...board.spatial.query(rect)].sort((a, b) => board.orderIndex(a) - board.orderIndex(b));
+    const strokes = ids
+      .map((id) => board.objects.get(id))
+      .filter((o): o is InkObject => o !== undefined && o.type === 'ink');
+    if (strokes.length === 0) return null;
+    const dpr = 2;
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(rect.w * scale * dpr));
+    canvas.height = Math.max(1, Math.round(rect.h * scale * dpr));
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return null;
+    const colors = theme.colors;
+    for (const stroke of strokes) {
+      paintInk(ctx, stroke, colors[stroke.color], scale * dpr, { x: rect.x, y: rect.y });
+    }
+    try {
+      return canvas.toDataURL('image/png');
+    } catch {
+      return null;
+    }
+  }
+
   function printBoard() {
-    const opts = { mode, paper, orientation, bounds };
+    const opts = { mode, paper, orientation, bounds, renderInkTile };
     onclose();
     void tick().then(() => triggerBoardPrint(opts));
   }

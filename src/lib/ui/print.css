@@ -1,3 +1,7 @@
+#mp-print-tiles {
+  display: none;
+}
+
 @media print {
   :root,
   html,
@@ -18,6 +22,16 @@
   .desk {
     height: auto !important;
     overflow: visible !important;
+  }
+
+  /* In auto-tiled mode, hide the live desk and print the paginated tile stack instead. */
+  html[data-printing='tiled'] .desk {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  html[data-printing='tiled'] #mp-print-tiles {
+    display: block !important;
   }
 
   /* Hide all floating UI chrome during print / PDF export. */

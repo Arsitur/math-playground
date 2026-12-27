@@ -26,11 +26,15 @@ export interface PrintOptions {
   paper: PaperSize;
   orientation: PrintOrientation;
   bounds?: Box | null;
+  marginPx?: number;
+  /** Optional hook returning a PNG/canvas data URL of screen-space ink strokes inside `rect`. */
+  renderInkTile?: (rect: PrintPageRect, scale: number) => string | null;
 }
 
 export const MAX_PRINT_PAGES = 24;
 
 const PRINT_STYLE_ID = 'mp-print-page';
+const TILES_ID = 'mp-print-tiles';
 const SNAPSHOT_CLASS = 'print-webgl-snapshot';
 const SNAPSHOT_ATTR = 'data-print-snapshotted';
 const FALLBACK_CLEANUP_MS = 60_000;
@@ -193,9 +197,123 @@ export function snapshotWebGLCanvases(root?: ParentNode): () => void {
   };
 }
 
+/** Replaces inner `<canvas>` elements inside a cloned `.world` with static PNG `<img>` copies. */
+function freezeClonedCanvases(sourceRoot: Element, cloneRoot: Element): void {
+  const sources = Array.from(sourceRoot.querySelectorAll('canvas'));
+  const clones = Array.from(cloneRoot.querySelectorAll('canvas'));
+  const count = Math.min(sources.length, clones.length);
+  for (let i = 0; i < count; i++) {
+    const src = sources[i];
+    const dst = clones[i];
+    if (src.getAttribute(SNAPSHOT_ATTR) === 'true') {
+      dst.remove();
+      continue;
+    }
+    let dataUrl = '';
+    try {
+      dataUrl = src.toDataURL('image/png');
+    } catch {
+      continue;
+    }
+    if (!dataUrl || dataUrl === 'data:,') continue;
+    const ownerDoc = dst.ownerDocument ?? document;
+    const img = ownerDoc.createElement('img');
+    img.src = dataUrl;
+    img.alt = '';
+    img.className = dst.className;
+    img.style.cssText = dst.style.cssText;
+    img.style.pointerEvents = 'none';
+    dst.parentElement?.replaceChild(img, dst);
+  }
+}
+
+/**
+ * Builds real paginated `.print-page` DOM containers covering `plan.pages` so `Auto-tiled pages`
+ * prints multiple cropped light-paper pages with vector DOM objects and ink overlays.
+ */
+export function buildTiledPrintContainer(
+  plan: PrintPagePlan,
+  paper: PaperSize,
+  orientation: PrintOrientation,
+  opts?: {
+    marginPx?: number;
+    renderInkTile?: (rect: PrintPageRect, scale: number) => string | null;
+  }
+): () => void {
+  if (typeof document === 'undefined') return () => {};
+  document.getElementById(TILES_ID)?.remove();
+
+  const size = paperPixels(paper, orientation);
+  const margin = Number.isFinite(opts?.marginPx) && (opts?.marginPx ?? 0) > 0 ? opts!.marginPx! : 36;
+  const usableW = Math.max(1, size.w - margin * 2);
+  const usableH = Math.max(1, size.h - margin * 2);
+
+  const container = document.createElement('div');
+  container.id = TILES_ID;
+  container.setAttribute('aria-hidden', 'true');
+
+  const sourceWorld = document.querySelector<HTMLElement>('.board .world');
+
+  for (const rect of plan.pages) {
+    const scale = Math.min(usableW / Math.max(1, rect.w), usableH / Math.max(1, rect.h));
+    const pageEl = document.createElement('div');
+    pageEl.className = 'print-page';
+    pageEl.dataset.pageRow = String(rect.row);
+    pageEl.dataset.pageCol = String(rect.col);
+    pageEl.style.width = `${size.w}px`;
+    pageEl.style.height = `${size.h}px`;
+    pageEl.style.padding = `${margin}px`;
+    pageEl.style.boxSizing = 'border-box';
+
+    const frame = document.createElement('div');
+    frame.className = 'print-page-frame';
+    frame.style.position = 'relative';
+    frame.style.width = `${usableW}px`;
+    frame.style.height = `${usableH}px`;
+    frame.style.overflow = 'hidden';
+
+    if (sourceWorld) {
+      const worldClone = sourceWorld.cloneNode(true) as HTMLElement;
+      freezeClonedCanvases(sourceWorld, worldClone);
+      worldClone.style.position = 'absolute';
+      worldClone.style.left = '0';
+      worldClone.style.top = '0';
+      worldClone.style.transformOrigin = '0 0';
+      worldClone.style.transform = `scale(${scale}) translate(${-rect.x}px, ${-rect.y}px)`;
+      frame.appendChild(worldClone);
+    }
+
+    const inkUrl = opts?.renderInkTile?.(rect, scale);
+    if (inkUrl) {
+      const inkImg = document.createElement('img');
+      inkImg.className = 'print-tile-ink';
+      inkImg.src = inkUrl;
+      inkImg.alt = '';
+      inkImg.style.position = 'absolute';
+      inkImg.style.inset = '0';
+      inkImg.style.width = '100%';
+      inkImg.style.height = '100%';
+      inkImg.style.pointerEvents = 'none';
+      frame.appendChild(inkImg);
+    }
+
+    pageEl.appendChild(frame);
+    container.appendChild(pageEl);
+  }
+
+  document.body.appendChild(container);
+  let removed = false;
+  return () => {
+    if (removed) return;
+    removed = true;
+    container.remove();
+  };
+}
+
 /**
  * Switches temporarily to crisp light paper, snapshots WebGL2 canvases, injects the dynamic
- * `@page` rule, opens the browser print dialog, and restores everything cleanly afterwards.
+ * `@page` rule, builds `.print-page` containers when `mode === 'tiled'`, opens the print dialog,
+ * and restores everything cleanly afterwards.
  */
 export function triggerBoardPrint(opts: PrintOptions): () => void {
   if (typeof document === 'undefined' || typeof window === 'undefined') {
@@ -227,6 +345,15 @@ export function triggerBoardPrint(opts: PrintOptions): () => void {
   theme.refresh();
 
   const removeSnapshots = snapshotWebGLCanvases(document);
+  const removeTiles =
+    opts.mode === 'tiled'
+      ? buildTiledPrintContainer(
+          planPrintPages(opts.bounds ?? null, opts.paper, opts.orientation, opts.marginPx),
+          opts.paper,
+          opts.orientation,
+          { marginPx: opts.marginPx, renderInkTile: opts.renderInkTile }
+        )
+      : () => {};
 
   let cleaned = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -239,6 +366,7 @@ export function triggerBoardPrint(opts: PrintOptions): () => void {
       timer = undefined;
     }
     window.removeEventListener('afterprint', cleanup);
+    removeTiles();
     removeSnapshots();
     document.getElementById(PRINT_STYLE_ID)?.remove();
 

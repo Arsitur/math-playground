@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
+  buildTiledPrintContainer,
   MAX_PRINT_PAGES,
   paperPixels,
   planPrintPages,
@@ -45,6 +46,9 @@ interface FakeNode {
   removeAttribute(name: string): void;
   appendChild(child: FakeNode): FakeNode;
   insertBefore(child: FakeNode, ref: FakeNode | null): FakeNode;
+  replaceChild(newChild: FakeNode, oldChild: FakeNode): FakeNode;
+  cloneNode(deep?: boolean): FakeNode;
+  querySelectorAll(selector: string): FakeNode[];
   remove(): void;
 }
 
@@ -54,8 +58,10 @@ interface FakeDocument {
   body: FakeNode;
   elementsById: Map<string, FakeNode>;
   canvases: FakeCanvas[];
+  world: FakeNode | null;
   createElement(tag: string): FakeNode;
   getElementById(id: string): FakeNode | null;
+  querySelector(selector: string): FakeNode | null;
   querySelectorAll(selector: string): FakeNode[];
 }
 
@@ -122,6 +128,46 @@ function makeNode(doc: FakeDocument, tagName: string): FakeNode {
       syncLinks(this);
       return child;
     },
+    replaceChild(newChild, oldChild) {
+      const idx = this.children.indexOf(oldChild);
+      if (idx >= 0) {
+        newChild.remove();
+        this.children[idx] = newChild;
+        oldChild.parentElement = null;
+        oldChild.nextSibling = null;
+        if (newChild.id) doc.elementsById.set(newChild.id, newChild);
+        syncLinks(this);
+      }
+      return oldChild;
+    },
+    cloneNode(deep = false) {
+      const copy = makeNode(doc, this.tagName);
+      copy.id = this.id;
+      copy.className = this.className;
+      copy.textContent = this.textContent;
+      copy.src = this.src;
+      copy.alt = this.alt;
+      copy.dataset = { ...this.dataset };
+      this.attributes.forEach((v, k) => copy.attributes.set(k, v));
+      if (deep) {
+        for (const child of this.children) {
+          copy.appendChild(child.cloneNode(true));
+        }
+      }
+      return copy;
+    },
+    querySelectorAll(selector) {
+      const results: FakeNode[] = [];
+      const targetTag = selector.toUpperCase();
+      const walk = (n: FakeNode) => {
+        for (const child of n.children) {
+          if (child.tagName === targetTag) results.push(child);
+          walk(child);
+        }
+      };
+      walk(this);
+      return results;
+    },
     remove() {
       if (this.id) doc.elementsById.delete(this.id);
       const parent = this.parentElement;
@@ -145,6 +191,7 @@ function setupMockEnv(initialTheme: string | undefined = 'night') {
     body: null as unknown as FakeNode,
     elementsById,
     canvases: [],
+    world: null,
     createElement(tag) {
       const el = makeNode(doc, tag);
       return new Proxy(el, {
@@ -162,6 +209,10 @@ function setupMockEnv(initialTheme: string | undefined = 'night') {
     },
     getElementById(id) {
       return elementsById.get(id) ?? null;
+    },
+    querySelector(selector) {
+      if (selector === '.board .world') return doc.world;
+      return null;
     },
     querySelectorAll(selector) {
       if (selector === '[data-type="space"] canvas') return doc.canvases;
@@ -203,11 +254,19 @@ function setupMockEnv(initialTheme: string | undefined = 'night') {
     return canvas;
   };
 
+  const addWorld = (): FakeNode => {
+    const world = doc.createElement('div');
+    world.className = 'world';
+    doc.body.appendChild(world);
+    doc.world = world;
+    return world;
+  };
+
   vi.stubGlobal('document', doc);
   vi.stubGlobal('window', win);
   vi.stubGlobal('getComputedStyle', getComputedStyle);
 
-  return { doc, win, addSpaceCanvas };
+  return { doc, win, addSpaceCanvas, addWorld };
 }
 
 afterEach(() => {
@@ -412,5 +471,96 @@ describe('triggerBoardPrint', () => {
     expect(doc.documentElement.dataset.theme).toBe('night');
     expect(doc.documentElement.dataset.printing).toBeUndefined();
     expect(doc.getElementById('mp-print-page')).toBeNull();
+  });
+
+  it('builds paginated .print-page tiles with world transforms and ink overlays in tiled mode', () => {
+    const { doc, win, addWorld } = setupMockEnv('night');
+    const world = addWorld();
+    const note = doc.createElement('div');
+    note.className = 'obj-note';
+    note.textContent = 'f(x) = x^2';
+    world.appendChild(note);
+
+    const usableW = 1123 - 72;
+    const usableH = 794 - 72;
+    const bounds = { x: -100, y: 20, w: usableW * 1.5, h: usableH * 1.5 };
+    const plan = planPrintPages(bounds, 'a4', 'landscape', 36);
+    const renderInkTile = vi.fn((rect) => `data:image/png;base64,TILE_${rect.row}_${rect.col}`);
+
+    const cleanup = buildTiledPrintContainer(plan, 'a4', 'landscape', {
+      marginPx: 36,
+      renderInkTile
+    });
+
+    const container = doc.getElementById('mp-print-tiles');
+    expect(container).not.toBeNull();
+    expect(container!.children).toHaveLength(plan.pages.length);
+    expect(renderInkTile).toHaveBeenCalledTimes(plan.pages.length);
+
+    const lastPage = container!.children[3];
+    expect(lastPage.className).toBe('print-page');
+    expect(lastPage.dataset.pageRow).toBe('1');
+    expect(lastPage.dataset.pageCol).toBe('1');
+    const frame = lastPage.children[0];
+    expect(frame.className).toBe('print-page-frame');
+    const worldClone = frame.children[0];
+    expect(worldClone.style.transform).toBe(
+      `scale(1) translate(${-plan.pages[3].x}px, ${-plan.pages[3].y}px)`
+    );
+    const inkImg = frame.children[1];
+    expect(inkImg.className).toBe('print-tile-ink');
+    expect(inkImg.src).toBe('data:image/png;base64,TILE_1_1');
+
+    cleanup();
+    cleanup();
+    expect(doc.getElementById('mp-print-tiles')).toBeNull();
+
+    // End-to-end through triggerBoardPrint with afterprint cleanup.
+    renderInkTile.mockClear();
+    triggerBoardPrint({
+      mode: 'tiled',
+      paper: 'a4',
+      orientation: 'landscape',
+      bounds,
+      marginPx: 36,
+      renderInkTile
+    });
+
+    expect(doc.documentElement.dataset.printing).toBe('tiled');
+    expect(doc.getElementById('mp-print-tiles')?.children).toHaveLength(4);
+    expect(renderInkTile).toHaveBeenCalledTimes(4);
+    expect(win.print).toHaveBeenCalledTimes(1);
+
+    win.dispatch('afterprint');
+    expect(doc.getElementById('mp-print-tiles')).toBeNull();
+    expect(doc.documentElement.dataset.printing).toBeUndefined();
+  });
+
+  it('freezes non-snapshotted canvases inside cloned world tiles and removes snapshotted ones', () => {
+    const { doc, addWorld } = setupMockEnv('night');
+    const world = addWorld();
+
+    const snapshotted = Object.assign(doc.createElement('canvas'), {
+      toDataURL: () => 'data:image/png;base64,SKIP'
+    });
+    snapshotted.setAttribute('data-print-snapshotted', 'true');
+    world.appendChild(snapshotted);
+
+    const liveCanvas = Object.assign(doc.createElement('canvas'), {
+      toDataURL: () => 'data:image/png;base64,LIVE'
+    });
+    liveCanvas.className = 'plot-canvas';
+    world.appendChild(liveCanvas);
+
+    const plan = planPrintPages({ x: 0, y: 0, w: 400, h: 300 }, 'a4', 'landscape', 36);
+    const cleanup = buildTiledPrintContainer(plan, 'a4', 'landscape', { marginPx: 36 });
+
+    const worldClone = doc.getElementById('mp-print-tiles')!.children[0].children[0].children[0];
+    expect(worldClone.children).toHaveLength(1);
+    expect(worldClone.children[0].tagName).toBe('IMG');
+    expect(worldClone.children[0].className).toBe('plot-canvas');
+    expect(worldClone.children[0].src).toBe('data:image/png;base64,LIVE');
+
+    cleanup();
   });
 });
