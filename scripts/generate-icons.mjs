@@ -11,11 +11,11 @@ const svg = readFileSync(SVG_PATH, 'utf8');
 // Full-bleed variant for iPadOS / Android maskable icons (obsidian fills 100% with zero transparent corners)
 const fullBleedSvg = svg
   .replace(
-    /<rect x="20" y="20" width="472" height="472" rx="108" fill="url\(#bg-04-twin-filament\)"\/>/,
+    /<rect x="4" y="4" width="504" height="504" rx="116" fill="url\(#bg-04-twin-filament\)"\/>/,
     '<rect x="0" y="0" width="512" height="512" fill="url(#bg-04-twin-filament)"/>'
   )
   .replace(
-    /<rect x="21" y="21" width="470" height="470" rx="107"[^>]*\/>/,
+    /<rect x="5\.5" y="5\.5" width="501" height="501" rx="114\.5"[^>]*\/>/,
     ''
   );
 
