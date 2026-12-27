@@ -60,6 +60,7 @@
   const items = $derived<(MenuItem | 'line')[]>([
     item('board.new'),
     item('board.import'),
+    item('board.importGoodNotes'),
     'line',
     item('board.rename'),
     item('board.duplicate'),

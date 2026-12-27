@@ -9,6 +9,11 @@
   import { isTyping } from './lib/board/typing';
   import { exampleHere } from './lib/examples/open';
   import { loadUserExamples } from './lib/examples/user';
+  import {
+    importGoodNotesAsNewBoard,
+    importGoodNotesToBoard,
+    isGoodNotesOrPdfFile
+  } from './lib/import/goodnotes';
   import { attempt, openFile, registerKinds, showBoard, showExample, showPage } from './lib/ui/actions';
   import { lastBoard, linkTo, pointAt, pointedAt, type Place } from './lib/ui/address';
   import { addPictures, initPasteHost, listenToClipboard, pasteText } from './lib/ui/clipboard';
@@ -184,11 +189,25 @@
     const isDiagramFile = (f: File) =>
       f.type === 'image/svg+xml' || /\.(?:svg|mmd|mermaid)$/i.test(f.name);
     const diagrams = files.filter(isDiagramFile);
-    const pictures = files.filter((f) => f.type.startsWith('image/') && !isDiagramFile(f));
-    const others = files.filter((f) => !f.type.startsWith('image/') && !isDiagramFile(f));
+    const goodnotes = files.filter(isGoodNotesOrPdfFile);
+    const pictures = files.filter(
+      (f) => f.type.startsWith('image/') && !isDiagramFile(f) && !isGoodNotesOrPdfFile(f)
+    );
+    const others = files.filter(
+      (f) => !f.type.startsWith('image/') && !isDiagramFile(f) && !isGoodNotesOrPdfFile(f)
+    );
     await attempt(async () => {
       if (diagrams.length > 0 && !shell.page) {
         for (const file of diagrams) await tryImportDiagram(await file.text(), at);
+      }
+      if (goodnotes.length > 0) {
+        for (const file of goodnotes) {
+          if (shell.page) {
+            if (await importGoodNotesAsNewBoard(file)) showPage(null);
+          } else {
+            await importGoodNotesToBoard(file, at);
+          }
+        }
       }
       if (pictures.length > 0 && !shell.page) await addPictures(pictures, at);
       if (others.length > 0) await openFile(others[0]);

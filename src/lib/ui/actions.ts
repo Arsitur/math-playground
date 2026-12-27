@@ -48,6 +48,11 @@ import type { ToolName } from '../board/store.svelte';
 import { surface } from '../board/surface';
 import { COLORS, type BoardObject, type Color, type ObjectType } from '../board/types';
 import { openExample } from '../examples/open';
+import {
+  importGoodNotesAsNewBoard,
+  importGoodNotesToBoard,
+  isGoodNotesOrPdfFile
+} from '../import/goodnotes';
 import { inkBounds } from '../objects/ink/stroke';
 import { allKinds, findKind } from '../objects/registry';
 import type { LassoTarget } from '../sketch/lasso-geometry';
@@ -629,12 +634,33 @@ const boards: Command[] = [
   {
     id: 'board.import',
     label: 'Import boards',
-    hint: 'from a file with one or many',
+    hint: 'from a file with one or many, or GoodNotes/PDF',
     icon: Upload,
     run: () =>
       void attempt(async () => {
-        const [file] = await pickFiles('.json,application/json');
-        if (file) await openFile(file);
+        const [file] = await pickFiles('.json,application/json,.goodnotes,.pdf,application/pdf');
+        if (!file) return;
+        if (isGoodNotesOrPdfFile(file)) {
+          if (await importGoodNotesAsNewBoard(file)) showPage(null);
+        } else {
+          await openFile(file);
+        }
+      })
+  },
+  {
+    id: 'board.importGoodNotes',
+    label: 'Import GoodNotes / PDF',
+    hint: '.goodnotes archive or exported PDF onto this board',
+    icon: Upload,
+    run: () =>
+      void attempt(async () => {
+        const [file] = await pickFiles('.goodnotes,.pdf,application/pdf');
+        if (!file) return;
+        if (shell.page) {
+          if (await importGoodNotesAsNewBoard(file)) showPage(null);
+        } else {
+          await importGoodNotesToBoard(file);
+        }
       })
   },
   {

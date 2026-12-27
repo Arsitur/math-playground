@@ -57,6 +57,11 @@ export default defineConfig({
               name: 'mermaid',
               test: MERMAID_DEPS,
               priority: 20
+            },
+            {
+              name: 'pdfjs',
+              test: /[\\/]node_modules[\\/](?:pdfjs-dist|fflate)[\\/]/,
+              priority: 25
             }
           ]
         }

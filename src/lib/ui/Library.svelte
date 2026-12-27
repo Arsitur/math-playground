@@ -63,6 +63,7 @@
   <div class="inner">
     <header>
       <nav>
+        <img src="./icon.svg" alt="" class="brand-mark" width="30" height="30" />
         {#each PAGES as { k, name } (k)}
           <a href={linkTo({ k })} aria-current={page === k ? 'page' : undefined}>{name}</a>
         {/each}
@@ -150,8 +151,16 @@
 
   nav {
     display: flex;
-    gap: 22px;
+    gap: 20px;
+    align-items: center;
     font: 500 30px/1.2 var(--font-board);
+  }
+
+  .brand-mark {
+    flex: none;
+    width: 30px;
+    height: 30px;
+    border-radius: 7px;
   }
 
   nav a {

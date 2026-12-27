@@ -13,6 +13,9 @@ const MERMAID_MODULE =
 
 const MERMAID_CHUNK_NAME = /(?:^|[\\/])mermaid(?:[-.]|$)/i;
 
+/** Lazy GoodNotes/PDF import chunks (cached on first runtime use, never slowing initial install). */
+const PDFJS_CHUNK_NAME = /(?:^|[\\/])pdf(?:js|\.worker)(?:[-.]|$)/i;
+
 export interface ChunkLike {
   type: 'chunk' | 'asset';
   fileName?: string;
@@ -97,7 +100,7 @@ export function collectLazyMermaidChunks(bundle: Readonly<Record<string, ChunkLi
 
 /** True when a bundle entry should be omitted from install-time `sw.js` precaching. */
 export function isLazyChunk(name: string, lazyMermaid: ReadonlySet<string>): boolean {
-  return lazyMermaid.has(name);
+  return lazyMermaid.has(name) || PDFJS_CHUNK_NAME.test(name);
 }
 
 /**

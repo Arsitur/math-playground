@@ -25,7 +25,7 @@
       { label: 'Go inside, come out', keys: [shown('enter', apple), shown('esc', apple)] }
     ],
     View: [
-      { label: 'Pan', keys: [['Space', 'drag'], ['wheel']] },
+      { label: 'Pan (mouse & tablet pen)', keys: [['Space', 'drag'], ['wheel']] },
       { label: 'Zoom', keys: [[...shown('mod+x', apple).slice(0, 1), 'wheel']] }
     ]
   };

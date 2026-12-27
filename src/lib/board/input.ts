@@ -205,7 +205,7 @@ export class Input {
 
     // the right button opens the menu, and the ones at the side belong to the browser
     if (kind === 'mouse' && e.button > 1) return;
-    const pans = e.button === 1 || (kind === 'mouse' && this.pans) || this.desk.board.still;
+    const pans = e.button === 1 || ((kind === 'mouse' || kind === 'pen') && this.pans) || this.desk.board.still;
     if (matches(path, BODY) && this.#isInside(on)) this.desk.board.leave();
     if (!pans && this.#handsOff(path, on)) {
       this.#clicks.reset();
@@ -278,7 +278,7 @@ export class Input {
     if (c.role === 'pan') this.#flick.reset(at, now);
     clearTimeout(this.#long);
     const holds = kind === 'touch' || (kind === 'pen' && this.desk.board.tool === 'select');
-    if (holds && !this.desk.board.still) {
+    if (holds && !this.desk.board.still && c.role !== 'pan') {
       this.#long = setTimeout(() => this.#holdOn(c, on), LONG);
     }
     this.#showCursor();
@@ -581,12 +581,21 @@ export class Input {
   // ——— the space bar ———
 
   #key(e: KeyboardEvent, down: boolean): void {
-    if (e.code !== 'Space' || isTyping(e.target)) return;
+    if (e.code !== 'Space') return;
+    if (!down) {
+      if (this.pans) {
+        this.#space.set(false);
+        this.#showCursor();
+      }
+      return;
+    }
+    if (isTyping(e.target)) return;
     const target = e.target as Element | null;
     if (target?.closest?.('button, a, summary, [role=button], [role=menuitem]')) return;
     e.preventDefault();
-    if (this.pans === down) return;
-    this.#space.set(down);
+    if (this.pans) return;
+    this.#space.set(true);
+    this.tools.get(this.desk.board.tool).hover?.(null);
     this.#showCursor();
   }
 

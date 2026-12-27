@@ -22,7 +22,7 @@
 
 Write a number, drag it, and every curve, integral, matrix, 3D surface, and neural network that uses it updates immediately. No accounts, no cloud servers, no subscriptions. Works offline in your browser, as a **desktop app** (Windows / macOS / Linux), and on an **iPad with Apple Pencil**.
 
-> **Status:** `v0.1.0-beta.2` — actively used for real math studying while rough edges get polished. Bug reports, ideas, and community PRs are warmly welcome!
+> **Status:** `v0.1.0-beta.3` — actively used for real math studying while rough edges get polished. Bug reports, ideas, and community PRs are warmly welcome!
 
 ---
 
@@ -31,7 +31,8 @@ Write a number, drag it, and every curve, integral, matrix, 3D surface, and neur
 - **Small steps are real numbers.** Write `dx = 0.25`, `x = 0 -> 3`, and `sum x^2 dx`. Drag `dx` down toward zero and *feel* what an integral actually is instead of memorizing a rule.
 - **Everything stays connected.** Put formulas on 2D planes, 3D surfaces, number lines, tables, or colored matrix grids. Change one assumption at the top and the whole board follows.
 - **It checks your math honestly.** Write `(a + b)^2 = a^2 + b^2` and it immediately shows a counterexample. If something takes too long or converges too slowly to be sure, it tells you instead of guessing wrong.
-- **Paste diagrams straight from AI (`Ctrl+V`).** Copy a **Mermaid** flowchart, an **SVG**, or a **live Math Playground JSON diagram** and press `Ctrl+V` — no manual typing required.
+- **Paste diagrams straight from AI (`Ctrl+V`) or import GoodNotes.** Copy a **Mermaid** flowchart, an **SVG**, or a **live Math Playground JSON diagram** and press `Ctrl+V` — or drop a **GoodNotes (`.goodnotes`)** archive or **PDF** right onto the canvas.
+- **Smooth Wacom, mouse & iPad controls.** Hold **`Space`** with a mouse or drawing-tablet pen to pan anywhere; on iPad, Apple Pencil palm rejection kicks in automatically.
 - **Your work is always safe.** Boards save automatically in milliseconds. On the desktop app, every board is also mirrored automatically to **`Documents/Math Playground`** as portable `.board.json` files (and Chrome/Edge users can pick a local backup folder too).
 - **Never lose a thought.** Branch an idea (`B`) to try a wild experiment, trace how you got somewhere (`J`), or replay the whole board from scratch (`Shift+T`).
 
@@ -88,14 +89,14 @@ New to the app? Read the **2-minute [Beginner's Guide](docs/GUIDE.md)** — zero
 
 ---
 
-## 44 Interactive Examples Included
+## 47 Interactive Examples Included
 
 Open **Examples** from the top-left grid button to explore and break real boards — they don't save until you change something:
 
 - **Start here (2):** **60-second quick tour** and **Organize & format a board** (made for impatient learners!).
 - **Calculus (14):** area of a circle, power rule, sine derivative, product rule, chain rule, `e`, implicit differentiation, L'Hôpital, FTC, Taylor series, fixed points, and more.
 - **Linear Algebra (10):** span, transformations, matrix multiplication, determinants, linear systems, dot & cross products, eigenvalues, Fibonacci matrices, derivative as a matrix.
-- **Waves (5):** Euler's formula, Fourier series, Fourier transform winding, pendulum ODE, heat equation.
+- **Waves (8):** Euler's formula, Fourier series, Fourier transform winding, pendulum ODE, heat equation, plus 3 **complex domain coloring** explorers.
 - **Chance (5):** Bayes' theorem, Central Limit Theorem, Monte Carlo `π`, maximum likelihood, entropy & cross-entropy.
 - **Learning (8):** linear regression, gradient descent & momentum, neurons, backpropagation, softmax & temperature, neural networks, attention/transformers, word embeddings.
 
