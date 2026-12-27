@@ -3,6 +3,7 @@ name: CI
 on:
   push:
     branches: [main]
+    tags: ['v*']
   pull_request:
 
 jobs:
@@ -11,14 +12,24 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
       - run: npm ci
+      - run: npm run check:versions
       - run: npm run check
       - run: npm test
-      - run: npm run build
+      - name: Build and fail on ineffective dynamic imports
+        run: |
+          set -o pipefail
+          npm run build 2>&1 | tee build.log
+          if grep -q '\[INEFFECTIVE_DYNAMIC_IMPORT\]' build.log; then
+            echo "::error::Build emitted [INEFFECTIVE_DYNAMIC_IMPORT] warnings."
+            exit 1
+          fi
 
   desktop-check:
     name: Rust / Tauri check (Windows)
@@ -32,4 +43,19 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
       - run: npm run build
+      - run: cargo test --manifest-path src-tauri/Cargo.toml
       - run: cargo check --manifest-path src-tauri/Cargo.toml
+
+  e2e:
+    name: Playwright E2E (Chromium & WebKit smoke)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium webkit
+      - run: npx playwright test --project=chromium
+      - run: npx playwright test --project=webkit-smoke
