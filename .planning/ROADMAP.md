@@ -19,7 +19,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 
 - [x] **Phase 1: Sync v2 Reliability, Security & Tauri Hardening** - Fix duplicate/resurrection sync bugs, lock down LAN HTTP auth/CORS/limits and Tauri IPC `ApprovedDir`, detect offline LAN IPs, and add Rust + TS round-trip tests.
 - [x] **Phase 2: Security, Bundle Splitting, Version Hygiene & CI Expansion** - Replace regex SVG sanitization with `DOMPurify` inside modular `src/lib/ui/diagram/`, add explicit Tauri CSP, eliminate `[INEFFECTIVE_DYNAMIC_IMPORT]` warnings, switch SW precache to core-only, unify `APP_VERSION`, and expand CI with `cargo test`, Playwright E2E, and WebKit smoke checks.
-- [ ] **Phase 3: Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish** - Decompose `Settings.svelte` and `input.ts`, fix plain-HTTP iPad clipboard calls, harden `webglcontextlost`/memory handling, meet WCAG AA contrast and `44×44px` coarse-pointer targets, and ship color hotkeys `1–9,0`, custom shortcut rebinding (Pen=`Q`), hold-to-shape settings (`+Wave` & no-match cue), and easy tiny-object moving.
+- [x] **Phase 3: Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish** - Decompose `Settings.svelte` and `input.ts`, fix plain-HTTP iPad clipboard calls, harden `webglcontextlost`/memory handling, meet WCAG AA contrast and `44×44px` coarse-pointer targets, and ship color hotkeys `1–9,0`, custom shortcut rebinding (Pen=`Q`), hold-to-shape settings (`+Wave` & no-match cue), and easy tiny-object moving.
 - [ ] **Phase 4: Community Plugin Ecosystem v1** - Validate plugin manifests strictly, isolate async setup and runtime errors, add enable/disable/remove/local-loader UI with trust warning, and update `docs/PLUGINS.md` plus 3 CI-checked starter templates.
 - [ ] **Phase 5: Performance Scaling, Lightweight Org & Print Export** - Add `SpatialGrid(256)` indexing, zoom-independent ink precision, LRU compiled-function eviction, backward-compatible optional pinning/tags, and light-paper vector PDF print export.
 - [ ] **Phase 6: Handwriting Lasso → AI Diagram Pipeline** - Add freehand Lasso cropper with zero-key copy-prompt preview handoff (default) and optional opt-in BYO-key / local Ollama vision adapters routing into Undo-safe board placement.
@@ -64,7 +64,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. Shared WebGL2 `painter.ts` calls `event.preventDefault()` on `webglcontextlost`, resizes strictly to exact `(w, h)` buffers, applies tighter iPad canvas memory caps (`MOST`), and surfaces `QuotaExceededError` toasts cleanly instead of blanking cards or dropping writes silently.
   4. `--faint` text meets WCAG AA (`>= 4.5:1` contrast), `@media (pointer: coarse)` controls in Settings and `TopLeft` pills meet `>= 44×44px` tap targets, and keyboard focus traps / navigation work across modals on desktop and tablet viewports.
   5. Color hotkeys `1–9, 0` follow `prefs.colorOrder`, Pen defaults to `Q` (keeping `P` alias) with live shortcut rebinding/reset in `Settings → Shortcuts`, hold-to-shape settings (6 shapes including `Wave`) work for mouse/tablet/Apple Pencil with a subtle "no shape matched" visual cue, and small selected objects (`min(w, h) < 48px`) move easily anywhere inside their bounding box.
-**Plans**: TBD
+**Plans**: 3/3 complete (`03-01`, `03-02`, `03-03` — Verified PASS in `03-VERIFICATION.md`)
 **UI hint**: yes
 
 ### Phase 4: Community Plugin Ecosystem v1
@@ -129,7 +129,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 (Phase 7B
 |-------|----------------|--------|-----------|
 | 1. Sync v2 Reliability, Security & Tauri Hardening | 3/3 | Complete | 2026-12-27 |
 | 2. Security, Bundle Splitting, Version Hygiene & CI Expansion | 3/3 | Complete | 2026-12-27 |
-| 3. Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish | 0/TBD | Not started | - |
+| 3. Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish | 3/3 | Complete | 2026-12-27 |
 | 4. Community Plugin Ecosystem v1 | 0/TBD | Not started | - |
 | 5. Performance Scaling, Lightweight Org & Print Export | 0/TBD | Not started | - |
 | 6. Handwriting Lasso → AI Diagram Pipeline | 0/TBD | Not started | - |
