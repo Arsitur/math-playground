@@ -3,11 +3,11 @@ import type { Kind } from '../../src/lib/objects/registry';
 import { expect, fingers, test, type At } from './desk';
 
 test('draws, selects, moves, resizes, undoes, and finds it all after a reload', async ({ page, desk }) => {
-  await expect(page.getByText('Double-click anywhere and write')).toBeVisible();
+  await expect(page.getByText('Write, sketch, or paste an AI diagram')).toBeVisible();
 
   await page.keyboard.press('r');
   await desk.drag([500, 300], [700, 400]);
-  await expect(page.getByText('Double-click anywhere and write')).toBeHidden();
+  await expect(page.getByText('Write, sketch, or paste an AI diagram')).toBeHidden();
   let [box] = await desk.objects();
   expect(box).toMatchObject({ type: 'shape', kind: 'rect', w: 200, h: 100 });
   expect(await desk.selected()).toEqual([box.id]);
