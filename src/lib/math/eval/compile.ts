@@ -203,7 +203,17 @@ export class Compiler {
       {
         fill:
           js && !js.bool && axes.length
-            ? (out: Float64Array) => (fill ??= w.filler(axes, js))(out)
+            ? (out: Float64Array) => {
+                if (w.numeric.ok && !fill) fill = w.filler(axes, js);
+                if (fill && w.numeric.ok) {
+                  fill(out);
+                  return;
+                }
+                const locals = new Array(frame.size);
+                everyMember(axes, (at) => {
+                  out[at] = code.run(locals) as number;
+                });
+              }
             : undefined,
         kept: this.kept,
         nudges: this.nudges,
@@ -465,9 +475,10 @@ export class Compiler {
     if (code.reads.length || code.known !== undefined || code.axes.some(isBorrowed)) return code;
     const js = code.js && !code.js.bool ? code.js : undefined;
     let filler: Filler | undefined;
-    const kept = new KeptValue(code, frame, () =>
-      js && this.w.numeric.ok ? (filler ??= this.w.filler(code.axes, js)) : undefined
-    );
+    const kept = new KeptValue(code, frame, () => {
+      if (!js || !this.w.numeric.ok) return undefined;
+      return (filler ??= this.w.filler(code.axes, js));
+    });
     this.kept.push(kept);
     return {
       ...code,
@@ -494,6 +505,7 @@ export class Compiler {
       const given = others.map((other) => w[other]);
       if (!this.w.numeric.ok || !given.every((x) => typeof x === 'number')) return undefined;
       const f = (go ??= this.w.build([slot, ...others], code.axes, js));
+      if (!f) return undefined;
       return given.length ? (x) => f(x, ...given) : f;
     };
   }
@@ -827,8 +839,15 @@ export class Compiler {
       proc.go = (...numbers) => {
         const slots = Array.from({ length: arity }, (_, i) => i);
         slots.push(...(given?.values() ?? []), ...proc.needs.values());
-        proc.go = this.w.build(slots, axes, js);
-        return proc.go(...numbers);
+        const compiled = this.w.build(slots, axes, js);
+        if (compiled) {
+          proc.go = compiled;
+          return compiled(...numbers);
+        }
+        proc.go = undefined;
+        const locals = new Array(frame.size);
+        for (let i = 0; i < slots.length; i++) locals[slots[i]] = numbers[i];
+        return code.run(locals) as number;
       };
     }
     return proc;

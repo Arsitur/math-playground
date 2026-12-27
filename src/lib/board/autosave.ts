@@ -2,7 +2,7 @@ import { get, set } from 'idb-keyval';
 import { prefs } from '../theme/prefs.svelte';
 import { Cell } from './cell';
 import { diskFileName, matchesBoardFile } from './filename';
-import { exportBoard, listBoards, upsertSyncedBoard } from './library';
+import { exportBoard, listBoards, onBoardDeleted, upsertSyncedBoard } from './library';
 import type { Tombstone } from './tombstones';
 
 export { diskFileName, matchesBoardFile };
@@ -212,6 +212,9 @@ export async function listDiskTombstones(): Promise<Tombstone[]> {
 export async function initAutoSave(): Promise<void> {
   if (initialized) return;
   initialized = true;
+  onBoardDeleted((id) => {
+    void removeBoardFromDisk(id);
+  });
 
   if (isTauriApp()) {
     modeCell.set('tauri');

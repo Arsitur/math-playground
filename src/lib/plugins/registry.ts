@@ -1,10 +1,10 @@
-import { registerExampleShelf, type Example } from '../examples';
-import { Page } from '../examples/page';
+import { Page, type Example } from '../examples/page';
+import { registerExampleShelf } from '../examples/shelves';
 import { registerCommand, type Command } from '../ui/commands';
 import { registerPasteImporter, type PasteImporter } from '../ui/diagram-import';
 import type { MathPlaygroundPlugin, PluginAPI, PluginRecord } from './types';
 
-export const APP_VERSION = '0.1.0-beta.3';
+export const APP_VERSION = __APP_VERSION__;
 
 interface Entry {
   record: PluginRecord;

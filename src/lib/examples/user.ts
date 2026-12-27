@@ -3,7 +3,8 @@ import { newId } from '../board/ids';
 import { deleteBoard, listBoards } from '../board/library';
 import { readWhole, writeFile } from '../board/persist';
 import type { BoardObject } from '../board/types';
-import { registerExampleShelf, type Example } from './index';
+import type { Example } from './page';
+import { registerExampleShelf } from './shelves';
 
 const PREFIX = 'user-example/';
 const keyOf = (id: string) => `${PREFIX}${id}`;

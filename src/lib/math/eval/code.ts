@@ -156,7 +156,7 @@ export class Writer {
   }
 
   /** `(numbers) => number` */
-  build(params: readonly number[], axes: readonly RunningAxis[], js: Js): NumberFn {
+  build(params: readonly number[], axes: readonly RunningAxis[], js: Js): NumberFn | undefined {
     const head = axes
       .map((ax) => {
         const k = this.tag(ax);
@@ -165,27 +165,44 @@ export class Writer {
       })
       .join('');
     const args = params.map((slot) => `v${slot}`).join();
-    return this.make(`return function(${args}){${head}${js.pre}return ${js.out}}`) as NumberFn;
+    return this.make(`return function(${args}){${head}${js.pre}return ${js.out}}`) as NumberFn | undefined;
   }
 
   /** `(out) => void`: works out every member of a family. */
-  filler(axes: readonly RunningAxis[], js: Js): (out: Float64Array) => void {
+  filler(axes: readonly RunningAxis[], js: Js): ((out: Float64Array) => void) | undefined {
     const each = `${js.pre}out[at++]=${js.out};`;
     const text = [...axes].reverse().reduce((inside, ax) => this.loop(ax, inside), each);
-    return this.make(`return function(out){let at=0;${text}}`) as (out: Float64Array) => void;
+    return this.make(`return function(out){let at=0;${text}}`) as ((out: Float64Array) => void) | undefined;
   }
 
   private make(text: string): unknown {
+    if (!speed.on) return undefined;
     const holds = this.pool.map((_, k) => `const p${k}=P[${k}];`).join('');
     const whole = holds + text;
     let factory = factories.get(whole);
     if (!factory) {
-      // The text is assembled here from numbers and generated names, never from what was typed.
-      factory = new Function('P', whole) as (pool: unknown[]) => unknown;
+      try {
+        // The text is assembled here from numbers and generated names, never from what was typed.
+        factory = new Function('P', whole) as (pool: unknown[]) => unknown;
+      } catch {
+        speed.on = false;
+        this.numeric.ok = false;
+        return undefined;
+      }
       if (factories.size > 2000) factories.clear();
       factories.set(whole, factory);
     }
     return factory(this.pool);
+  }
+}
+
+/** Returns false when the host blocks dynamic `new Function` (for example under strict CSP). */
+export function probeEvalAllowed(): boolean {
+  try {
+    new Function('return 1');
+    return true;
+  } catch {
+    return false;
   }
 }
 

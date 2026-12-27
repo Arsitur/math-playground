@@ -8,6 +8,14 @@ import { getTombstone, removeTombstone, tombstoneKey, type Tombstone } from './t
 /** Files larger than this are not opened. */
 const HEAVIEST = 300 * 1024 * 1024;
 
+const deleteListeners = new Set<(id: string) => void>();
+
+/** Registers a listener invoked after a board is deleted from IndexedDB. Returns an unsubscribe function. */
+export function onBoardDeleted(handler: (id: string) => void): () => void {
+  deleteListeners.add(handler);
+  return () => deleteListeners.delete(handler);
+}
+
 /** All stored boards, the last changed first. */
 export async function listBoards(): Promise<Card[]> {
   const { under } = await vault.read([], cardKey(''));
@@ -88,7 +96,7 @@ export async function deleteBoard(id: string): Promise<void> {
     put: [[tombstoneKey(id), tombstone]],
     drop: [cardKey(id), boardKey(id), ...pieces.map(([key]) => key), ...unused]
   });
-  void import('./autosave').then((m) => m.removeBoardFromDisk(id));
+  for (const handler of deleteListeners) handler(id);
   keeper.tell({ k: 'deleted', board: id });
   if (!open) return;
   const next = cards.find((c) => c.id !== id);

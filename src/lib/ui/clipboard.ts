@@ -247,9 +247,14 @@ const textSelected = (): boolean => {
   return selection !== null && !selection.isCollapsed && selection.toString() !== '';
 };
 
+/** Registers board paste actions with the diagram importer pipeline. */
+export function initPasteHost(): void {
+  setPasteHost({ pasteObjects, addPictures });
+}
+
 /** Connects the clipboard to the board. `quiet` says when something else has the keyboard. */
 export function listenToClipboard(quiet: () => boolean): () => void {
-  setPasteHost({ pasteObjects, addPictures });
+  initPasteHost();
   const stop = new AbortController();
   const { signal } = stop;
   const ours = (e: Event) => !quiet() && !isTyping(e.target) && !textSelected();

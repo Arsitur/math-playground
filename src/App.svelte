@@ -10,7 +10,7 @@
   import { loadUserExamples } from './lib/examples/user';
   import { attempt, openFile, registerKinds, showBoard, showExample, showPage } from './lib/ui/actions';
   import { lastBoard, linkTo, pointAt, pointedAt, type Place } from './lib/ui/address';
-  import { addPictures, listenToClipboard, pasteText } from './lib/ui/clipboard';
+  import { addPictures, initPasteHost, listenToClipboard, pasteText } from './lib/ui/clipboard';
   import { tryImportDiagram } from './lib/ui/diagram-import';
   import { run } from './lib/ui/commands';
   import ConfirmDelete from './lib/ui/ConfirmDelete.svelte';
@@ -111,6 +111,7 @@
   });
 
   onMount(() => {
+    initPasteHost();
     let mounted = true;
     let stopSync: (() => void) | null = null;
     setSyncConflictHandler((conflict) => {

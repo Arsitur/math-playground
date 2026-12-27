@@ -10,6 +10,8 @@ const OURS = 'math-playground/';
 const NAME = OURS + VERSION;
 /** Nobody waits longer than this (ms) for a page that is here already. */
 const PATIENCE = 3000;
+/** Maximum parallel fetches while warming the offline cache on install. */
+const CONCURRENCY = 6;
 
 const addressOf = (file) => new URL(file, self.registration.scope).href;
 /** The name of a file in here says what is in it, so a copy from any version will do. */
@@ -27,13 +29,17 @@ self.addEventListener('fetch', (event) => {
 
 async function collect() {
   const cache = await caches.open(NAME);
-  await Promise.all(
-    FILES.map(addressOf).map(async (address) => {
+  const queue = FILES.map(addressOf);
+  let next = 0;
+  async function worker() {
+    while (next < queue.length) {
+      const address = queue[next++];
       const known = address.startsWith(ASSETS) && (await caches.match(address));
       if (known) await cache.put(address, known);
       else await cache.add(new Request(address, { cache: 'no-cache' }));
-    })
-  );
+    }
+  }
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, queue.length) }, worker));
 }
 
 /** This runs once no page uses an older version any more, so nobody misses what goes. */
@@ -55,9 +61,15 @@ async function page(request) {
 }
 
 async function file(request) {
-  const copy = await (await caches.open(NAME)).match(request, { ignoreVary: true });
+  const cache = await caches.open(NAME);
+  const copy = await cache.match(request, { ignoreVary: true });
   if (copy) return copy;
   // a page that is newer than this worker: the next one has collected its files already
   const other = request.url.startsWith(ASSETS) && (await caches.match(request, { ignoreVary: true }));
-  return other || fetch(request);
+  if (other) return other;
+  const response = await fetch(request);
+  if (response.ok && request.url.startsWith(ASSETS)) {
+    void cache.put(request, response.clone()).catch(() => {});
+  }
+  return response;
 }
