@@ -1,5 +1,6 @@
 pub mod filename;
 pub mod secrets;
+#[cfg(desktop)]
 pub mod sync_server;
 
 use serde::{Deserialize, Serialize};
@@ -8,6 +9,7 @@ use std::collections::HashMap;
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::{Path, PathBuf};
+#[cfg(desktop)]
 use std::process::Command;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
@@ -346,12 +348,10 @@ fn autosave_get_dir(state: State<'_, ApprovedDir>) -> Result<String, String> {
     autosave_default_dir(state)
 }
 
-#[tauri::command]
-async fn autosave_choose_folder(
-    app: tauri::AppHandle,
-    state: State<'_, ApprovedDir>,
-    sync_state: State<'_, sync_server::SyncState>,
-) -> Result<Option<String>, String> {
+async fn pick_and_persist_autosave_dir(
+    app: &tauri::AppHandle,
+    state: &State<'_, ApprovedDir>,
+) -> Result<Option<PathBuf>, String> {
     use tauri_plugin_dialog::DialogExt;
 
     let app_for_dialog = app.clone();
@@ -369,9 +369,34 @@ async fn autosave_choose_folder(
         return Err("Selected folder must be an absolute path.".to_string());
     }
     fs::create_dir_all(&path).map_err(|e| e.to_string())?;
-    persist_autosave_dir(&app, &path)?;
+    persist_autosave_dir(app, &path)?;
     *lock_or_recover(&state.0) = path.clone();
+    Ok(Some(path))
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+async fn autosave_choose_folder(
+    app: tauri::AppHandle,
+    state: State<'_, ApprovedDir>,
+    sync_state: State<'_, sync_server::SyncState>,
+) -> Result<Option<String>, String> {
+    let Some(path) = pick_and_persist_autosave_dir(&app, &state).await? else {
+        return Ok(None);
+    };
     sync_server::update_dir(&sync_state, &path);
+    Ok(Some(path.to_string_lossy().to_string()))
+}
+
+#[cfg(not(desktop))]
+#[tauri::command]
+async fn autosave_choose_folder(
+    app: tauri::AppHandle,
+    state: State<'_, ApprovedDir>,
+) -> Result<Option<String>, String> {
+    let Some(path) = pick_and_persist_autosave_dir(&app, &state).await? else {
+        return Ok(None);
+    };
     Ok(Some(path.to_string_lossy().to_string()))
 }
 
@@ -455,6 +480,7 @@ fn autosave_list_tombstones(state: State<'_, ApprovedDir>) -> Result<Vec<Tombsto
     Ok(read_tombstones(&folder))
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 fn autosave_open_folder(state: State<'_, ApprovedDir>) -> Result<(), String> {
     let folder = approved_dir_path(&state);
@@ -481,6 +507,7 @@ fn autosave_open_folder(state: State<'_, ApprovedDir>) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 fn sync_server_start(
     app: tauri::AppHandle,
@@ -491,16 +518,19 @@ fn sync_server_start(
     sync_server::start(app, &sync_state, dir)
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 fn sync_server_stop(sync_state: State<'_, sync_server::SyncState>) {
     sync_server::stop(&sync_state);
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 fn sync_server_status(sync_state: State<'_, sync_server::SyncState>) -> sync_server::SyncServerInfo {
     sync_server::status(&sync_state)
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 fn sync_server_regenerate_token(
     sync_state: State<'_, sync_server::SyncState>,
@@ -510,13 +540,16 @@ fn sync_server_regenerate_token(
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .setup(|app| {
             let initial_dir = resolve_initial_autosave_dir(app.handle())?;
             app.manage(ApprovedDir(Mutex::new(initial_dir)));
             Ok(())
-        })
+        });
+
+    #[cfg(desktop)]
+    let builder = builder
         .manage(sync_server::SyncState::default())
         .invoke_handler(tauri::generate_handler![
             autosave_default_dir,
@@ -536,7 +569,25 @@ pub fn run() {
             secrets::secret_get,
             secrets::secret_delete,
             secrets::secret_has
-        ])
+        ]);
+
+    #[cfg(not(desktop))]
+    let builder = builder.invoke_handler(tauri::generate_handler![
+        autosave_default_dir,
+        autosave_get_dir,
+        autosave_choose_folder,
+        autosave_write,
+        autosave_delete,
+        autosave_read_all,
+        autosave_read_one,
+        autosave_list_tombstones,
+        secrets::secret_set,
+        secrets::secret_get,
+        secrets::secret_delete,
+        secrets::secret_has
+    ]);
+
+    builder
         .run(tauri::generate_context!())
         .expect("error while running Math Playground");
 }

@@ -21,7 +21,7 @@ In the browser or desktop app, `window.MathPlayground` exposes:
 - `unregisterPlugin(id)` — cleanly runs all disposers registered by that plugin and removes it
 - `listPlugins()` — returns a snapshot of registered plugins with `status`, `enabled`, and optional `error`
 - `registerPasteImporter(importer)` — registers a custom `Ctrl+V` format handler
-- `Page` — the same builder used by all 44 built-in examples
+- `Page` — the same builder used by all 47 built-in examples
 
 ## Manifest Schema & Validation
 

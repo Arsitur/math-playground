@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+  <!-- Merge these keys into src-tauri/gen/apple/<AppName>_iOS/Info.plist after running `npx tauri ios init`. -->
+
+  <!-- Local Wi-Fi sync with Math Playground Desktop -->
+  <key>NSLocalNetworkUsageDescription</key>
+  <string>Math Playground uses your local network to sync boards directly with Math Playground on your computer.</string>
+  <key>NSBonjourServices</key>
+  <array>
+    <string>_http._tcp</string>
+  </array>
+
+  <!-- Expose saved .board.json files in the iPadOS Files app -->
+  <key>UIFileSharingEnabled</key>
+  <true/>
+  <key>LSSupportsOpeningDocumentsInPlace</key>
+  <true/>
+
+  <!-- Support Split View, Slide Over, and Stage Manager -->
+  <key>UIRequiresFullScreen</key>
+  <false/>
+
+  <!-- Register .board.json documents -->
+  <key>CFBundleDocumentTypes</key>
+  <array>
+    <dict>
+      <key>CFBundleTypeName</key>
+      <string>Math Playground Board</string>
+      <key>CFBundleTypeRole</key>
+      <string>Editor</string>
+      <key>LSHandlerRank</key>
+      <string>Owner</string>
+      <key>LSItemContentTypes</key>
+      <array>
+        <string>dev.arsitur.math-playground.board</string>
+      </array>
+    </dict>
+  </array>
+
+  <key>UTExportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key>
+      <string>dev.arsitur.math-playground.board</string>
+      <key>UTTypeDescription</key>
+      <string>Math Playground Board</string>
+      <key>UTTypeConformsTo</key>
+      <array>
+        <string>public.json</string>
+      </array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array>
+          <string>board.json</string>
+        </array>
+        <key>public.mime-type</key>
+        <string>application/vnd.math-playground.board+json</string>
+      </dict>
+    </dict>
+  </array>
+</dict>
+</plist>

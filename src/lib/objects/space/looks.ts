@@ -57,7 +57,7 @@ export function looksOf(views: readonly View[], hasGround = false): readonly Loo
       { as: 'heat', label: 'By height' }
     ];
   }
-  const looks = looksOnPlane(seen);
+  const looks = looksOnPlane(seen).filter((look) => look.as !== 'domain');
   if (!hasGround || !seen.length || !seen.every(isFlat)) return looks;
   const above = looks.length ? looks : [{ as: undefined, label: 'On the surface' }];
   return [...above, { as: 'floor', label: 'On the floor' }];

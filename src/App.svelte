@@ -3,6 +3,7 @@
   import Board from './lib/board/Board.svelte';
   import { flushDiskSync, initAutoSave, syncBoardToDisk } from './lib/board/autosave';
   import { board, keeper, newBoard, openBoard } from './lib/board/current.svelte';
+  import { initPencilBridge } from './lib/board/pencil-bridge';
   import { initLanSync, setSyncConflictHandler } from './lib/board/sync';
   import type { Point } from './lib/board/types';
   import { isTyping } from './lib/board/typing';
@@ -140,7 +141,8 @@
     const stops = [
       listenToKeys(),
       listenToKeyboard(),
-      listenToClipboard(() => anythingOpen() || shell.page !== null)
+      listenToClipboard(() => anythingOpen() || shell.page !== null),
+      initPencilBridge()
     ];
     return () => {
       mounted = false;
