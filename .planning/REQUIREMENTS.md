@@ -130,10 +130,10 @@
 | LASSO-01 | Phase 6 | Complete |
 | LASSO-02 | Phase 6 | Complete |
 | LASSO-03 | Phase 6 | Complete |
-| LENS-01 | Phase 7 | Pending |
-| LENS-02 | Phase 7 | Pending |
-| LENS-03 | Phase 7 | Pending |
-| IPAD-01 | Phase 7 | Pending |
-| IPAD-02 | Phase 7 | Pending |
+| LENS-01 | Phase 7 | Complete |
+| LENS-02 | Phase 7 | Complete |
+| LENS-03 | Phase 7 | Complete |
+| IPAD-01 | Phase 7 | Complete |
+| IPAD-02 | Phase 7 | Complete |
 
 **Coverage:** 43/43 v1.0 requirements mapped (0 orphaned, 0 duplicated).

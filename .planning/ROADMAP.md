@@ -23,7 +23,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 4: Community Plugin Ecosystem v1** - Validate plugin manifests strictly, isolate async setup and runtime errors, add enable/disable/remove/local-loader UI with trust warning, and update `docs/PLUGINS.md` plus 3 CI-checked starter templates.
 - [x] **Phase 5: Performance Scaling, Lightweight Org & Print Export** - Add `SpatialGrid(256)` indexing, zoom-independent ink precision, LRU compiled-function eviction, backward-compatible optional pinning/tags, and light-paper vector PDF print export.
 - [x] **Phase 6: Handwriting Lasso → AI Diagram Pipeline** - Add freehand Lasso cropper with zero-key copy-prompt preview handoff (default) and optional opt-in BYO-key / local Ollama vision adapters routing into Undo-safe board placement.
-- [ ] **Phase 7: Study Intuition Lenses & Native iPadOS Groundwork** - Ship GLSL3 complex domain coloring, Web Audio Fourier listening, and Pencil hover ring (7A), plus `#[cfg(desktop)]` gating and Tauri 2 iOS / `UIPencilInteraction` scaffolding (7B).
+- [x] **Phase 7: Study Intuition Lenses & Native iPadOS Groundwork** - Ship GLSL3 complex domain coloring, Web Audio Fourier listening, and Pencil hover ring (7A), plus `#[cfg(desktop)]` gating and Tauri 2 iOS / `UIPencilInteraction` scaffolding (7B).
 
 ## Phase Details
 
@@ -117,7 +117,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. *(Sub-track 7A)* Apple Pencil hover displays a subtle preview ring on the `over` canvas on hover-capable devices.
   4. *(Sub-track 7B)* Desktop-only Rust commands (`xdg-open`, `sync_server_*`, `autosave_open_folder`) are gated with `#[cfg(desktop)]` so iOS/iPadOS targets compile cleanly.
   5. *(Sub-track 7B)* Tauri 2 iOS scaffolding (`tauri ios init`, `Info.plist` local network/Files/`.board.json` UTI permissions) and a Swift `UIPencilInteraction` plugin spec/bridge for Apple Pencil double-tap (Pen ↔ Eraser) and Pro Squeeze customizable radial wheel (default: color wheel) exist in-repo without blocking web or desktop v1.0 releases.
-**Plans**: TBD
+**Plans**: 3/3 complete (`07-01`, `07-02`, `07-03` — Verified PASS in `07-VERIFICATION.md`)
 **UI hint**: yes
 
 ## Progress
@@ -133,4 +133,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 (Phase 7B
 | 4. Community Plugin Ecosystem v1 | 3/3 | Complete | 2026-12-27 |
 | 5. Performance Scaling, Lightweight Org & Print Export | 3/3 | Complete | 2026-12-27 |
 | 6. Handwriting Lasso → AI Diagram Pipeline | 3/3 | Complete | 2026-12-27 |
-| 7. Study Intuition Lenses & Native iPadOS Groundwork | 0/TBD | Not started | - |
+| 7. Study Intuition Lenses & Native iPadOS Groundwork | 3/3 | Complete | 2026-12-27 |
