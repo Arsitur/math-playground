@@ -23,7 +23,6 @@
   import Palette from './lib/ui/Palette.svelte';
   import { boardItems, selectionItems } from './lib/ui/selection-items';
   import SelectionBar from './lib/ui/SelectionBar.svelte';
-  import Settings from './lib/ui/Settings.svelte';
   import { shell } from './lib/ui/shell.svelte';
   import Shortcuts from './lib/ui/Shortcuts.svelte';
   import SyncConflictDialog from './lib/ui/SyncConflictDialog.svelte';
@@ -237,13 +236,15 @@
 {#if shell.palette}<Palette onclose={() => (shell.palette = false)} />{/if}
 {#if shell.shortcuts}<Shortcuts onclose={() => (shell.shortcuts = false)} />{/if}
 {#if shell.settings}
-  <Settings
-    initial={shell.settingsTab}
-    onclose={() => {
-      shell.settings = false;
-      shell.settingsTab = 'general';
-    }}
-  />
+  {#await import('./lib/ui/Settings.svelte') then { default: Settings }}
+    <Settings
+      initialSection={shell.settingsTab}
+      onclose={() => {
+        shell.settings = false;
+        shell.settingsTab = 'general';
+      }}
+    />
+  {/await}
 {/if}
 {#if shell.syncConflicts}<SyncConflictDialog onclose={() => (shell.syncConflicts = false)} />{/if}
 {#if shell.deleting}<ConfirmDelete {...shell.deleting} />{/if}

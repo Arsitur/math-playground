@@ -1,0 +1,247 @@
+<!-- @component Automatic backup folder, disk delay, iPad pairing QR code (lazy-loaded), and LAN sync. -->
+<script lang="ts">
+  import Check from '@lucide/svelte/icons/check';
+  import Copy from '@lucide/svelte/icons/copy';
+  import Download from '@lucide/svelte/icons/download';
+  import Folder from '@lucide/svelte/icons/folder';
+  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
+  import Wifi from '@lucide/svelte/icons/wifi';
+  import { chooseSaveFolder, diskSync, isTauriApp, openSaveFolder } from '../../board/autosave';
+  import {
+    lanSync,
+    regenerateSyncToken,
+    startSyncServer,
+    stopSyncServer,
+    syncNow
+  } from '../../board/sync';
+  import { prefs } from '../../theme/prefs.svelte';
+  import { attempt } from '../actions';
+  import { copyText } from '../clipboard';
+  import { run } from '../commands';
+  import Segmented from '../Segmented.svelte';
+  import { shell } from '../shell.svelte';
+  import { toast } from '../toasts.svelte';
+
+  let { onclose }: { onclose: () => void } = $props();
+
+  const DISK_DELAYS = [
+    { value: 1000, label: '1s' },
+    { value: 3000, label: '3s' },
+    { value: 5000, label: '5s' },
+    { value: 10000, label: '10s' }
+  ] as const;
+
+  // Universal iPad / Tablet QR Connect (no hardcoded personal IP).
+  const FALLBACK_WEB_URL = 'https://arsitur.github.io/math-playground/';
+  const dynamicWebUrl =
+    typeof window !== 'undefined' && /^https?:/i.test(window.location.href)
+      ? window.location.origin + window.location.pathname
+      : FALLBACK_WEB_URL;
+
+  const qrTarget = $derived(
+    isTauriApp() && lanSync.serverRunning && lanSync.serverUrl
+      ? lanSync.serverUrl
+      : dynamicWebUrl
+  );
+  let qrSvg = $state('');
+  let copiedUrl = $state(false);
+  let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  $effect(() => {
+    return () => clearTimeout(copyTimer);
+  });
+
+  $effect(() => {
+    const url = qrTarget;
+    let cancelled = false;
+    void import('qrcode')
+      .then(({ default: QRCode }) =>
+        QRCode.toString(url, {
+          type: 'svg',
+          margin: 1,
+          width: 168,
+          color: { dark: '#0f172a', light: '#ffffff' }
+        })
+      )
+      .then((svg) => {
+        if (!cancelled) qrSvg = svg;
+      })
+      .catch(() => {
+        if (!cancelled) qrSvg = '';
+      });
+    return () => {
+      cancelled = true;
+    };
+  });
+
+  async function copyUrl() {
+    const ok = await copyText(qrTarget);
+    if (!ok) {
+      toast({ text: 'Copy failed — select the link manually.', tone: 'problem' });
+      return;
+    }
+    copiedUrl = true;
+    clearTimeout(copyTimer);
+    copyTimer = setTimeout(() => (copiedUrl = false), 1500);
+  }
+
+  async function toggleLanServer() {
+    if (lanSync.serverRunning) {
+      await stopSyncServer();
+      toast('iPad Wi-Fi sync stopped.');
+    } else {
+      const info = await startSyncServer();
+      if (info?.running) {
+        toast(`iPad Wi-Fi sync running at ${info.url}`);
+      } else if (lanSync.error) {
+        toast({ text: lanSync.error, tone: 'problem' });
+      }
+    }
+  }
+
+  async function rotatePairingToken() {
+    const info = await regenerateSyncToken();
+    if (info?.running) {
+      toast('New pairing token generated. Rescan the QR code on your iPad.');
+    } else if (lanSync.error) {
+      toast({ text: lanSync.error, tone: 'problem' });
+    }
+  }
+
+  function openConflicts() {
+    onclose();
+    shell.syncConflicts = true;
+  }
+</script>
+
+<div class="block">
+  <div class="row-label">Automatic backup folder</div>
+  <div class="row-desc">
+    {#if diskSync.folder}
+      Mirroring boards automatically to <code>{diskSync.folder}</code>.
+    {:else}
+      Boards auto-save silently in browser storage. Choose a folder to mirror portable <code>.board.json</code> backups too.
+    {/if}
+  </div>
+  <div class="btn-row">
+    {#if diskSync.canChooseFolder}
+      <button
+        type="button"
+        class="btn"
+        onclick={() =>
+          void attempt(async () => {
+            if (await chooseSaveFolder()) {
+              toast(`Auto-saving boards to ${diskSync.folder ?? 'selected folder'}.`);
+            }
+          })}
+      >
+        <Folder size={14} strokeWidth={1.75} />
+        <span>{diskSync.folder ? 'Change folder' : 'Choose folder'}</span>
+      </button>
+    {/if}
+    {#if isTauriApp() && diskSync.folder}
+      <button type="button" class="btn" onclick={() => void attempt(openSaveFolder)}>
+        Open folder
+      </button>
+    {/if}
+    <button type="button" class="btn" onclick={() => run('boards.export')}>
+      <Download size={14} strokeWidth={1.75} />
+      <span>Export all boards</span>
+    </button>
+  </div>
+</div>
+
+<div class="row">
+  <div class="row-copy">
+    <div class="row-label">Disk backup delay</div>
+    <div class="row-desc">Wait after your last edit before writing backup files to disk (browser saves silently).</div>
+  </div>
+  <Segmented
+    label="Disk backup delay"
+    options={DISK_DELAYS}
+    value={prefs.diskSyncDelayMs}
+    onchange={(diskSyncDelayMs) => prefs.update({ diskSyncDelayMs })}
+  />
+</div>
+
+<div class="block qr-card">
+  <div class="qr-left">
+    <div class="row-label">iPad / tablet pairing & Wi-Fi sync</div>
+    <div class="row-desc">
+      {#if isTauriApp()}
+        Turn on local Wi-Fi sync to pair any iPad on the same network. Windows may ask once to allow LAN access.
+      {:else if lanSync.authExpired}
+        {lanSync.error ?? 'Pairing token expired or invalid — rescan the QR code on your PC.'}
+      {:else if lanSync.connected}
+        Connected to your computer over Wi-Fi. Boards sync automatically while visible.
+      {:else}
+        Scan with any iPad or tablet camera, then tap <strong>Share → Add to Home Screen</strong> for a full-screen offline app.
+      {/if}
+    </div>
+
+    <div class="btn-row">
+      {#if isTauriApp()}
+        <button
+          type="button"
+          class={['btn', { activeBtn: lanSync.serverRunning }]}
+          onclick={() => void toggleLanServer()}
+        >
+          <Wifi size={14} strokeWidth={1.75} />
+          <span>{lanSync.serverRunning ? 'Stop Wi-Fi sync' : 'Enable Wi-Fi sync'}</span>
+        </button>
+        {#if lanSync.serverRunning}
+          <button
+            type="button"
+            class="btn"
+            onclick={() => void rotatePairingToken()}
+          >
+            <RotateCcw size={14} strokeWidth={1.75} />
+            <span>Regenerate token</span>
+          </button>
+        {/if}
+      {:else if lanSync.connected}
+        <button
+          type="button"
+          class="btn"
+          disabled={lanSync.syncing || lanSync.authExpired}
+          onclick={() => void syncNow().then((ok) => ok && toast('Boards synced with your PC.'))}
+        >
+          <RefreshCw size={14} strokeWidth={1.75} />
+          <span>{lanSync.syncing ? 'Syncing…' : 'Sync now'}</span>
+        </button>
+      {/if}
+      {#if lanSync.conflicts.length > 0}
+        <button
+          type="button"
+          class="btn conflictBtn"
+          onclick={openConflicts}
+        >
+          <span>
+            {lanSync.conflicts.length === 1
+              ? 'Resolve conflict (1)'
+              : `Resolve conflicts (${lanSync.conflicts.length})`}
+          </span>
+        </button>
+      {/if}
+    </div>
+
+    <div class="url-box">
+      <code>{qrTarget}</code>
+      <button type="button" class="btn-ghost" onclick={() => void copyUrl()}>
+        {#if copiedUrl}
+          <Check size={14} strokeWidth={2} />
+          <span>Copied</span>
+        {:else}
+          <Copy size={14} strokeWidth={1.75} />
+          <span>Copy</span>
+        {/if}
+      </button>
+    </div>
+  </div>
+  <div class="qr-frame" aria-label="QR code to open on iPad">
+    {#if qrSvg}
+      {@html qrSvg}
+    {/if}
+  </div>
+</div>

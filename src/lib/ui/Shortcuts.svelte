@@ -1,7 +1,7 @@
 <!-- @component All shortcuts, platform-aware for Mac symbols and iPad gestures. -->
 <script lang="ts">
   import { MediaQuery } from 'svelte/reactivity';
-  import { allCommands } from './commands';
+  import { allCommands, effectiveKeysOf } from './commands';
   import Dialog from './Dialog.svelte';
   import { isIPad, onApple, shown } from './keys';
 
@@ -44,7 +44,8 @@
       for (const command of allCommands()) {
         if (!command.keys || command.quiet) continue;
         const name = command.group ?? 'Other';
-        const all = typeof command.keys === 'string' ? [command.keys] : command.keys;
+        const all = effectiveKeysOf(command);
+        if (all.length === 0) continue;
         const rows = map.get(name) ?? [];
         rows.push({ label: command.label, keys: all.slice(0, 2).map((k) => shown(k, apple)) });
         map.set(name, rows);

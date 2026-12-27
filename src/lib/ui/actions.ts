@@ -47,6 +47,7 @@ import { COLORS, type BoardObject, type Color, type ObjectType } from '../board/
 import { openExample } from '../examples/open';
 import { allKinds, findKind } from '../objects/registry';
 import { theme } from '../theme/theme.svelte';
+import { prefs } from '../theme/prefs.svelte';
 import { addPictures, canPaste, copy, cut, duplicate, paste } from './clipboard';
 import { registerCommand, run, type Command } from './commands';
 import { download, messageOf, pickFiles } from './files';
@@ -163,7 +164,7 @@ const choose = (tool: ToolName) => () => {
 const tools: Command[] = [
   { id: 'tool.select', label: 'Select', keys: 'v', icon: Select, run: choose('select') },
   { id: 'tool.hand', label: 'Move around', keys: 'h', icon: Hand, run: choose('hand') },
-  { id: 'tool.pen', label: 'Pen', keys: 'p', icon: Pen, run: choose('pen') },
+  { id: 'tool.pen', label: 'Pen', keys: ['q', 'p'], icon: Pen, run: choose('pen') },
   { id: 'tool.marker', label: 'Marker', keys: 'y', icon: Marker, run: choose('marker') },
   { id: 'tool.eraser', label: 'Eraser', keys: 'e', icon: Eraser, run: choose('eraser') },
   {
@@ -417,6 +418,19 @@ const view: Command[] = [
   }
 ].map((c) => ({ group: 'View', ...c }));
 
+const colorCommands: Command[] = Array.from({ length: 10 }, (_, i) => ({
+  id: `color.${i + 1}`,
+  label: `Color ${i + 1}`,
+  hint: 'pick toolbar color slot',
+  group: 'Colors',
+  keys: String((i + 1) % 10),
+  when: present,
+  run: () => {
+    const color = prefs.colorOrder[i];
+    if (color) pickColor(color);
+  }
+}));
+
 const math: Command[] = [
   {
     id: 'roll',
@@ -584,7 +598,7 @@ const boards: Command[] = [
   }
 ].map((c) => ({ group: 'Board', ...c }));
 
-registerCommand(...tools, ...edit, ...math, ...view, ...boards);
+registerCommand(...tools, ...edit, ...colorCommands, ...math, ...view, ...boards);
 
 /** Kinds with a place of their own in the toolbar; everything else is under the plus. */
 const KNOWN = new Set<ObjectType>(['note', 'idea', 'shape']);
