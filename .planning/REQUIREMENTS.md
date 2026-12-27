@@ -127,9 +127,9 @@
 | SCALE-03 | Phase 5 | Complete |
 | ORG-01 | Phase 5 | Complete |
 | PRINT-01 | Phase 5 | Complete |
-| LASSO-01 | Phase 6 | Pending |
-| LASSO-02 | Phase 6 | Pending |
-| LASSO-03 | Phase 6 | Pending |
+| LASSO-01 | Phase 6 | Complete |
+| LASSO-02 | Phase 6 | Complete |
+| LASSO-03 | Phase 6 | Complete |
 | LENS-01 | Phase 7 | Pending |
 | LENS-02 | Phase 7 | Pending |
 | LENS-03 | Phase 7 | Pending |

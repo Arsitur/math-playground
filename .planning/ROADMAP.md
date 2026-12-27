@@ -22,7 +22,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 3: Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish** - Decompose `Settings.svelte` and `input.ts`, fix plain-HTTP iPad clipboard calls, harden `webglcontextlost`/memory handling, meet WCAG AA contrast and `44×44px` coarse-pointer targets, and ship color hotkeys `1–9,0`, custom shortcut rebinding (Pen=`Q`), hold-to-shape settings (`+Wave` & no-match cue), and easy tiny-object moving.
 - [x] **Phase 4: Community Plugin Ecosystem v1** - Validate plugin manifests strictly, isolate async setup and runtime errors, add enable/disable/remove/local-loader UI with trust warning, and update `docs/PLUGINS.md` plus 3 CI-checked starter templates.
 - [x] **Phase 5: Performance Scaling, Lightweight Org & Print Export** - Add `SpatialGrid(256)` indexing, zoom-independent ink precision, LRU compiled-function eviction, backward-compatible optional pinning/tags, and light-paper vector PDF print export.
-- [ ] **Phase 6: Handwriting Lasso → AI Diagram Pipeline** - Add freehand Lasso cropper with zero-key copy-prompt preview handoff (default) and optional opt-in BYO-key / local Ollama vision adapters routing into Undo-safe board placement.
+- [x] **Phase 6: Handwriting Lasso → AI Diagram Pipeline** - Add freehand Lasso cropper with zero-key copy-prompt preview handoff (default) and optional opt-in BYO-key / local Ollama vision adapters routing into Undo-safe board placement.
 - [ ] **Phase 7: Study Intuition Lenses & Native iPadOS Groundwork** - Ship GLSL3 complex domain coloring, Web Audio Fourier listening, and Pencil hover ring (7A), plus `#[cfg(desktop)]` gating and Tauri 2 iOS / `UIPencilInteraction` scaffolding (7B).
 
 ## Phase Details
@@ -103,7 +103,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   1. Users can draw a freehand Lasso selection (`LassoTool`) around handwritten ink/sketches and generate a tight light-paper PNG snapshot (`MAX_CROP_EDGE = 2048` px) reusing `paintInk()`.
   2. Preview modal lets users choose `math-playground/diagram`, `LaTeX`, or `Mermaid`, copy the image + prompt with zero API keys (HTTP-safe on iPad), and paste/import the result beside the original handwriting inside a single Undo-safe `Gesture`.
   3. Pluggable `SketchConverter` registry supports optional opt-in BYO-key vision API and local Ollama/LM Studio adapters with desktop API keys stored in the OS keychain (session memory default on web), `AbortController` cancel support, and a `board.id === homeBoardId` guard preventing stale-board insertion.
-**Plans**: TBD
+**Plans**: 3/3 complete (`06-01`, `06-02`, `06-03` — Verified PASS in `06-VERIFICATION.md`)
 **UI hint**: yes
 
 ### Phase 7: Study Intuition Lenses & Native iPadOS Groundwork
@@ -132,5 +132,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 (Phase 7B
 | 3. Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish | 3/3 | Complete | 2026-12-27 |
 | 4. Community Plugin Ecosystem v1 | 3/3 | Complete | 2026-12-27 |
 | 5. Performance Scaling, Lightweight Org & Print Export | 3/3 | Complete | 2026-12-27 |
-| 6. Handwriting Lasso → AI Diagram Pipeline | 0/TBD | Not started | - |
+| 6. Handwriting Lasso → AI Diagram Pipeline | 3/3 | Complete | 2026-12-27 |
 | 7. Study Intuition Lenses & Native iPadOS Groundwork | 0/TBD | Not started | - |

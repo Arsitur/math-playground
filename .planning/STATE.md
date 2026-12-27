@@ -3,10 +3,10 @@ gsd_state_version: '1.0'
 status: in_progress
 progress:
   total_phases: 7
-  completed_phases: 5
-  total_plans: 15
-  completed_plans: 15
-  percent: 71
+  completed_phases: 6
+  total_plans: 18
+  completed_plans: 18
+  percent: 86
 ---
 
 # Project State
@@ -17,24 +17,24 @@ See: [.planning/PROJECT.md](PROJECT.md) (updated 2026-12-27)
 
 **Core value:** Write math naturally on an infinite canvas — by hand, keyboard, or `Ctrl+V` from AI agents — and watch every connected idea stay live, honest, and reliably saved across PC and iPad without mandatory accounts or cloud servers.
 **Baseline:** `v0.1.0-beta.3` (commit `9234572`, 2026-12-27)
-**Current focus:** Phase 6 — Handwriting Lasso → AI Diagram Pipeline (Core v1.0 Phases 1–5 Complete)
+**Current focus:** Phase 7 — Study Intuition Lenses & Native iPadOS Groundwork (Phases 1–6 Complete)
 **Mode:** `mvp`
 
 ## Current Position
 
-Phase: 5 of 7 complete (Verified PASS: 5/5 requirements, 5/5 success criteria) → Phase 6 queued
-Plan: 3 of 3 complete in Phase 5
-Status: Core v1.0 Phases 1–5 complete; ready to plan Phase 6 or cut release
-Last activity: 2026-12-27 — Completed & verified Phase 5 (Performance Scaling, Lightweight Org & Print Export; `05-VERIFICATION.md` PASS)
+Phase: 6 of 7 complete (Verified PASS: 3/3 requirements; 0 blockers) → Phase 7 queued
+Plan: 3 of 3 complete in Phase 6
+Status: Phases 1–6 complete; ready to plan Phase 7 or cut release
+Last activity: 2026-12-27 — Completed & verified Phase 6 (Handwriting Lasso → AI Diagram Pipeline; `06-VERIFICATION.md` PASS)
 
-Progress: [███████░░░] 71%
+Progress: [█████████░] 86%
 
 ## Performance Metrics
 
 **Velocity:**
-- Total plans completed: 15
+- Total plans completed: 18
 - Average duration: ~6 min
-- Total execution time: 1.5 hours
+- Total execution time: 1.8 hours
 
 **By Phase:**
 
@@ -45,6 +45,7 @@ Progress: [███████░░░] 71%
 | 3. Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish | 3/3 | ~18m | ~6m |
 | 4. Community Plugin Ecosystem v1 | 3/3 | ~18m | ~6m |
 | 5. Performance Scaling, Lightweight Org & Print Export | 3/3 | ~18m | ~6m |
+| 6. Handwriting Lasso → AI Diagram Pipeline | 3/3 | ~18m | ~6m |
 
 **Recent Trend:**
 - Last 5 plans: -
@@ -91,5 +92,5 @@ None yet.
 ## Session Continuity
 
 Last session: 2026-12-27
-Stopped at: Phase 5 complete and verified (`05-VERIFICATION.md` PASS); all 5 core v1.0 phases done. Ready for Phase 6 or release.
+Stopped at: Phase 6 complete and verified (`06-VERIFICATION.md` PASS); Phases 1–6 done (`86%`). Ready for Phase 7 or release.
 Resume file: None
