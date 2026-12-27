@@ -1,6 +1,7 @@
 import { inkTouched } from '../../objects/ink/stroke';
 import { ringCursor } from '../cursors';
 import type { Desk } from '../desk';
+import { boxBetween, grow } from '../geometry';
 import type { Gesture } from '../store.svelte';
 import type { Camera, Point } from '../types';
 import type { Colors } from '../../theme/theme.svelte';
@@ -72,12 +73,18 @@ export class EraserTool implements Tool {
     const gone = new Set<string>();
     for (const to of p.samples) {
       const from = this.#last ?? to;
-      for (const o of board.objects.values()) {
-        if (o.type === 'ink' && !gone.has(o.id) && inkTouched(o, from, to, reach)) gone.add(o.id);
+      const box = grow(boxBetween(from, to), reach);
+      for (const id of board.spatial.query(box)) {
+        if (gone.has(id)) continue;
+        const o = board.objects.get(id);
+        if (o && o.type === 'ink' && inkTouched(o, from, to, reach)) gone.add(id);
       }
       this.#last = to;
     }
-    if (gone.size > 0) gesture.remove([...gone]);
+    if (gone.size > 0) {
+      const ids = [...gone].sort((a, b) => board.orderIndex(a) - board.orderIndex(b));
+      gesture.remove(ids);
+    }
     this.desk.ask();
   }
 

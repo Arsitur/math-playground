@@ -7,6 +7,7 @@ import { merge } from './merge';
 import { sketchOf, type Sketch } from './sketch';
 import type { BoardStore } from './store.svelte';
 import type { BoardFile, BoardObject, Camera } from './types';
+import { readPinned, readTags } from './validate';
 import type { Vault } from './vault';
 
 /*
@@ -50,6 +51,22 @@ export interface Card {
   /** Every picture that the board or its past mentions. */
   pictures: string[];
   sketch: Sketch;
+  /** Optional pin flag; omitted when unpinned. */
+  pinned?: boolean;
+  /** Optional organization tags; omitted when empty. */
+  tags?: string[];
+}
+
+type BoardMeta = { pinned?: true; tags?: string[] };
+
+function metaFrom(source?: { pinned?: unknown; tags?: unknown } | null): BoardMeta {
+  if (!source) return {};
+  const pinned = readPinned(source.pinned);
+  const tags = readTags(source.tags);
+  return {
+    ...(pinned ? { pinned } : {}),
+    ...(tags ? { tags } : {})
+  };
 }
 /** A board with its history: everything there is about it, except for the pictures. */
 export interface Whole {
@@ -126,6 +143,8 @@ export class Keeper {
 
   /** The card as it is stored; null when nothing of this board is stored yet. */
   #card: Card | null = null;
+  /** Optional pin/tag metadata preserved across saves even when `board.file()` omits it. */
+  #meta: BoardMeta = {};
   /** The board, its name and its log as they are stored. */
   #base: Snapshot = { objects: new Map(), order: [] };
   #baseSteps: readonly Step[] = [];
@@ -212,6 +231,7 @@ export class Keeper {
   start(file: BoardFile, { sandbox = false }: { sandbox?: boolean } = {}): void {
     this.board.open(file);
     this.#nothingStored();
+    this.#meta = metaFrom(file);
     this.#baseEdits = this.board.edits;
     this.#pictures = new Set();
     this.#sandbox.set(sandbox);
@@ -224,6 +244,7 @@ export class Keeper {
 
   #nothingStored(): void {
     this.#card = null;
+    this.#meta = {};
     this.#base = { objects: new Map(), order: [] };
     this.#baseSteps = [];
     this.#pieces = [];
@@ -352,6 +373,7 @@ export class Keeper {
     for (let n = pieces.length; n < this.#storedPieces; n++) drop.push(logKey(id, n));
 
     for (const o of file.objects) if (o.type === 'image') this.#pictures.add(o.picture);
+    const meta = metaFrom(this.#card ?? this.#meta);
     const card: Card = {
       v: FORMAT,
       id,
@@ -363,7 +385,8 @@ export class Keeper {
       steps: steps.length,
       count: file.objects.length,
       pictures: [...this.#pictures],
-      sketch: sketchOf(file.objects)
+      sketch: sketchOf(file.objects),
+      ...meta
     };
     put.push([cardKey(id), card]);
 
@@ -498,6 +521,7 @@ export class Keeper {
   /** Puts a stored board in the store and remembers that this is what is stored. */
   #take(stored: Stored): void {
     const { card, steps, end, record } = stored;
+    const meta = metaFrom(card);
     this.board.open(
       {
         v: 1,
@@ -506,11 +530,13 @@ export class Keeper {
         made: card.made,
         changed: card.changed,
         objects: end.order.map((id) => end.objects.get(id)!),
-        camera: card.camera
+        camera: card.camera,
+        ...meta
       },
       steps
     );
     this.#card = card;
+    this.#meta = meta;
     this.#base = end;
     this.#baseSteps = steps.length > 0 ? this.board.log.steps.slice(0, steps.length) : [];
     this.#baseEdits = this.board.edits;
@@ -684,7 +710,7 @@ export async function readWhole(vault: Vault, id: string): Promise<Whole | null>
   const { card, end, steps } = stored;
   const { name, made, changed, camera } = card;
   const objects = end.order.map((id) => end.objects.get(id)!);
-  return { file: { v: 1, id, name, made, changed, objects, camera }, steps };
+  return { file: { v: 1, id, name, made, changed, objects, camera, ...metaFrom(card) }, steps };
 }
 
 export const readFile = async (vault: Vault, id: string): Promise<BoardFile | null> =>
@@ -740,6 +766,12 @@ export async function writeFile(
   log.record(label, log.diff(all, objects.map((o) => o.id)), 'never', changed);
   const { steps } = log;
   const pictures = picturesOf(objects, steps);
+  const existing =
+    file.pinned === undefined || file.tags === undefined
+      ? ((await vault.read([cardKey(id)])).values[0] as Card | undefined)
+      : undefined;
+  const pinned = file.pinned !== undefined ? readPinned(file.pinned) : readPinned(existing?.pinned);
+  const tags = file.tags !== undefined ? readTags(file.tags) : readTags(existing?.tags);
   const card: Card = {
     v: FORMAT,
     id,
@@ -751,7 +783,9 @@ export async function writeFile(
     steps: steps.length,
     count: objects.length,
     pictures: [...pictures],
-    sketch: sketchOf(objects)
+    sketch: sketchOf(objects),
+    ...(pinned ? { pinned } : {}),
+    ...(tags ? { tags } : {})
   };
   await vault.write({
     put: [

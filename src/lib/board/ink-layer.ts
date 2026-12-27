@@ -216,11 +216,12 @@ export class InkLayer {
 
   #strokesIn(region: Box): InkObject[] {
     const found: InkObject[] = [];
-    for (const id of this.board.order) {
-      const object = this.board.objects.get(id)!;
-      if (object.type !== 'ink' || object.pen !== this.pen || this.#hot.has(id)) continue;
+    for (const id of this.board.spatial.query(region)) {
+      const object = this.board.objects.get(id);
+      if (!object || object.type !== 'ink' || object.pen !== this.pen || this.#hot.has(id)) continue;
       if (overlaps(inkBounds(object), region)) found.push(object);
     }
+    found.sort((a, b) => this.board.orderIndex(a.id) - this.board.orderIndex(b.id));
     return found;
   }
 

@@ -346,3 +346,32 @@ export const readName = (value: unknown): string | null =>
 
 export const readTime = (value: unknown): number | null =>
   typeof value === 'number' && value > 0 && value < 1e14 ? value : null;
+
+export const MAX_TAGS = 12;
+export const MAX_TAG_LENGTH = 24;
+
+/** Cleans board tags: trims, collapses whitespace, caps length/count, case-insensitively dedupes. */
+export function sanitizeTags(tags: readonly unknown[]): string[] {
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const raw of tags) {
+    if (typeof raw !== 'string') continue;
+    const tag = raw.trim().replace(/\s+/g, ' ').slice(0, MAX_TAG_LENGTH).trim();
+    if (!tag) continue;
+    const key = tag.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(tag);
+    if (out.length >= MAX_TAGS) break;
+  }
+  return out;
+}
+
+export const readPinned = (value: unknown): boolean | undefined =>
+  typeof value === 'boolean' && value ? true : undefined;
+
+export const readTags = (value: unknown): string[] | undefined => {
+  if (!Array.isArray(value)) return undefined;
+  const cleaned = sanitizeTags(value);
+  return cleaned.length > 0 ? cleaned : undefined;
+};

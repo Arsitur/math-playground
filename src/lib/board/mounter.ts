@@ -134,8 +134,11 @@ export class Mounter {
     const missing: BoardObject[] = [];
     const far: BoardObject[] = [];
     this.#share = shown.size === 0 ? OPENING : camera.moving ? 1 : STILL;
-    for (const o of board.objects.values()) {
-      if (!this.#mountable(o)) continue;
+    const candidates = board.spatial.query(wide);
+    if (board.inside !== null) candidates.add(board.inside);
+    for (const id of candidates) {
+      const o = board.objects.get(id);
+      if (!o || !this.#mountable(o)) continue;
       const on = shown.has(o.id);
       if (o.id !== board.inside) {
         if (!overlaps(o, on ? wide : near)) continue;

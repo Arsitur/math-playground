@@ -1,4 +1,5 @@
 import { SvelteMap } from 'svelte/reactivity';
+import { inkBounds } from '../objects/ink/stroke';
 import { findKind } from '../objects/registry';
 import { CameraState } from './camera.svelte';
 import { Cell } from './cell';
@@ -7,6 +8,7 @@ import { boundsOf, contains, centreOf } from './geometry';
 import { homeOf, isIdea, withContents } from './ideas';
 import { newId } from './ids';
 import { join, Log, type Joins, type Step } from './log';
+import { SpatialGrid } from './spatial-grid';
 import type { BoardFile, BoardObject, Color, IdeaObject, ObjectType, Point } from './types';
 
 export type { Change, Snapshot } from './changes';
@@ -122,6 +124,8 @@ export class BoardStore {
   /** Everything that ever happened here. */
   readonly log = new Log();
   readonly camera = new CameraState();
+  /** Spatial index over non-thread objects (`inkBounds` for ink, box for all others). */
+  readonly spatial = new SpatialGrid(256);
 
   readonly #id = new Cell('');
   readonly #name = new Cell('');
@@ -135,6 +139,8 @@ export class BoardStore {
   /** The same for components: whoever reads one object reruns only when that object changes. */
   readonly #shown = new SvelteMap<string, BoardObject>();
   readonly #order = new Cell<readonly string[]>([]);
+  #orderIndex = new Map<string, number>();
+  #orderIndexDirty = true;
 
   readonly #open = new Set<Gesture>();
   readonly #writers = new Set<Writer>();
@@ -190,6 +196,17 @@ export class BoardStore {
   /** Back to front. */
   get order(): readonly string[] {
     return this.#order.get();
+  }
+  /** Zero-based z-order index of an object, or -1 if absent. */
+  orderIndex(id: string): number {
+    if (this.#orderIndexDirty) {
+      const next = new Map<string, number>();
+      const order = this.#order.get();
+      for (let i = 0; i < order.length; i++) next.set(order[i], i);
+      this.#orderIndex = next;
+      this.#orderIndexDirty = false;
+    }
+    return this.#orderIndex.get(id) ?? -1;
   }
   /** One object. An effect that reads it reruns only when this object changes. */
   get(id: string): BoardObject | undefined {
@@ -293,7 +310,7 @@ export class BoardStore {
     if (next.every((id, i) => id === order[i])) return;
     const writer = this.#writer(to === 'front' ? 'Bring to front' : 'Send to back');
     this.batch(() => {
-      this.#order.set(next);
+      this.#setOrder(next);
       for (const id of those) writer.moved.add(id);
       this.#commit(writer);
     });
@@ -459,7 +476,7 @@ export class BoardStore {
     this.batch(() => {
       for (const id of [...this.#objects.keys()]) if (!to.objects.has(id)) this.#put(id, null);
       for (const [id, object] of to.objects) this.#put(id, object);
-      this.#order.set(to.order);
+      this.#setOrder(to.order);
     });
     this.#past.set(n);
   }
@@ -510,7 +527,7 @@ export class BoardStore {
     if (changes.length === 0) return;
     this.batch(() => {
       for (const c of changes) this.#put(c.id, c.after);
-      this.#order.set(order);
+      this.#setOrder(order);
       this.log.record(label, changes, 'never');
       const at = Date.now();
       this.#touch(at);
@@ -611,10 +628,16 @@ export class BoardStore {
     this.#made = file.made;
     this.#changed = file.changed;
     this.#objects.clear();
-    for (const [id, object] of this.log.now.objects) this.#objects.set(id, object);
+    this.spatial.clear();
+    for (const [id, object] of this.log.now.objects) {
+      this.#objects.set(id, object);
+      if (object.type !== 'thread') {
+        this.spatial.insert(id, object.type === 'ink' ? inkBounds(object) : object);
+      }
+    }
     for (const id of [...this.#shown.keys()]) if (!this.#objects.has(id)) this.#shown.delete(id);
     for (const [id, object] of this.#objects) this.#shown.set(id, object);
-    this.#order.set(this.log.now.order);
+    this.#setOrder(this.log.now.order);
     this.#orderTold = this.log.now.order;
     this.#news.clear();
     this.#back = [];
@@ -670,7 +693,7 @@ export class BoardStore {
       if (keep && object.idea !== null) writer.kept.add(object.id);
       if (keep && object.type === 'idea') writer.shy.add(object.id);
     }
-    this.#order.set([...this.#order.get(), ...ids]);
+    this.#setOrder([...this.#order.get(), ...ids]);
     return ids;
   }
 
@@ -699,7 +722,12 @@ export class BoardStore {
       this.#put(id, null);
       writer.touched.set(id, null);
     }
-    this.#order.set(this.#order.get().filter((id) => !ids.has(id)));
+    this.#setOrder(this.#order.get().filter((id) => !ids.has(id)));
+  }
+
+  #setOrder(next: readonly string[]): void {
+    this.#order.set(next);
+    this.#orderIndexDirty = true;
   }
 
   /** The only place where an object changes. Its place in the order is up to the caller. */
@@ -709,9 +737,12 @@ export class BoardStore {
     if (object) {
       this.#objects.set(id, object);
       this.#shown.set(id, object);
+      if (object.type === 'thread') this.spatial.remove(id);
+      else this.spatial.update(id, object.type === 'ink' ? inkBounds(object) : object);
     } else {
       this.#objects.delete(id);
       this.#shown.delete(id);
+      this.spatial.remove(id);
       if (this.#inside.get() === id) this.leave();
       const selection = this.#selection.get();
       if (selection.includes(id)) this.#selection.set(selection.filter((s) => s !== id));
@@ -831,7 +862,7 @@ export class BoardStore {
         order.splice(before < 0 ? 0 : order.indexOf(known.order[before]) + 1, 0, id);
       }
     }
-    if (order.length !== this.#order.get().length || back.length > 0) this.#order.set(order);
+    if (order.length !== this.#order.get().length || back.length > 0) this.#setOrder(order);
     this.select(writer.selection);
   }
 
@@ -908,7 +939,7 @@ export class BoardStore {
         if (!to || !from) this.#put(c.id, to);
         else if (now) this.#put(c.id, shifted(now, from, to));
       }
-      this.#order.set(reorder(this.#order.get(), entry.changes, side));
+      this.#setOrder(reorder(this.#order.get(), entry.changes, side));
       const after = new Map(entry.changes.map((c) => [c.id, this.#objects.get(c.id) ?? null]));
       const label = `${side ? 'Redo' : 'Undo'}: ${entry.label}`;
       this.log.record(label, this.log.diff(after, this.#order.get()), 'never');

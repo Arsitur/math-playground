@@ -303,4 +303,8 @@ export interface BoardFile {
   /** Back to front. */
   objects: BoardObject[];
   camera: Camera;
+  /** Optional pin flag for keeping boards at the top of the list. */
+  pinned?: boolean;
+  /** Optional organization tags (trimmed, case-insensitively deduplicated). */
+  tags?: string[];
 }

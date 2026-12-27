@@ -127,7 +127,7 @@ export function inkFrom(
     x1 = Math.max(x1, points[i]);
     y1 = Math.max(y1, points[i + 1]);
   }
-  const digits = Math.min(4, Math.max(1, Math.ceil(1 - Math.log10(how.unit))));
+  const digits = Math.min(4, Math.max(3, Math.ceil(1 - Math.log10(how.unit))));
   x0 = round(x0, digits);
   y0 = round(y0, digits);
   const pts: number[] = [];

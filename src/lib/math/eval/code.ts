@@ -180,7 +180,11 @@ export class Writer {
     const holds = this.pool.map((_, k) => `const p${k}=P[${k}];`).join('');
     const whole = holds + text;
     let factory = factories.get(whole);
-    if (!factory) {
+    if (factory) {
+      // Promote cache hit to most-recently-used position in ES Map iteration order.
+      factories.delete(whole);
+      factories.set(whole, factory);
+    } else {
       try {
         // The text is assembled here from numbers and generated names, never from what was typed.
         factory = new Function('P', whole) as (pool: unknown[]) => unknown;
@@ -189,7 +193,10 @@ export class Writer {
         this.numeric.ok = false;
         return undefined;
       }
-      if (factories.size > 2000) factories.clear();
+      if (factories.size >= MAX_FACTORIES) {
+        const oldest = factories.keys().next().value;
+        if (oldest !== undefined) factories.delete(oldest);
+      }
       factories.set(whole, factory);
     }
     return factory(this.pool);
@@ -211,8 +218,20 @@ export const speed = { on: true };
 
 export type NumberFn = (...numbers: number[]) => number;
 
+export const MAX_FACTORIES = 2000;
+
 /** Same text, same function: dragging a number inside a formula does not compile anything. */
 const factories = new Map<string, (pool: unknown[]) => unknown>();
+
+/** Current number of cached compiled factories. */
+export function factoryCacheSize(): number {
+  return factories.size;
+}
+
+/** Clears the compiled factory cache (for tests). */
+export function clearFactoryCacheForTests(): void {
+  factories.clear();
+}
 
 /** `Total` as text: adding numbers without losing the small ones. */
 export function addUp(w: Writer): { start: string; add: (x: string) => string; out: string } {

@@ -4,6 +4,12 @@ import { ID_SHAPE, newId } from './ids';
 import { boardKey, cardKey, logPrefix, readWhole, writeFile, type Card, type Whole } from './persist';
 import { keepPicture, pictureBlob, pictureKey } from './pictures';
 import { getTombstone, removeTombstone, tombstoneKey, type Tombstone } from './tombstones';
+import { sanitizeTags as cleanTags } from './validate';
+
+/** Cleans board tags: trims, collapses whitespace, caps length/count, case-insensitively dedupes. */
+export function sanitizeTags(tags: readonly string[]): string[] {
+  return cleanTags(tags);
+}
 
 /** Files larger than this are not opened. */
 const HEAVIEST = 300 * 1024 * 1024;
@@ -16,13 +22,13 @@ export function onBoardDeleted(handler: (id: string) => void): () => void {
   return () => deleteListeners.delete(handler);
 }
 
-/** All stored boards, the last changed first. */
+/** All stored boards, pinned first, then the last changed first. */
 export async function listBoards(): Promise<Card[]> {
   const { under } = await vault.read([], cardKey(''));
   return under
     .map(([, value]) => value as Card)
     .filter((c) => c !== null && typeof c === 'object' && typeof c.id === 'string')
-    .sort((a, b) => b.changed - a.changed);
+    .sort((a, b) => (b.pinned === true ? 1 : 0) - (a.pinned === true ? 1 : 0) || b.changed - a.changed);
 }
 
 /** A board, wherever it is: the open one with everything on it, or a stored one. */
@@ -49,6 +55,53 @@ export async function renameBoard(id: string, name: string): Promise<void> {
   const renamed = { ...card, name, changed: Date.now(), mark: newId() };
   await vault.write({ put: [[cardKey(id), renamed]], guard });
   keeper.tell({ k: 'saved', board: id, mark: renamed.mark });
+}
+
+async function updateCardMeta(
+  id: string,
+  transform: (card: Card) => Card
+): Promise<Card | null> {
+  if (id === board.id && board.loaded) {
+    await keeper.flush();
+  }
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const { values } = await vault.read([cardKey(id)]);
+    const card = values[0] as Card | undefined;
+    if (!card) return null;
+    const { mark } = card;
+    const guard = { key: cardKey(id), ok: (c: unknown) => (c as Card | undefined)?.mark === mark };
+    const updated: Card = { ...transform(card), mark: newId() };
+    const ok = await vault.write({ put: [[cardKey(id), updated]], guard });
+    if (ok) {
+      keeper.tell({ k: 'listed' });
+      return updated;
+    }
+  }
+  return null;
+}
+
+/** Toggles whether a board is pinned at the top of the list. Returns the new pinned state. */
+export async function togglePinBoard(id: string): Promise<boolean> {
+  const updated = await updateCardMeta(id, (card) => {
+    const next = card.pinned !== true;
+    const rest = { ...card };
+    if (next) rest.pinned = true;
+    else delete rest.pinned;
+    return rest;
+  });
+  return updated?.pinned === true;
+}
+
+/** Replaces a board's tags with a sanitized list and returns the saved tags. */
+export async function setBoardTags(id: string, tags: readonly string[]): Promise<string[]> {
+  const cleaned = sanitizeTags(tags);
+  const updated = await updateCardMeta(id, (card) => {
+    const rest = { ...card };
+    if (cleaned.length > 0) rest.tags = cleaned;
+    else delete rest.tags;
+    return rest;
+  });
+  return updated?.tags ?? [];
 }
 
 /** Stores a copy next to the original and returns its id. The history stays with the original. */

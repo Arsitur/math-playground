@@ -1,6 +1,6 @@
 import { findKind } from '../../objects/registry';
 import { put } from '../create';
-import { inOrder, type Desk } from '../desk';
+import type { Desk } from '../desk';
 import {
   boundsOf,
   boxBetween,
@@ -184,7 +184,8 @@ export class SelectTool implements Tool {
     if (on.title) return board.objects.get(on.title) ?? null;
     const at = board.camera.toBoard(screen);
     const reach = reachOf(kind) / board.camera.z;
-    const found = pick(inOrder(board), at, reach);
+    // Pad query slightly so thick shape borders (size / 2 outside the box) stay reachable.
+    const found = pick(this.#inRegion(grow({ x: at.x, y: at.y, w: 0, h: 0 }, reach + 16)), at, reach);
     if (found && board.selection.includes(found.id)) return found;
     for (const id of board.selection) {
       const o = board.objects.get(id);
@@ -245,7 +246,7 @@ export class SelectTool implements Tool {
 
     if (doing.k === 'region') {
       doing.box = boxBetween(doing.start, p.at);
-      const found = within(inOrder(board), doing.box);
+      const found = within(this.#inRegion(doing.box), doing.box);
       board.select([...doing.before, ...found]);
     } else if (doing.k === 'move') {
       if (p.shift) {
@@ -332,6 +333,17 @@ export class SelectTool implements Tool {
     if (typeof requestAnimationFrame === 'undefined') return;
     this.#drifting = true;
     requestAnimationFrame(step);
+  }
+
+  #inRegion(region: Box): BoardObject[] {
+    const { board } = this.desk;
+    const objects: BoardObject[] = [];
+    for (const id of board.spatial.query(region)) {
+      const o = board.objects.get(id);
+      if (o) objects.push(o);
+    }
+    objects.sort((a, b) => board.orderIndex(a.id) - board.orderIndex(b.id));
+    return objects;
   }
 
   #selected(): BoardObject[] {
