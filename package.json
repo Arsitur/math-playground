@@ -21,7 +21,8 @@
     "check": "svelte-check --tsconfig ./tsconfig.json",
     "test": "vitest run",
     "test:watch": "vitest",
-    "e2e": "playwright test"
+    "e2e": "playwright test",
+    "check:versions": "node scripts/check-versions.mjs"
   },
   "dependencies": {
     "@fontsource-variable/instrument-sans": "^5.3.1",
@@ -30,13 +31,12 @@
     "@lucide/svelte": "^1.95.0",
     "@tauri-apps/api": "^2.13.0",
     "@tauri-apps/plugin-dialog": "^2.9.0",
+    "dompurify": "^3.5.2",
     "idb-keyval": "^6.3.0",
     "mathlive": "^0.111.4",
     "mermaid": "^13.0.0",
     "perfect-freehand": "^1.2.3",
     "prosemirror-commands": "^1.7.3",
-    "prosemirror-history": "^1.5.3",
-    "prosemirror-inputrules": "^1.7.0",
     "prosemirror-keymap": "^1.2.3",
     "prosemirror-model": "^1.26.0",
     "prosemirror-schema-list": "^1.6.1",
@@ -54,6 +54,7 @@
     "@types/qrcode": "^1.5.6",
     "@types/three": "^0.188.0",
     "fast-check": "^5.0.1",
+    "happy-dom": "^21.0.4",
     "opentype.js": "^2.0.2",
     "svelte-check": "^4.8.2",
     "typescript": "^6.0.3",
