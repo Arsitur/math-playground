@@ -1,8 +1,9 @@
 import { board, keeper, newBoard, openBoard, vault } from './current.svelte';
 import { fileName, NOT_A_BOARD, readBoards, together, writeBoard, type Imported } from './exchange';
-import { newId } from './ids';
+import { ID_SHAPE, newId } from './ids';
 import { boardKey, cardKey, logPrefix, readWhole, writeFile, type Card, type Whole } from './persist';
 import { keepPicture, pictureBlob, pictureKey } from './pictures';
+import { getTombstone, removeTombstone, tombstoneKey, type Tombstone } from './tombstones';
 
 /** Files larger than this are not opened. */
 const HEAVIEST = 300 * 1024 * 1024;
@@ -82,7 +83,9 @@ export async function deleteBoard(id: string): Promise<void> {
   const unused = mine.filter((picture) => !others.has(picture)).map(pictureKey);
   // nothing of it may be saved again after this
   if (open) keeper.drop();
+  const tombstone: Tombstone = { id, deletedAt: Date.now() };
   await vault.write({
+    put: [[tombstoneKey(id), tombstone]],
     drop: [cardKey(id), boardKey(id), ...pieces.map(([key]) => key), ...unused]
   });
   void import('./autosave').then((m) => m.removeBoardFromDisk(id));
@@ -91,6 +94,161 @@ export async function deleteBoard(id: string): Promise<void> {
   const next = cards.find((c) => c.id !== id);
   if (next) await openBoard(next.id);
   else await newBoard();
+}
+
+export interface UpsertOptions {
+  expectedId?: string;
+  baseChanged?: number;
+  onConflict?: 'keep-both' | 'reject';
+  origin?: string;
+}
+
+export type UpsertOutcome =
+  | { status: 'created'; id: string; conflictCopyId?: string }
+  | { status: 'updated'; id: string; conflictCopyId?: string }
+  | { status: 'skipped-tombstone'; id: string }
+  | { status: 'conflict'; id: string };
+
+/** Clock-skew tolerance matching sync diff logic. */
+const CLOCK_SKEW_MS = 100;
+
+function readEmbeddedId(raw: string): string | undefined {
+  try {
+    const parsed = JSON.parse(raw) as { id?: unknown };
+    return typeof parsed?.id === 'string' && ID_SHAPE.test(parsed.id) ? parsed.id : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * Inserts or updates a synced board while preserving its exact id and remote timestamps.
+ * Never generates a fresh id for the target board (conflict copies do get a fresh id).
+ */
+export async function upsertSyncedBoard(
+  raw: string,
+  opts?: UpsertOptions
+): Promise<UpsertOutcome> {
+  const read = readBoards(raw, Date.now());
+  const one = read.boards[0];
+  if (!one) throw new Error(NOT_A_BOARD);
+
+  const id = opts?.expectedId ?? readEmbeddedId(raw);
+  if (!id || !ID_SHAPE.test(id)) {
+    throw new Error('Synced board is missing a valid id.');
+  }
+
+  const [{ values }, tombstone] = await Promise.all([
+    vault.read([cardKey(id)]),
+    getTombstone(vault, id)
+  ]);
+  const existing = values[0] as Card | undefined;
+  const remoteChanged = one.file.changed;
+
+  if (tombstone && tombstone.deletedAt > remoteChanged + CLOCK_SKEW_MS) {
+    return { status: 'skipped-tombstone', id };
+  }
+
+  const open = id === board.id && board.loaded;
+  const localChanged = open
+    ? Math.max(existing?.changed ?? -1, board.file().changed)
+    : (existing?.changed ?? -1);
+  const hasConflict = Boolean(
+    existing && localChanged > (opts?.baseChanged ?? -1) + CLOCK_SKEW_MS
+  );
+
+  if (opts?.onConflict === 'reject' && hasConflict) {
+    return { status: 'conflict', id };
+  }
+
+  let conflictCopyId: string | undefined;
+  if (opts?.onConflict === 'keep-both' && hasConflict) {
+    const localWhole = await wholeOf(id);
+    if (localWhole) {
+      const copyId = newId();
+      await writeFile(
+        vault,
+        {
+          ...localWhole.file,
+          id: copyId,
+          name: `${localWhole.file.name} (conflict copy)`
+        },
+        `Conflict copy of ${localWhole.file.name}`,
+        localWhole.steps
+      );
+      conflictCopyId = copyId;
+    }
+  }
+
+  for (const picture of one.pictures.values()) await keepPicture(picture);
+  if (open) keeper.drop();
+  await writeFile(vault, { ...one.file, id }, 'Sync', one.steps ?? []);
+  if (tombstone && remoteChanged > tombstone.deletedAt) {
+    await removeTombstone(vault, id);
+  }
+  if (open) await openBoard(id);
+  keeper.tell({ k: 'listed' });
+
+  return {
+    status: existing ? 'updated' : 'created',
+    id,
+    ...(conflictCopyId ? { conflictCopyId } : {})
+  };
+}
+
+/**
+ * Applies a remote deletion tombstone unless the local board has a newer edit
+ * beyond the clock-skew tolerance window.
+ */
+export async function applyRemoteTombstone(
+  id: string,
+  deletedAt: number,
+  origin?: string
+): Promise<'deleted' | 'skipped'> {
+  const open = id === board.id && board.loaded;
+  const [{ values, under: pieces }, cards] = await Promise.all([
+    vault.read([cardKey(id), tombstoneKey(id)], logPrefix(id)),
+    listBoards()
+  ]);
+  const card = values[0] as Card | undefined;
+  const existingTombstone =
+    values[1] &&
+    typeof values[1] === 'object' &&
+    typeof (values[1] as Tombstone).deletedAt === 'number'
+      ? (values[1] as Tombstone)
+      : undefined;
+
+  const localChanged = open
+    ? Math.max(card?.changed ?? -1, board.file().changed)
+    : (card?.changed ?? -1);
+  if ((card || open) && localChanged > deletedAt + CLOCK_SKEW_MS) {
+    return 'skipped';
+  }
+
+  const mine = card?.pictures ?? [];
+  const others = new Set(cards.filter((c) => c.id !== id).flatMap((c) => c.pictures ?? []));
+  const unused = mine.filter((picture) => !others.has(picture)).map(pictureKey);
+  if (open) keeper.drop();
+
+  const keepExisting = existingTombstone && existingTombstone.deletedAt > deletedAt;
+  const tombstone: Tombstone = keepExisting
+    ? existingTombstone
+    : {
+        id,
+        deletedAt,
+        ...(origin !== undefined ? { origin } : {})
+      };
+  await vault.write({
+    put: [[tombstoneKey(id), tombstone]],
+    drop: [cardKey(id), boardKey(id), ...pieces.map(([key]) => key), ...unused]
+  });
+  keeper.tell({ k: 'deleted', board: id });
+  if (open) {
+    const next = cards.find((c) => c.id !== id);
+    if (next) await openBoard(next.id);
+    else await newBoard();
+  }
+  return 'deleted';
 }
 
 export interface Exported {
