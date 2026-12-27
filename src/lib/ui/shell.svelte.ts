@@ -7,6 +7,7 @@ class Shell {
   palette = $state(false);
   shortcuts = $state(false);
   settings = $state(false);
+  printing = $state(false);
   settingsTab = $state<'general' | 'appearance' | 'canvas' | 'shortcuts' | 'connect' | 'plugins'>(
     'general'
   );

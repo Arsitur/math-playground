@@ -24,6 +24,7 @@ import Moon from '@lucide/svelte/icons/moon';
 import Paste from '@lucide/svelte/icons/clipboard-paste';
 import Pen from '@lucide/svelte/icons/pen-line';
 import Plus from '@lucide/svelte/icons/plus';
+import Printer from '@lucide/svelte/icons/printer';
 import Rect from '@lucide/svelte/icons/square';
 import Redo from '@lucide/svelte/icons/redo-2';
 import Search from '@lucide/svelte/icons/command';
@@ -549,6 +550,14 @@ const boards: Command[] = [
     hint: 'as a file, with its past',
     icon: Download,
     run: () => void attempt(() => saveAsFile(board.id))
+  },
+  {
+    id: 'board.print',
+    label: 'Print / Export PDF',
+    hint: 'light paper, without floating UI',
+    keys: 'mod+p',
+    icon: Printer,
+    run: () => (shell.printing = true)
   },
   {
     id: 'boards.saveFolder',

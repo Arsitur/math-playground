@@ -1,0 +1,79 @@
+@media print {
+  :root,
+  html,
+  body,
+  #app,
+  .desk,
+  .board {
+    color-scheme: light !important;
+    background: #ffffff !important;
+    color: #17181b !important;
+    print-color-adjust: exact;
+    -webkit-print-color-adjust: exact;
+  }
+
+  html,
+  body,
+  #app,
+  .desk {
+    height: auto !important;
+    overflow: visible !important;
+  }
+
+  /* Hide all floating UI chrome during print / PDF export. */
+  .floating,
+  header.bar,
+  .toolbar,
+  dialog,
+  dialog::backdrop,
+  .toast,
+  .toasts,
+  .tooltip,
+  .tip,
+  .lost-hint,
+  .lost,
+  .empty-hint,
+  .menu,
+  [data-no-print],
+  .desk > :not(.board) {
+    display: none !important;
+    visibility: hidden !important;
+  }
+
+  .board {
+    position: fixed !important;
+    inset: 0 !important;
+    background: #ffffff !important;
+    box-shadow: none !important;
+  }
+
+  /* Swap raw WebGL2 canvases for the high-res PNG snapshot overlays. */
+  [data-type='space'] canvas[data-print-snapshotted='true'] {
+    visibility: hidden !important;
+  }
+
+  .print-webgl-snapshot {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+  }
+
+  /* Clean pagination when tiled page containers are printed. */
+  .print-page {
+    position: relative;
+    width: var(--print-w, 100%);
+    height: var(--print-h, 100%);
+    overflow: hidden;
+    background: #ffffff !important;
+    break-after: page;
+    page-break-after: always;
+  }
+
+  .print-page:last-child {
+    break-after: auto;
+    page-break-after: auto;
+  }
+}

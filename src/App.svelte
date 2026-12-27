@@ -21,6 +21,7 @@
   import LostHint from './lib/ui/LostHint.svelte';
   import Menu from './lib/ui/Menu.svelte';
   import Palette from './lib/ui/Palette.svelte';
+  import PrintDialog from './lib/ui/PrintDialog.svelte';
   import { boardItems, selectionItems } from './lib/ui/selection-items';
   import SelectionBar from './lib/ui/SelectionBar.svelte';
   import { shell } from './lib/ui/shell.svelte';
@@ -235,6 +236,7 @@
 {#if shell.page}<Library page={shell.page} />{/if}
 {#if shell.palette}<Palette onclose={() => (shell.palette = false)} />{/if}
 {#if shell.shortcuts}<Shortcuts onclose={() => (shell.shortcuts = false)} />{/if}
+{#if shell.printing}<PrintDialog onclose={() => (shell.printing = false)} />{/if}
 {#if shell.settings}
   {#await import('./lib/ui/Settings.svelte') then { default: Settings }}
     <Settings

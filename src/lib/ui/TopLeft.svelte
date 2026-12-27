@@ -64,6 +64,7 @@
     item('board.rename'),
     item('board.duplicate'),
     item('board.export'),
+    item('board.print'),
     'line',
     // on a narrow screen there is no room for these elsewhere
     ...(slim.current ? [item('time')] : []),
