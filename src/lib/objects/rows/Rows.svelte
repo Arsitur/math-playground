@@ -11,7 +11,9 @@ end to write in. A line that lives in a note is the same line here: changing it 
 <script lang="ts">
   import Hidden from '@lucide/svelte/icons/eye-off';
   import Visible from '@lucide/svelte/icons/eye';
+  import Play from '@lucide/svelte/icons/play';
   import Remove from '@lucide/svelte/icons/x';
+  import Square from '@lucide/svelte/icons/square';
   import { tick } from 'svelte';
   import { newId } from '../../board/ids';
   import type { MathRow } from '../../board/types';
@@ -35,8 +37,9 @@ end to write in. A line that lives in a note is the same line here: changing it 
     hint?: string;
     plain?: boolean;
     unseen?: (line: string) => Unseen | undefined;
+    audio?: (row: MathRow) => { playing: boolean; toggle: () => void } | null;
   }
-  let { rows, onchange, looks, hint, plain = false, unseen }: Props = $props();
+  let { rows, onchange, looks, hint, plain = false, unseen, audio }: Props = $props();
 
   /** The empty line at the end becomes a row with the first thing written in it. */
   let next = $state(newId());
@@ -119,7 +122,8 @@ end to write in. A line that lives in a note is the same line here: changing it 
     {const isNew = $derived(row.id === next)}
     {const what = $derived(shownBy(row))}
     {const why = $derived(isNew || row.hidden || writing === row.id ? undefined : unseen?.(row.id))}
-    <li class={{ off: row.hidden, fresh: isNew }}>
+    {const sound = $derived(isNew || row.hidden ? null : (audio?.(row) ?? null))}
+    <li class={{ off: row.hidden, fresh: isNew, playing: !!sound?.playing }}>
       {#if !plain}
         {#if isNew}
           <span class="dot none"></span>
@@ -167,6 +171,17 @@ end to write in. A line that lives in a note is the same line here: changing it 
       </div>
       {#if !isNew}
         <div class="acts">
+          {#if sound}
+            <span class={{ sound: true, on: sound.playing }}>
+              <IconButton
+                small
+                icon={sound.playing ? Square : Play}
+                label={sound.playing ? 'Stop audio' : 'Listen to wave'}
+                pressed={sound.playing}
+                onclick={sound.toggle}
+              />
+            </span>
+          {/if}
           {#if !plain}
             <IconButton
               small
@@ -333,9 +348,15 @@ end to write in. A line that lives in a note is the same line here: changing it 
 
     li:hover .acts,
     li:focus-within .acts,
-    .off .acts {
+    .off .acts,
+    .playing .acts {
       opacity: 1;
     }
+  }
+
+  .sound.on :global(button[aria-pressed='true']) {
+    color: var(--accent);
+    background: color-mix(in srgb, var(--accent) 14%, transparent);
   }
 
   .style {

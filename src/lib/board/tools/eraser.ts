@@ -2,6 +2,7 @@ import { inkTouched } from '../../objects/ink/stroke';
 import { ringCursor } from '../cursors';
 import type { Desk } from '../desk';
 import { boxBetween, grow } from '../geometry';
+import { paintPencilHoverRing } from '../hover-ring';
 import type { Gesture } from '../store.svelte';
 import type { Camera, Point } from '../types';
 import type { Colors } from '../../theme/theme.svelte';
@@ -90,9 +91,18 @@ export class EraserTool implements Tool {
 
   paint(ctx: CanvasRenderingContext2D, _: Camera, colors: Colors): void {
     if (!this.#at) return;
+    if (!this.#gesture) {
+      paintPencilHoverRing(ctx, this.#at, {
+        kind: 'eraser',
+        color: colors.muted,
+        paper: colors.paper,
+        radius: RADIUS
+      });
+      return;
+    }
     ctx.beginPath();
     ctx.arc(this.#at.x, this.#at.y, RADIUS, 0, Math.PI * 2);
-    ctx.globalAlpha = this.#gesture ? 0.22 : 0.08;
+    ctx.globalAlpha = 0.22;
     ctx.fillStyle = colors.ink;
     ctx.fill();
     ctx.globalAlpha = 1;

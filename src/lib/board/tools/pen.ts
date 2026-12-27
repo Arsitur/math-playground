@@ -3,6 +3,7 @@ import { HOLD_SHAPE_KINDS, prefs } from '../../theme/prefs.svelte';
 import { dotCursor, tipCursor } from '../cursors';
 import type { Desk } from '../desk';
 import { boxBetween, distance } from '../geometry';
+import { paintPencilHoverRing } from '../hover-ring';
 import { recognize, type Clean } from '../recognize';
 import type { Camera, InkObject, Point } from '../types';
 import type { Colors } from '../../theme/theme.svelte';
@@ -204,19 +205,12 @@ export class PenTool implements Tool {
     const at = this.#hover;
     if (!at || this.#stroke) return;
     const { color, size } = this.desk.board.inks[this.name];
-    // the tip of the pen, as large as it will write
-    ctx.fillStyle = colors[color];
-    ctx.strokeStyle = colors.paper;
-    ctx.lineWidth = 1;
-    ctx.beginPath();
-    if (this.name === 'marker') {
-      const h = Math.max(size * camera.z, 4);
-      ctx.globalAlpha = 0.6;
-      ctx.roundRect(at.x - 2.5, at.y - h / 2, 5, h, 1.5);
-    } else ctx.arc(at.x, at.y, Math.max((size * camera.z) / 2, 1.75), 0, Math.PI * 2);
-    ctx.fill();
-    ctx.stroke();
-    ctx.globalAlpha = 1;
+    paintPencilHoverRing(ctx, at, {
+      kind: this.name,
+      color: colors[color],
+      paper: colors.paper,
+      radius: Math.max((size * camera.z) / 2, this.name === 'marker' ? 4 : 3.5)
+    });
   }
 }
 

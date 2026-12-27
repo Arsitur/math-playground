@@ -78,6 +78,7 @@ export interface MathRow {
     | 'contours'
     | 'field'
     | 'map'
+    | 'domain'
     | 'floor';
   width?: number;
   opacity?: number;

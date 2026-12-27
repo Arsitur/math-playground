@@ -12,6 +12,7 @@ import type { Grip, View } from '../../math/world-types';
 import { theme } from '../../theme/theme.svelte';
 import { seenIn, type Seen } from '../rows/views';
 import { written } from '../show';
+import { stage } from '../space/stage.svelte';
 import { sightIn, Studio, unfinishedIn, type Shown } from '../studio.svelte';
 import { onPlane } from './craft';
 import { windowOf } from './window';
@@ -112,7 +113,7 @@ export class Scene {
   readonly unfinished = $derived(this.#seen.some(({ isOld }) => isOld) ? 'soon' : unfinishedIn(this.drawn));
 
   /** There is a map on it, which can be played. */
-  readonly moves = $derived(this.drawn.some(({ view }) => view.k === 'map'));
+  readonly moves = $derived(this.drawn.some(({ view, row }) => view.k === 'map' && row.as !== 'domain'));
 
   /** How many maps act one after the other, in the longest product on it. */
   readonly steps = $derived(
@@ -133,6 +134,11 @@ export class Scene {
   );
 
   readonly paint = (ctx: Ctx): void => {
+    if (this.#rows.some((row) => row.as === 'domain')) {
+      const painter = stage.painter;
+      void stage.turn;
+      if (!painter) void stage.load();
+    }
     paintPlane(ctx, this.frame, this.look, theme.colors, this.drawn);
   };
 
@@ -203,7 +209,7 @@ export class Scene {
     const { frame } = this;
     const quick = live.moving;
     return views.map((view, i) => {
-      const progress = view.k === 'map' ? this.progress : 1;
+      const progress = view.k === 'map' && row.as !== 'domain' ? this.progress : 1;
       const setting = { frame, names, name, as: row.as, progress, quick };
       const key = [name, row.as, progress, ...names].join();
       const { picture, draft, isOld }: Shown<Setting, Picture> = isLate

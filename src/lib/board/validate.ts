@@ -110,6 +110,7 @@ const row = fields<MathRow>({
       'contours',
       'field',
       'map',
+      'domain',
       'floor'
     )
   ),

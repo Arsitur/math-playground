@@ -4,7 +4,8 @@
   import None from '@lucide/svelte/icons/minus';
   import Pi from '@lucide/svelte/icons/pi';
   import Fit from '@lucide/svelte/icons/scan';
-  import { onMount } from 'svelte';
+  import { onDestroy, onMount } from 'svelte';
+  import { fourierAudio, samplePeriodicWave } from '../../audio/fourier-audio';
   import { board, live } from '../../board/current.svelte';
   import type { MathRow, PlaneObject } from '../../board/types';
   import type { Window } from '../../draw/frame';
@@ -34,6 +35,62 @@
   const looks = (row: MathRow) => looksOf(live.view(row.id, object.names));
 
   const window = $derived(windowOf(object));
+
+  let playingId = $state<string | null>(fourierAudio.activeId);
+  const audioId = (rowId: string) => `${object.id}:${rowId}`;
+  const activeRowId = $derived(
+    playingId && playingId.startsWith(`${object.id}:`)
+      ? playingId.slice(object.id.length + 1)
+      : null
+  );
+
+  $effect(() =>
+    fourierAudio.subscribe((id) => {
+      playingId = id;
+    })
+  );
+
+  function curveViewOf(rowId: string) {
+    return live
+      .view(rowId, object.names)
+      .find((v): v is Extract<typeof v, { k: 'curve' }> => v.k === 'curve' && v.along === 'x');
+  }
+
+  function sampleCurve(f: (u: number) => number, win: Window) {
+    const periodic = samplePeriodicWave(f, { from: 0, to: 2 * Math.PI });
+    return periodic.silent ? samplePeriodicWave(f, { from: win.x0, to: win.x1 }) : periodic;
+  }
+
+  $effect(() => {
+    const rowId = activeRowId;
+    if (!rowId) return;
+    const id = audioId(rowId);
+    const row = object.rows.find((r) => r.id === rowId);
+    const curve = row && !row.hidden ? curveViewOf(rowId) : undefined;
+    if (!curve) {
+      fourierAudio.stop(id);
+      return;
+    }
+    fourierAudio.update(id, sampleCurve(curve.f, window));
+  });
+
+  onDestroy(() => {
+    const prefix = `${object.id}:`;
+    if (fourierAudio.activeId?.startsWith(prefix)) fourierAudio.stop(fourierAudio.activeId);
+  });
+
+  function audioFor(row: MathRow): { playing: boolean; toggle: () => void } | null {
+    const curve = curveViewOf(row.id);
+    if (!curve) return null;
+    const id = audioId(row.id);
+    return {
+      playing: activeRowId === row.id,
+      toggle() {
+        if (fourierAudio.activeId === id) fourierAudio.stop(id);
+        else fourierAudio.play(id, sampleCurve(curve.f, window));
+      }
+    };
+  }
 
   function setRange(key: keyof Window, x: number) {
     const next = { ...window, [key]: x };
@@ -106,6 +163,7 @@
   onchange={(rows, label) => update({ rows }, label)}
   {looks}
   unseen={(line) => unseenOn(object, line)}
+  audio={audioFor}
   hint="y=x^2"
 />
 

@@ -5,6 +5,7 @@ import { field, slopes } from './arrows';
 import { paintAxes, paintGrid, paintNumbers, type AxesLook } from './axes';
 import { familyRamp, on } from './colors';
 import { courseOf } from './course';
+import { domainColoring } from './domain';
 import type { Frame } from './frame';
 import { height } from './ground';
 import { area, curve, implicit, trace } from './lines';
@@ -29,11 +30,11 @@ export function pictureOf(view: View, setting: Setting): Picture {
     case 'height':
       return height(view, setting);
     case 'field':
-      return field(view, setting);
+      return setting.as === 'domain' ? domainColoring(view, setting) : field(view, setting);
     case 'slopes':
       return slopes(view, setting);
     case 'map':
-      return moved(view, setting);
+      return setting.as === 'domain' ? domainColoring(view, setting) : moved(view, setting);
     case 'shapes':
       return shapes(view, setting);
     case 'dots':
@@ -54,6 +55,10 @@ export function pictureOf(view: View, setting: Setting): Picture {
 
 /** Which of the views of a line are drawn: the obvious ones, or those that somebody asked for. */
 export function chosen(views: readonly View[], as?: MathRow['as']): readonly View[] {
+  if (as === 'domain') {
+    const one = views.find(({ k }) => k === 'field') ?? views.find(({ k }) => k === 'map');
+    return one ? [one] : views.filter(({ other }) => !other);
+  }
   const wanted = as === 'map' || as === 'field' ? views.filter(({ k }) => k === as) : [];
   return wanted.length ? wanted : views.filter(({ other }) => !other);
 }
@@ -70,7 +75,8 @@ export function looksOf(views: readonly View[]): readonly Look[] {
   if (kinds.has('field') && kinds.has('map')) {
     return [
       { as: undefined, label: 'Arrows' },
-      { as: 'map', label: 'Moved grid' }
+      { as: 'map', label: 'Moved grid' },
+      { as: 'domain', label: 'Domain' }
     ];
   }
   if (kinds.has('height')) {

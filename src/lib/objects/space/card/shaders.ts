@@ -323,3 +323,84 @@ void main() {
   color = a > b ? vec4(strongInk.rgb, a) : vec4(weakInk.rgb, b);
 }`
 };
+
+/**
+ * Complex domain coloring over a sampled RGBA32F grid (re, im, valid, 0). Uses NearestFilter
+ * texelFetch with manual bilinear interpolation so mobile/iPad WebGL2 works without
+ * OES_texture_float_linear.
+ */
+export const domain = {
+  vertex: /* glsl */ `${HEAD}
+in vec2 corner;
+out vec2 vUv;
+
+void main() {
+  gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+  vUv = vec2(corner.x, 1.0 - corner.y);
+}`,
+  fragment: /* glsl */ `${HEAD}
+uniform sampler2D field;
+uniform ivec2 grid;
+uniform float opacity;
+in vec2 vUv;
+out vec4 color;
+
+const float PI = 3.14159265358979323846;
+const float TAU = 6.28318530717958647692;
+
+vec3 hsl2rgb(float h, float s, float l) {
+  float c = (1.0 - abs(2.0 * l - 1.0)) * s;
+  float hp = mod(h, 1.0) * 6.0;
+  float x = c * (1.0 - abs(mod(hp, 2.0) - 1.0));
+  vec3 rgb;
+  if (hp < 1.0) rgb = vec3(c, x, 0.0);
+  else if (hp < 2.0) rgb = vec3(x, c, 0.0);
+  else if (hp < 3.0) rgb = vec3(0.0, c, x);
+  else if (hp < 4.0) rgb = vec3(0.0, x, c);
+  else if (hp < 5.0) rgb = vec3(x, 0.0, c);
+  else rgb = vec3(c, 0.0, x);
+  return rgb + vec3(l - 0.5 * c);
+}
+
+void main() {
+  vec2 p = clamp(vUv * vec2(grid) - 0.5, vec2(0.0), vec2(grid - 1));
+  ivec2 i0 = ivec2(floor(p));
+  ivec2 i1 = min(i0 + ivec2(1), grid - 1);
+  vec2 f = p - vec2(i0);
+
+  vec4 s00 = texelFetch(field, i0, 0);
+  vec4 s10 = texelFetch(field, ivec2(i1.x, i0.y), 0);
+  vec4 s01 = texelFetch(field, ivec2(i0.x, i1.y), 0);
+  vec4 s11 = texelFetch(field, i1, 0);
+
+  float w00 = (1.0 - f.x) * (1.0 - f.y) * step(0.5, s00.z);
+  float w10 = f.x * (1.0 - f.y) * step(0.5, s10.z);
+  float w01 = (1.0 - f.x) * f.y * step(0.5, s01.z);
+  float w11 = f.x * f.y * step(0.5, s11.z);
+  float wSum = w00 + w10 + w01 + w11;
+  if (wSum < 1e-4) {
+    color = vec4(0.0);
+    return;
+  }
+
+  vec2 w = (s00.xy * w00 + s10.xy * w10 + s01.xy * w01 + s11.xy * w11) / wSum;
+  float mag = length(w);
+  float arg = atan(w.y, w.x);
+  float hue = mod(arg / TAU + 1.0, 1.0);
+  float lit = (2.0 / PI) * atan(pow(mag, 0.55));
+  vec3 rgb = hsl2rgb(hue, 0.88, lit);
+
+  // subtle log2 modulus rings + 12-spoke phase lines (sin(6*arg) avoids the branch-cut seam)
+  float logMag = mag > 1e-12 ? log2(mag) : -40.0;
+  float rDist = abs(fract(logMag + 0.5) - 0.5);
+  float rFw = max(fwidth(logMag), 1e-3);
+  float rLine = (1.0 - smoothstep(0.0, 1.5 * rFw, rDist)) * (1.0 - smoothstep(0.18, 0.42, rFw));
+
+  float pSin = sin(6.0 * arg);
+  float pFw = max(fwidth(pSin), 1e-3);
+  float pLine = (1.0 - smoothstep(0.0, 1.3 * pFw, abs(pSin))) * (1.0 - smoothstep(0.25, 0.65, pFw));
+
+  float shade = 1.0 - 0.16 * max(rLine, 0.7 * pLine);
+  color = vec4(rgb * shade, opacity);
+}`
+};

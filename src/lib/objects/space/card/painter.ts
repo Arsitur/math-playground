@@ -2,15 +2,20 @@ import {
   BufferAttribute,
   BufferGeometry,
   Camera,
+  ClampToEdgeWrapping,
+  DataTexture,
   DoubleSide,
   DynamicDrawUsage,
+  FloatType,
   GLSL3,
   GreaterDepth,
   InstancedBufferAttribute,
   InstancedBufferGeometry,
   Matrix4,
   Mesh,
+  NearestFilter,
   RawShaderMaterial,
+  RGBAFormat,
   Scene,
   Vector2,
   Vector3,
@@ -85,6 +90,14 @@ export class Painter {
   readonly #camera = new Camera();
   isLost = false;
   readonly atlas = new Atlas();
+  #domain: {
+    scene: Scene;
+    material: RawShaderMaterial;
+    geometry: BufferGeometry;
+    texture: DataTexture | null;
+    cols: number;
+    rows: number;
+  } | null = null;
 
   readonly materials = {
     skin: material('skin'),
@@ -164,6 +177,89 @@ export class Painter {
     renderer.render(scene, this.#camera);
     const { domElement: from } = renderer;
     to.drawImage(from, 0, from.height - height, width, height, part.x, part.y, part.w, part.h);
+  }
+
+  /**
+   * Paints a complex domain coloring grid onto a 2D canvas reusing this renderer (zero extra WebGL
+   * contexts). Returns `false` when the WebGL context is lost or the target box is empty.
+   */
+  paintDomain(
+    to: CanvasRenderingContext2D,
+    data: Float32Array,
+    cols: number,
+    rows: number,
+    rect: { x: number; y: number; w: number; h: number },
+    opacity = 1
+  ): boolean {
+    if (this.isLost || cols < 1 || rows < 1 || rect.w <= 0 || rect.h <= 0) return false;
+    const t = to.getTransform();
+    const scaleX = Math.hypot(t.a, t.b) || 1;
+    const scaleY = Math.hypot(t.c, t.d) || 1;
+    const wantW = Math.max(1, Math.round(rect.w * scaleX));
+    const wantH = Math.max(1, Math.round(rect.h * scaleY));
+    const cap = Math.min(1, Math.sqrt(MOST / (wantW * wantH)));
+    const width = Math.max(1, Math.round(wantW * cap));
+    const height = Math.max(1, Math.round(wantH * cap));
+    this.#makeRoom(width, height);
+
+    let d = this.#domain;
+    if (!d) {
+      const geometry = new BufferGeometry();
+      geometry.setAttribute('corner', new BufferAttribute(Float32Array.of(0, 0, 1, 0, 1, 1, 0, 1), 2));
+      geometry.setIndex(QUAD);
+      const material = new RawShaderMaterial({
+        glslVersion: GLSL3,
+        vertexShader: shaders.domain.vertex,
+        fragmentShader: shaders.domain.fragment,
+        uniforms: {
+          field: { value: null },
+          grid: { value: new Vector2(cols, rows) },
+          opacity: { value: opacity }
+        },
+        transparent: true,
+        depthWrite: false,
+        depthTest: false,
+        side: DoubleSide
+      });
+      const mesh = new Mesh(geometry, material);
+      mesh.frustumCulled = false;
+      mesh.matrixAutoUpdate = false;
+      const scene = new Scene();
+      scene.add(mesh);
+      d = this.#domain = { scene, material, geometry, texture: null, cols: 0, rows: 0 };
+    }
+
+    if (!d.texture || d.cols !== cols || d.rows !== rows) {
+      d.texture?.dispose();
+      const copy = new Float32Array(data.length);
+      copy.set(data);
+      const texture = new DataTexture(copy, cols, rows, RGBAFormat, FloatType);
+      texture.minFilter = NearestFilter;
+      texture.magFilter = NearestFilter;
+      texture.wrapS = ClampToEdgeWrapping;
+      texture.wrapT = ClampToEdgeWrapping;
+      texture.generateMipmaps = false;
+      texture.flipY = false;
+      texture.needsUpdate = true;
+      d.texture = texture;
+      d.cols = cols;
+      d.rows = rows;
+      d.material.uniforms.field.value = texture;
+    } else {
+      (d.texture.image.data as Float32Array).set(data);
+      d.texture.needsUpdate = true;
+    }
+
+    d.material.uniforms.grid.value.set(cols, rows);
+    d.material.uniforms.opacity.value = opacity;
+
+    const renderer = this.#renderer;
+    renderer.setViewport(0, 0, width, height);
+    renderer.setScissor(0, 0, width, height);
+    renderer.render(d.scene, this.#camera);
+    const { domElement: from } = renderer;
+    to.drawImage(from, 0, from.height - height, width, height, rect.x, rect.y, rect.w, rect.h);
+    return true;
   }
 
   /** Resizes the renderer strictly to exact `(width, height)` buffers (no max×max square bloat). */

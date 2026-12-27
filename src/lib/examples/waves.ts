@@ -268,5 +268,68 @@ export const waves: readonly Example[] = [
       });
       p.thread(rod, waves, 'why the small ones first');
     }
+  },
+  {
+    id: 'domain-powers',
+    title: 'Cube roots in color',
+    topic: 'Complex domain coloring',
+    about: 'Phase paints the hue and magnitude sets the brightness — zeros turn dark where the roots sit.',
+    face: 'z^3 - 1',
+    draw(p) {
+      p.note(0, 0, [
+        '# Cube roots in color',
+        'Every complex number has a direction (hue) and a length (brightness). Zeros turn black and the unit circle stays vivid.',
+        p.math('w(x, y) = (x + i y)^3 - 1'),
+        'Count the dark pits: each wraps through every color three times around? No, once per root — three simple zeros on the unit circle.',
+        '[Switch the look](gray) between Arrows, Moved grid and Domain.'
+      ]);
+      p.plane({
+        box: [520, 20, 560, 480],
+        window: [-2.2, 2.2, -1.9, 1.9],
+        rows: [['w(x, y)', { as: 'domain' }]]
+      });
+    }
+  },
+  {
+    id: 'domain-poles',
+    title: 'Zeros and poles',
+    topic: 'Rational complex maps',
+    about: 'Zeros collapse into dark pits while poles flare white with reversed color order.',
+    face: '\\frac{z^2 - 1}{z^2 + 1}',
+    draw(p) {
+      p.note(0, 0, [
+        '# Zeros and poles',
+        'A fraction puts dark zeros where the top vanishes and bright poles where the bottom does.',
+        p.math('w(x, y) = ((x + i y)^2 - 1) / ((x + i y)^2 + 1)'),
+        'Trace around $1$ or $-1$: the hue runs forward. Trace around $i$ or $-i$: it runs backward.',
+        '[Hover anywhere](gray) to inspect Re, Im, |w| and arg(w).'
+      ]);
+      p.plane({
+        box: [520, 20, 560, 480],
+        window: [-2.6, 2.6, -2.2, 2.2],
+        rows: [['w(x, y)', { as: 'domain' }]]
+      });
+    }
+  },
+  {
+    id: 'domain-exp',
+    title: 'Rainbow stripes of exp',
+    topic: 'Complex exponential',
+    about: 'Moving right scales brightness; moving up repeats every hue every 2π.',
+    face: 'e^{x + iy}',
+    draw(p) {
+      p.note(0, 0, [
+        '# Rainbow stripes of exp',
+        'Because $e^(x + i y) = e^x (cos y + i sin y)$, horizontal motion changes only length and vertical motion changes only angle.',
+        p.math('w(x, y) = e^(x + i y)'),
+        'Dark on the left, bright on the right, and periodic rainbow bands stacked every $2 pi$ up the imaginary axis.'
+      ]);
+      p.plane({
+        box: [520, 20, 560, 480],
+        window: [-3, 3, -4.2, 4.2],
+        ticks: ['plain', 'pi'],
+        rows: [['w(x, y)', { as: 'domain' }]]
+      });
+    }
   }
 ];

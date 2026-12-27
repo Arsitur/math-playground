@@ -1,6 +1,7 @@
 import { draftOf } from '../create';
 import type { Desk } from '../desk';
 import { boxBetween, distance, overlaps, steady } from '../geometry';
+import { paintPencilHoverRing } from '../hover-ring';
 import { paintGuides } from '../overlay';
 import { lineBetween } from '../resize';
 import { snap, type Guide } from '../snap';
@@ -20,6 +21,7 @@ export class ShapeTool implements Tool {
   #id = '';
   #others: Box[] = [];
   #guides: Guide[] = [];
+  #hover: Point | null = null;
 
   constructor(
     readonly desk: Desk,
@@ -34,6 +36,7 @@ export class ShapeTool implements Tool {
     );
     if (this.#others.length > 200) this.#others = [];
     this.#start = p;
+    this.#hover = null;
     this.#from = this.#snapped(p.at, p.alt);
   }
 
@@ -78,7 +81,15 @@ export class ShapeTool implements Tool {
   }
 
   leave(): void {
+    this.#hover = null;
     this.cancel();
+  }
+
+  hover(p: Press | null): void {
+    const hover = p?.kind === 'pen' ? p.screen : null;
+    if (!hover && !this.#hover) return;
+    this.#hover = hover;
+    this.desk.ask();
   }
 
   #stop(): void {
@@ -116,6 +127,14 @@ export class ShapeTool implements Tool {
 
   paint(ctx: CanvasRenderingContext2D, _: Camera, colors: Colors): void {
     paintGuides(ctx, this.desk.board.camera, this.#guides, colors);
+    if (this.#hover && !this.#start) {
+      paintPencilHoverRing(ctx, this.#hover, {
+        kind: 'shape',
+        color: colors.accent,
+        paper: colors.paper,
+        radius: 8
+      });
+    }
   }
 }
 

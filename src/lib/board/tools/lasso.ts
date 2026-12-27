@@ -5,6 +5,7 @@ import { openLassoSession } from '../../ui/shell.svelte';
 import { toast } from '../../ui/toasts.svelte';
 import type { Desk } from '../desk';
 import { distance } from '../geometry';
+import { paintPencilHoverRing } from '../hover-ring';
 import type { Camera, Point } from '../types';
 import type { Press, Tool } from './tool';
 
@@ -14,11 +15,13 @@ export class LassoTool implements Tool {
   readonly cursor = 'crosshair';
   #active = false;
   #poly: Point[] = [];
+  #hover: Point | null = null;
 
   constructor(readonly desk: Desk) {}
 
   down(p: Press): void {
     this.#active = true;
+    this.#hover = null;
     this.#poly = [{ x: p.at.x, y: p.at.y }];
     this.desk.ask();
   }
@@ -75,7 +78,15 @@ export class LassoTool implements Tool {
   }
 
   leave(): void {
+    this.#hover = null;
     this.#clear();
+  }
+
+  hover(p: Press | null): void {
+    const hover = p?.kind === 'pen' ? p.screen : null;
+    if (!hover && !this.#hover) return;
+    this.#hover = hover;
+    this.desk.ask();
   }
 
   #clear(): void {
@@ -85,7 +96,17 @@ export class LassoTool implements Tool {
   }
 
   paint(ctx: CanvasRenderingContext2D, camera: Camera, colors: Colors): void {
-    if (this.#poly.length < 2) return;
+    if (this.#poly.length < 2) {
+      if (this.#hover && !this.#active) {
+        paintPencilHoverRing(ctx, this.#hover, {
+          kind: 'lasso',
+          color: colors.accent,
+          paper: colors.paper,
+          radius: 8
+        });
+      }
+      return;
+    }
     ctx.save();
     ctx.beginPath();
     const first = this.#poly[0];
