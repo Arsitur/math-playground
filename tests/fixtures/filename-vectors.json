@@ -1,0 +1,24 @@
+{
+  "cases": [
+    { "name": "My Calculus Notes", "id": "abc-123_XYZ", "expected": "My Calculus Notes [abc-123_XYZ].board.json" },
+    { "name": "", "id": "id1", "expected": "Board [id1].board.json" },
+    { "name": "   ", "id": "id2", "expected": "Board [id2].board.json" },
+    { "name": "a\\b/c:d*e?f\"g<h>i|j", "id": "k1", "expected": "a b c d e f g h i j [k1].board.json" },
+    { "name": "...hidden...", "id": "h1", "expected": "hidden [h1].board.json" },
+    { "name": "trailing. . .  ", "id": "t1", "expected": "trailing [t1].board.json" },
+    { "name": "CON", "id": "r1", "expected": "Board CON [r1].board.json" },
+    { "name": "con.txt", "id": "r2", "expected": "Board con.txt [r2].board.json" },
+    { "name": "prn", "id": "r3", "expected": "Board prn [r3].board.json" },
+    { "name": "AUX", "id": "r4", "expected": "Board AUX [r4].board.json" },
+    { "name": "NUL", "id": "r5", "expected": "Board NUL [r5].board.json" },
+    { "name": "COM1", "id": "r6", "expected": "Board COM1 [r6].board.json" },
+    { "name": "com9.board", "id": "r7", "expected": "Board com9.board [r7].board.json" },
+    { "name": "LPT1", "id": "r8", "expected": "Board LPT1 [r8].board.json" },
+    { "name": "LPT9", "id": "r9", "expected": "Board LPT9 [r9].board.json" },
+    { "name": "COM10", "id": "r10", "expected": "COM10 [r10].board.json" },
+    { "name": "Cafe\u0301", "id": "u1", "expected": "Caf\u00e9 [u1].board.json" },
+    { "name": "bad\u0000ctrl\u001fname", "id": "c1", "expected": "bad ctrl name [c1].board.json" },
+    { "name": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa", "id": "long1", "expected": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa [long1].board.json" },
+    { "name": "ok", "id": "a/b..c$d!e-f_g9", "expected": "ok [abcde-f_g9].board.json" }
+  ]
+}
