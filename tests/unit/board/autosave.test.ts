@@ -10,7 +10,7 @@ describe('disk auto-save filenames', () => {
     expect(diskFileName('Calc: Ch. 1 / Limits?', 'abc_123')).toBe(
       'Calc Ch. 1 Limits [abc_123].board.json'
     );
-    expect(diskFileName('', 'id-9')).toBe('Untitled [id-9].board.json');
+    expect(diskFileName('', 'id-9')).toBe('Board [id-9].board.json');
     expect(diskFileName('...hidden', 'x1')).toBe('hidden [x1].board.json');
   });
 

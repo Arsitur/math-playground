@@ -22,7 +22,13 @@ auto-saves every change immediately with a quiet Saved indicator.
   import X from '@lucide/svelte/icons/x';
   import QRCode from 'qrcode';
   import { chooseSaveFolder, diskSync, isTauriApp, openSaveFolder } from '../board/autosave';
-  import { lanSync, startSyncServer, stopSyncServer, syncNow } from '../board/sync';
+  import {
+    lanSync,
+    regenerateSyncToken,
+    startSyncServer,
+    stopSyncServer,
+    syncNow
+  } from '../board/sync';
   import type { Color } from '../board/types';
   import { APP_VERSION, listPlugins } from '../plugins/registry';
   import {
@@ -39,6 +45,7 @@ auto-saves every change immediately with a quiet Saved indicator.
   import IconButton from './IconButton.svelte';
   import { isIPad, onApple, shown, written } from './keys';
   import Segmented from './Segmented.svelte';
+  import { shell } from './shell.svelte';
   import { toast } from './toasts.svelte';
 
   type Section = 'general' | 'appearance' | 'canvas' | 'shortcuts' | 'connect' | 'plugins';
@@ -232,18 +239,27 @@ auto-saves every change immediately with a quiet Saved indicator.
       await stopSyncServer();
       toast('iPad Wi-Fi sync stopped.');
     } else {
-      const dir = diskSync.folder;
-      if (!dir) {
-        toast({ text: 'Choose an auto-save folder first.', tone: 'problem' });
-        return;
-      }
-      const info = await startSyncServer(dir);
+      const info = await startSyncServer();
       if (info?.running) {
         toast(`iPad Wi-Fi sync running at ${info.url}`);
       } else if (lanSync.error) {
         toast({ text: lanSync.error, tone: 'problem' });
       }
     }
+  }
+
+  async function rotatePairingToken() {
+    const info = await regenerateSyncToken();
+    if (info?.running) {
+      toast('New pairing token generated. Rescan the QR code on your iPad.');
+    } else if (lanSync.error) {
+      toast({ text: lanSync.error, tone: 'problem' });
+    }
+  }
+
+  function openConflicts() {
+    onclose();
+    shell.syncConflicts = true;
   }
 
   function hexOf(c: Color): string {
@@ -689,8 +705,10 @@ auto-saves every change immediately with a quiet Saved indicator.
               <div class="row-desc">
                 {#if isTauriApp()}
                   Turn on local Wi-Fi sync to pair any iPad on the same network. Windows may ask once to allow LAN access.
+                {:else if lanSync.authExpired}
+                  {lanSync.error ?? 'Pairing token expired or invalid — rescan the QR code on your PC.'}
                 {:else if lanSync.connected}
-                  Connected to your computer over Wi-Fi. Boards sync automatically every 5 seconds.
+                  Connected to your computer over Wi-Fi. Boards sync automatically while visible.
                 {:else}
                   Scan with any iPad or tablet camera, then tap <strong>Share → Add to Home Screen</strong> for a full-screen offline app.
                 {/if}
@@ -706,15 +724,38 @@ auto-saves every change immediately with a quiet Saved indicator.
                     <Wifi size={14} strokeWidth={1.75} />
                     <span>{lanSync.serverRunning ? 'Stop Wi-Fi sync' : 'Enable Wi-Fi sync'}</span>
                   </button>
+                  {#if lanSync.serverRunning}
+                    <button
+                      type="button"
+                      class="btn"
+                      onclick={() => void rotatePairingToken()}
+                    >
+                      <RotateCcw size={14} strokeWidth={1.75} />
+                      <span>Regenerate token</span>
+                    </button>
+                  {/if}
                 {:else if lanSync.connected}
                   <button
                     type="button"
                     class="btn"
-                    disabled={lanSync.syncing}
+                    disabled={lanSync.syncing || lanSync.authExpired}
                     onclick={() => void syncNow().then((ok) => ok && toast('Boards synced with your PC.'))}
                   >
                     <RefreshCw size={14} strokeWidth={1.75} />
                     <span>{lanSync.syncing ? 'Syncing…' : 'Sync now'}</span>
+                  </button>
+                {/if}
+                {#if lanSync.conflicts.length > 0}
+                  <button
+                    type="button"
+                    class="btn conflictBtn"
+                    onclick={openConflicts}
+                  >
+                    <span>
+                      {lanSync.conflicts.length === 1
+                        ? 'Resolve conflict (1)'
+                        : `Resolve conflicts (${lanSync.conflicts.length})`}
+                    </span>
                   </button>
                 {/if}
               </div>
@@ -1180,6 +1221,11 @@ auto-saves every change immediately with a quiet Saved indicator.
   .btn.activeBtn {
     border-color: var(--c-green);
     color: var(--c-green);
+  }
+
+  .btn.conflictBtn {
+    border-color: color-mix(in srgb, var(--c-orange) 55%, var(--surface));
+    color: var(--c-orange);
   }
 
   .btn-ghost {

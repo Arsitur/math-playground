@@ -1,9 +1,9 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import Board from './lib/board/Board.svelte';
-  import { diskSync, flushDiskSync, initAutoSave, syncBoardToDisk } from './lib/board/autosave';
+  import { flushDiskSync, initAutoSave, syncBoardToDisk } from './lib/board/autosave';
   import { board, keeper, newBoard, openBoard } from './lib/board/current.svelte';
-  import { initLanSync } from './lib/board/sync';
+  import { initLanSync, setSyncConflictHandler } from './lib/board/sync';
   import type { Point } from './lib/board/types';
   import { isTyping } from './lib/board/typing';
   import { exampleHere } from './lib/examples/open';
@@ -26,6 +26,7 @@
   import Settings from './lib/ui/Settings.svelte';
   import { shell } from './lib/ui/shell.svelte';
   import Shortcuts from './lib/ui/Shortcuts.svelte';
+  import SyncConflictDialog from './lib/ui/SyncConflictDialog.svelte';
   import { listenToKeyboard } from './lib/ui/keyboard';
   import { besideTools } from './lib/ui/room';
   import { listenToKeys } from './lib/ui/shortcuts';
@@ -110,7 +111,20 @@
   });
 
   onMount(() => {
-    void initAutoSave().then(() => initLanSync(() => diskSync.folder));
+    let mounted = true;
+    let stopSync: (() => void) | null = null;
+    setSyncConflictHandler((conflict) => {
+      toast({
+        text: `Sync conflict on "${conflict.name || 'Untitled'}" — both versions kept.`,
+        tone: 'problem',
+        action: { label: 'Resolve', run: () => (shell.syncConflicts = true) }
+      });
+    });
+    void initAutoSave().then(async () => {
+      const stop = await initLanSync();
+      if (mounted) stopSync = stop;
+      else stop();
+    });
     void loadUserExamples();
     keeper.onSaved = (id) => void syncBoardToDisk(id);
     void start();
@@ -127,6 +141,9 @@
       listenToClipboard(() => anythingOpen() || shell.page !== null)
     ];
     return () => {
+      mounted = false;
+      stopSync?.();
+      setSyncConflictHandler(null);
       keeper.onSaved = null;
       stops.forEach((stop) => stop());
     };
@@ -218,7 +235,16 @@
 {#if shell.page}<Library page={shell.page} />{/if}
 {#if shell.palette}<Palette onclose={() => (shell.palette = false)} />{/if}
 {#if shell.shortcuts}<Shortcuts onclose={() => (shell.shortcuts = false)} />{/if}
-{#if shell.settings}<Settings onclose={() => (shell.settings = false)} />{/if}
+{#if shell.settings}
+  <Settings
+    initial={shell.settingsTab}
+    onclose={() => {
+      shell.settings = false;
+      shell.settingsTab = 'general';
+    }}
+  />
+{/if}
+{#if shell.syncConflicts}<SyncConflictDialog onclose={() => (shell.syncConflicts = false)} />{/if}
 {#if shell.deleting}<ConfirmDelete {...shell.deleting} />{/if}
 <Toast />
 <Tooltip />

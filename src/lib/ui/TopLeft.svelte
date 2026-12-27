@@ -6,6 +6,7 @@
   import { MediaQuery } from 'svelte/reactivity';
   import { diskSync } from '../board/autosave';
   import { board, keeper } from '../board/current.svelte';
+  import { lanSync } from '../board/sync';
   import { exampleHere } from '../examples/open';
   import { findCommand, keysOf, possible, run } from './commands';
   import IconButton from './IconButton.svelte';
@@ -75,6 +76,10 @@
     'line',
     item('board.delete')
   ]);
+  function openSyncSettings() {
+    shell.settingsTab = 'connect';
+    shell.settings = true;
+  }
 </script>
 
 <header class="bar floating">
@@ -139,6 +144,49 @@
       {@attach tip(diskSync.error ?? 'Auto-save folder failed. Choose a folder again.')}
     >
       Backup off
+    </button>
+  {:else if lanSync.conflicts.length > 0}
+    <button
+      type="button"
+      class="sync-pill conflict"
+      onclick={() => (shell.syncConflicts = true)}
+      {@attach tip('Resolve sync conflicts between PC and iPad')}
+    >
+      {lanSync.conflicts.length === 1 ? '1 conflict' : `${lanSync.conflicts.length} conflicts`}
+    </button>
+  {:else if lanSync.authExpired}
+    <button
+      type="button"
+      class="failed"
+      onclick={openSyncSettings}
+      {@attach tip(lanSync.error ?? 'Pairing token expired — rescan the QR code on your PC.')}
+    >
+      Re-pair
+    </button>
+  {:else if (lanSync.connected || lanSync.serverRunning) && lanSync.error}
+    <button
+      type="button"
+      class="failed"
+      onclick={openSyncSettings}
+      {@attach tip(lanSync.error)}
+    >
+      Sync off
+    </button>
+  {:else if lanSync.connected}
+    <button
+      type="button"
+      class="sync-pill"
+      onclick={openSyncSettings}
+      {@attach tip(
+        lanSync.syncing
+          ? 'Syncing boards over Wi-Fi…'
+          : lanSync.lastSync
+            ? `Last synced ${new Date(lanSync.lastSync).toLocaleTimeString()}`
+            : 'Connected to Wi-Fi sync'
+      )}
+    >
+      <span class={['sync-dot', { busy: lanSync.syncing }]} aria-hidden="true"></span>
+      <span>{lanSync.syncing ? 'Syncing' : 'Synced'}</span>
     </button>
   {/if}
   <span bind:this={button}>
@@ -265,6 +313,45 @@
     color: var(--c-red);
     font-size: 12.5px;
     font-weight: 500;
+  }
+
+  .sync-pill {
+    display: inline-flex;
+    flex: none;
+    gap: 5px;
+    align-items: center;
+    height: 24px;
+    margin: 0 4px;
+    padding: 0 8px;
+    border: 1px solid var(--line);
+    border-radius: 12px;
+    background: var(--raised);
+    color: var(--muted);
+    font-size: 12px;
+    font-weight: 500;
+    white-space: nowrap;
+  }
+
+  .sync-pill:hover {
+    color: var(--ink);
+    border-color: var(--line-strong);
+  }
+
+  .sync-pill.conflict {
+    border-color: transparent;
+    background: color-mix(in srgb, var(--c-orange) 18%, var(--surface));
+    color: var(--c-orange);
+  }
+
+  .sync-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--c-green);
+  }
+
+  .sync-dot.busy {
+    background: var(--accent);
   }
 
   :focus-visible {

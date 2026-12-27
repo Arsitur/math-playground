@@ -1,7 +1,11 @@
 import { get, set } from 'idb-keyval';
 import { prefs } from '../theme/prefs.svelte';
 import { Cell } from './cell';
-import { exportBoard, importBoards, listBoards } from './library';
+import { diskFileName, matchesBoardFile } from './filename';
+import { exportBoard, listBoards, upsertSyncedBoard } from './library';
+import type { Tombstone } from './tombstones';
+
+export { diskFileName, matchesBoardFile };
 
 /** Where boards are mirrored automatically outside IndexedDB. */
 export type DiskMode = 'tauri' | 'web-folder' | 'browser-only';
@@ -10,34 +14,14 @@ export type DiskStatus = 'idle' | 'syncing' | 'synced' | 'error';
 /** Minimal backend interface so sync logic can be tested cleanly in Node. */
 export interface DiskBackend {
   write(id: string, filename: string, content: string): Promise<void>;
-  remove(id: string): Promise<void>;
+  remove(id: string, deletedAt?: number): Promise<void>;
   readAll(): Promise<string[]>;
+  readOne?(id: string): Promise<string | null>;
+  listTombstones?(): Promise<Tombstone[]>;
   openFolder?(): Promise<void>;
 }
 
-const SAVE_DIR_KEY = 'math-playground:save-dir';
 const WEB_HANDLE_KEY = 'math-playground:disk-handle';
-
-/**
- * Safe deterministic filename for a board on disk: `<name> [<id>].board.json`.
- * Keeping `[id]` in the filename lets renames replace the old file cleanly without duplicates.
- */
-export function diskFileName(name: string, id: string): string {
-  const safeName = (name || 'Untitled')
-    .replace(/[\\/:*?"<>|\u0000-\u001f]/g, ' ')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .replace(/^\.+/, '')
-    .slice(0, 72);
-  const safeId = id.replace(/[^a-zA-Z0-9_-]/g, '');
-  return `${safeName || 'Board'} [${safeId}].board.json`;
-}
-
-/** Matches a filename belonging to the given board id. */
-export function matchesBoardFile(filename: string, id: string): boolean {
-  const safeId = id.replace(/[^a-zA-Z0-9_-]/g, '');
-  return filename.endsWith(`[${safeId}].board.json`);
-}
 
 /** True when running inside the Tauri 2 desktop shell. */
 export const isTauriApp = (): boolean =>
@@ -117,19 +101,28 @@ async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Prom
   return invoke<T>(cmd, args);
 }
 
-function makeTauriBackend(dir: string): DiskBackend {
+function makeTauriBackend(): DiskBackend {
   return {
     async write(id, filename, content) {
-      await tauriInvoke('autosave_write', { dir, id, filename, content });
+      await tauriInvoke('autosave_write', { id, filename, content });
     },
-    async remove(id) {
-      await tauriInvoke('autosave_delete', { dir, id });
+    async remove(id, deletedAt) {
+      await tauriInvoke('autosave_delete', {
+        id,
+        ...(deletedAt !== undefined ? { deletedAt } : {})
+      });
     },
     async readAll() {
-      return tauriInvoke<string[]>('autosave_read_all', { dir });
+      return tauriInvoke<string[]>('autosave_read_all');
+    },
+    async readOne(id) {
+      return tauriInvoke<string | null>('autosave_read_one', { id });
+    },
+    async listTombstones() {
+      return tauriInvoke<Tombstone[]>('autosave_list_tombstones');
     },
     async openFolder() {
-      await tauriInvoke('autosave_open_folder', { dir });
+      await tauriInvoke('autosave_open_folder');
     }
   };
 }
@@ -173,8 +166,46 @@ function makeWebBackend(handle: FileSystemDir): DiskBackend {
         texts.push(await f.text());
       }
       return texts;
+    },
+    async readOne(id) {
+      if (!(await ensurePermission())) return null;
+      for await (const [entryName, entry] of handle.entries()) {
+        if (entry.kind === 'file' && matchesBoardFile(entryName, id)) {
+          const f = await (entry as FileSystemFileHandle).getFile();
+          return f.text();
+        }
+      }
+      return null;
     }
   };
+}
+
+/** Reads a single board JSON file from the configured disk folder in O(1) when supported. */
+export async function readDiskBoard(id: string): Promise<string | null> {
+  if (!activeBackend) return null;
+  if (activeBackend.readOne) {
+    return activeBackend.readOne(id);
+  }
+  const files = await activeBackend.readAll();
+  for (const text of files) {
+    try {
+      const parsed = JSON.parse(text) as { id?: unknown };
+      if (parsed?.id === id) return text;
+    } catch {
+      // Skip damaged files.
+    }
+  }
+  return null;
+}
+
+/** Lists persisted deletion tombstones from the configured disk folder. */
+export async function listDiskTombstones(): Promise<Tombstone[]> {
+  if (!activeBackend?.listTombstones) return [];
+  try {
+    return await activeBackend.listTombstones();
+  } catch {
+    return [];
+  }
 }
 
 /** Sets up automatic disk sync on app launch and restores boards if browser storage is empty. */
@@ -185,10 +216,8 @@ export async function initAutoSave(): Promise<void> {
   if (isTauriApp()) {
     modeCell.set('tauri');
     try {
-      const saved = localStorage.getItem(SAVE_DIR_KEY);
-      const dir = saved || (await tauriInvoke<string>('autosave_default_dir'));
-      localStorage.setItem(SAVE_DIR_KEY, dir);
-      activeBackend = makeTauriBackend(dir);
+      const dir = await tauriInvoke<string>('autosave_get_dir');
+      activeBackend = makeTauriBackend();
       folderCell.set(dir);
       statusCell.set('synced');
       await restoreIfEmpty();
@@ -218,19 +247,31 @@ export async function initAutoSave(): Promise<void> {
   }
 }
 
+/** Imports one board or all boards from the disk folder into IndexedDB preserving IDs. */
+export async function syncDiskToLocal(id?: string): Promise<void> {
+  if (!activeBackend) return;
+  if (id !== undefined) {
+    const text = await readDiskBoard(id);
+    if (!text) return;
+    await upsertSyncedBoard(text, { expectedId: id });
+    return;
+  }
+  const files = await activeBackend.readAll();
+  for (const text of files) {
+    try {
+      await upsertSyncedBoard(text);
+    } catch {
+      // Skip damaged or unrelated files without blocking startup.
+    }
+  }
+}
+
 /** Restores `.board.json` files from the disk folder when IndexedDB has zero boards yet. */
 async function restoreIfEmpty(): Promise<void> {
   if (!activeBackend) return;
   const existing = await listBoards();
   if (existing.length > 0) return;
-  const files = await activeBackend.readAll();
-  for (const text of files) {
-    try {
-      await importBoards(new Blob([text], { type: 'application/json' }));
-    } catch {
-      // Skip damaged or unrelated files without blocking startup.
-    }
-  }
+  await syncDiskToLocal();
 }
 
 const queuedSync = createSyncQueue(async (id) => {
@@ -279,10 +320,10 @@ export function flushDiskSync(): void {
 }
 
 /** Deletes a board's mirrored `.board.json` file from disk. */
-export async function removeBoardFromDisk(id: string): Promise<void> {
+export async function removeBoardFromDisk(id: string, deletedAt?: number): Promise<void> {
   if (!activeBackend) return;
   try {
-    await activeBackend.remove(id);
+    await activeBackend.remove(id, deletedAt);
   } catch {
     // Non-fatal: primary IndexedDB delete already succeeded.
   }
@@ -298,17 +339,11 @@ export async function syncAllBoardsToDisk(): Promise<void> {
 /** Lets the user pick a local folder for automatic board backups. Returns true if chosen. */
 export async function chooseSaveFolder(): Promise<boolean> {
   if (isTauriApp()) {
-    const { open } = await import('@tauri-apps/plugin-dialog');
-    const selected = await open({
-      directory: true,
-      multiple: false,
-      title: 'Choose auto-save folder for Math Playground'
-    });
+    const selected = await tauriInvoke<string | null>('autosave_choose_folder');
     if (typeof selected !== 'string' || !selected) return false;
-    localStorage.setItem(SAVE_DIR_KEY, selected);
     modeCell.set('tauri');
     folderCell.set(selected);
-    activeBackend = makeTauriBackend(selected);
+    activeBackend = makeTauriBackend();
     await syncAllBoardsToDisk();
     return true;
   }

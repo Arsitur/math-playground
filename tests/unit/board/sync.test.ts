@@ -1,8 +1,234 @@
-import { describe, expect, it } from 'vitest';
-import { planSyncDiff } from '../../../src/lib/board/sync';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { MemoryVault } from '../../../src/lib/board/vault';
+import type { BoardFile } from '../../../src/lib/board/types';
+import { writeFile } from '../../../src/lib/board/persist';
+import { getTombstone, putTombstone } from '../../../src/lib/board/tombstones';
 
-describe('bidirectional LAN sync diff', () => {
-  it('pulls missing or newer remote boards and pushes missing or newer local boards', () => {
+const mockState = vi.hoisted(() => ({
+  vault: null as unknown as MemoryVault,
+  board: {
+    id: 'other-open',
+    loaded: false,
+    name: 'Other',
+    finish: vi.fn(),
+    file: vi.fn(),
+    watch: vi.fn(),
+    log: { steps: [] as unknown[] }
+  },
+  keeper: {
+    drop: vi.fn(),
+    tell: vi.fn(),
+    flush: vi.fn(async () => true)
+  },
+  openBoard: vi.fn(async (_id: string) => {}),
+  newBoard: vi.fn(async () => 'fresh-id'),
+  removeBoardFromDisk: vi.fn(async (_id: string, _deletedAt?: number) => {})
+}));
+
+vi.mock('../../../src/lib/board/current.svelte', () => ({
+  get vault() {
+    return mockState.vault;
+  },
+  get board() {
+    return mockState.board;
+  },
+  get keeper() {
+    return mockState.keeper;
+  },
+  openBoard: (id: string) => mockState.openBoard(id),
+  newBoard: () => mockState.newBoard()
+}));
+
+vi.mock('../../../src/lib/board/autosave', () => ({
+  isTauriApp: () => false,
+  syncDiskToLocal: vi.fn(async () => {}),
+  removeBoardFromDisk: (id: string, deletedAt?: number) =>
+    mockState.removeBoardFromDisk(id, deletedAt)
+}));
+
+import { listBoards } from '../../../src/lib/board/library';
+import {
+  configureSyncSessionForTest,
+  extractSyncTokenFromHash,
+  initLanSync,
+  lanSync,
+  planSyncDiff,
+  resetLanSyncForTest,
+  resolveConflict,
+  setSyncTransport,
+  SKEW_MS,
+  SYNC_TOKEN_STORAGE_KEY,
+  syncNow,
+  type SyncConflict,
+  type SyncTransport
+} from '../../../src/lib/board/sync';
+
+interface ServerBoard {
+  id: string;
+  name: string;
+  changed: number;
+  raw: string;
+}
+
+class MockSyncServer {
+  boards = new Map<string, ServerBoard>();
+  tombstones = new Map<string, { id: string; deletedAt: number; origin?: string }>();
+  token = 'test-secret-token-64hex';
+  requests: Array<{ method: string; url: string; headers: Headers }> = [];
+  forceStatusOnce: number | null = null;
+  force409OnPut = false;
+
+  putBoard(id: string, name: string, changed: number, made = 1000): void {
+    const raw = JSON.stringify({
+      format: 'math-playground/board',
+      v: 1,
+      id,
+      name,
+      made,
+      changed,
+      camera: { x: 0, y: 0, z: 1 },
+      pictures: {},
+      objects: [],
+      steps: []
+    });
+    this.boards.set(id, { id, name, changed, raw });
+    this.tombstones.delete(id);
+  }
+
+  deleteBoard(id: string, deletedAt: number, origin = 'pc'): void {
+    this.boards.delete(id);
+    this.tombstones.set(id, { id, deletedAt, origin });
+  }
+
+  createTransport(storage = new Map<string, string>(), onConflict?: (c: SyncConflict) => void): SyncTransport {
+    return {
+      fetch: async (input: string, init?: RequestInit) => {
+        const method = (init?.method ?? 'GET').toUpperCase();
+        const headers = new Headers(init?.headers);
+        this.requests.push({ method, url: input, headers });
+
+        if (this.forceStatusOnce !== null) {
+          const code = this.forceStatusOnce;
+          this.forceStatusOnce = null;
+          return new Response(JSON.stringify({ error: 'forced' }), { status: code });
+        }
+
+        if (input === './api/sync/info') {
+          return new Response(
+            JSON.stringify({ ok: true, app: 'math-playground', version: '1.0.0', authRequired: true }),
+            { status: 200 }
+          );
+        }
+
+        const provided = headers.get('X-Sync-Token') ?? '';
+        if (provided !== this.token) {
+          return new Response(JSON.stringify({ error: 'unauthorized' }), { status: 401 });
+        }
+
+        if (input === './api/sync/boards' && method === 'GET') {
+          return new Response(
+            JSON.stringify({
+              boards: [...this.boards.values()].map(({ id, name, changed }) => ({ id, name, changed })),
+              tombstones: [...this.tombstones.values()]
+            }),
+            { status: 200 }
+          );
+        }
+
+        if (input.startsWith('./api/sync/board/')) {
+          const id = decodeURIComponent(input.slice('./api/sync/board/'.length));
+          if (method === 'GET') {
+            const b = this.boards.get(id);
+            if (!b) return new Response(JSON.stringify({ error: 'not found' }), { status: 404 });
+            return new Response(b.raw, { status: 200 });
+          }
+
+          if (method === 'PUT') {
+            const text = String(init?.body ?? '');
+            const parsed = JSON.parse(text) as { name?: string; changed?: number };
+            const incomingChanged = typeof parsed.changed === 'number' ? parsed.changed : Date.now();
+            const existing = this.boards.get(id);
+            const baseHeader = headers.get('X-Base-Changed');
+
+            if (this.force409OnPut && existing) {
+              this.force409OnPut = false;
+              return new Response(
+                JSON.stringify({
+                  error: 'conflict',
+                  remoteChanged: existing.changed,
+                  remoteName: existing.name
+                }),
+                { status: 409 }
+              );
+            }
+
+            if (baseHeader !== null && existing) {
+              const base = Number(baseHeader);
+              if (
+                Math.abs(existing.changed - base) > SKEW_MS &&
+                Math.abs(existing.changed - incomingChanged) > 0
+              ) {
+                return new Response(
+                  JSON.stringify({
+                    error: 'conflict',
+                    remoteChanged: existing.changed,
+                    remoteName: existing.name
+                  }),
+                  { status: 409 }
+                );
+              }
+            }
+
+            this.boards.set(id, {
+              id,
+              name: parsed.name ?? 'Untitled',
+              changed: incomingChanged,
+              raw: text
+            });
+            const tomb = this.tombstones.get(id);
+            if (tomb && incomingChanged > tomb.deletedAt) this.tombstones.delete(id);
+            return new Response(JSON.stringify({ ok: true, id, changed: incomingChanged }), {
+              status: 200
+            });
+          }
+
+          if (method === 'DELETE') {
+            const deletedAt = Number(headers.get('X-Deleted-At')) || Date.now();
+            this.boards.delete(id);
+            this.tombstones.set(id, { id, deletedAt, origin: 'sync' });
+            return new Response(JSON.stringify({ ok: true }), { status: 200 });
+          }
+        }
+
+        return new Response('not found', { status: 404 });
+      },
+      readStorage: (key) => storage.get(key) ?? null,
+      writeStorage: (key, value) => {
+        storage.set(key, value);
+      },
+      removeStorage: (key) => {
+        storage.delete(key);
+      },
+      onConflict
+    };
+  }
+}
+
+function makeBoardFile(overrides: Partial<BoardFile> = {}): BoardFile {
+  return {
+    v: 1,
+    id: 'local-1',
+    name: 'Local Board',
+    made: 1000,
+    changed: 2000,
+    camera: { x: 0, y: 0, z: 1 },
+    objects: [],
+    ...overrides
+  };
+}
+
+describe('planSyncDiff matrix', () => {
+  it('pulls missing or newer remote boards and pushes missing or newer local boards with skew tolerance', () => {
     const local = [
       { id: 'only-local', name: 'L', changed: 1000 },
       { id: 'local-newer', name: 'LN', changed: 5000 },
@@ -13,10 +239,287 @@ describe('bidirectional LAN sync diff', () => {
       { id: 'only-remote', name: 'R', changed: 1000 },
       { id: 'local-newer', name: 'LN', changed: 2000 },
       { id: 'remote-newer', name: 'RN', changed: 4500 },
-      { id: 'same', name: 'S', changed: 2050 }
+      { id: 'same', name: 'S', changed: 2000 + SKEW_MS / 2 }
     ];
+
     const diff = planSyncDiff(local, remote);
     expect(diff.pull.sort()).toEqual(['only-remote', 'remote-newer']);
     expect(diff.push.sort()).toEqual(['local-newer', 'only-local']);
+    expect(diff.deleteLocal).toEqual([]);
+    expect(diff.deleteRemote).toEqual([]);
+    expect(diff.conflicts).toEqual([]);
+  });
+
+  it('propagates tombstones and lets newer edits beat older tombstones', () => {
+    const local = [
+      { id: 'del-local', name: 'DL', changed: 4000 },
+      { id: 'local-resurrect', name: 'LR', changed: 6000 }
+    ];
+    const remote = [
+      { id: 'del-remote', name: 'DR', changed: 4000 },
+      { id: 'remote-resurrect', name: 'RR', changed: 6000 }
+    ];
+    const localTombs = [
+      { id: 'del-remote', deletedAt: 4050, origin: 'ipad' },
+      { id: 'remote-resurrect', deletedAt: 5000, origin: 'ipad' }
+    ];
+    const remoteTombs = [
+      { id: 'del-local', deletedAt: 4050, origin: 'pc' },
+      { id: 'local-resurrect', deletedAt: 5000, origin: 'pc' }
+    ];
+
+    const diff = planSyncDiff(local, remote, localTombs, remoteTombs);
+    expect(diff.deleteLocal).toEqual([{ id: 'del-local', deletedAt: 4050, origin: 'pc' }]);
+    expect(diff.deleteRemote).toEqual([{ id: 'del-remote', deletedAt: 4050, origin: 'ipad' }]);
+    expect(diff.push).toEqual(['local-resurrect']);
+    expect(diff.pull).toEqual(['remote-resurrect']);
+  });
+
+  it('detects both-changed conflicts using lastSyncedMap', () => {
+    const local = [
+      { id: 'both', name: 'B', changed: 3000 },
+      { id: 'only-l', name: 'L', changed: 3000 },
+      { id: 'only-r', name: 'R', changed: 2050 }
+    ];
+    const remote = [
+      { id: 'both', name: 'B', changed: 3500 },
+      { id: 'only-l', name: 'L', changed: 2050 },
+      { id: 'only-r', name: 'R', changed: 3500 }
+    ];
+    const lastSynced = new Map([
+      ['both', 2000],
+      ['only-l', 2000],
+      ['only-r', 2000]
+    ]);
+
+    const diff = planSyncDiff(local, remote, [], [], lastSynced);
+    expect(diff.conflicts).toEqual(['both']);
+    expect(diff.push).toEqual(['only-l']);
+    expect(diff.pull).toEqual(['only-r']);
+  });
+});
+
+describe('extractSyncTokenFromHash', () => {
+  it('strips #sync=<token> and preserves other hash segments', () => {
+    expect(extractSyncTokenFromHash('#sync=abc123')).toEqual({
+      token: 'abc123',
+      cleanHash: ''
+    });
+    expect(extractSyncTokenFromHash('#board=x&sync=tok%2B1&view=grid')).toEqual({
+      token: 'tok+1',
+      cleanHash: '#board=x&view=grid'
+    });
+    expect(extractSyncTokenFromHash('#board=x')).toEqual({
+      token: null,
+      cleanHash: '#board=x'
+    });
+    expect(extractSyncTokenFromHash('')).toEqual({
+      token: null,
+      cleanHash: ''
+    });
+  });
+});
+
+describe('Sync v2 round-trip integration', () => {
+  beforeEach(() => {
+    resetLanSyncForTest();
+    mockState.vault = new MemoryVault();
+    mockState.board.id = 'other-open';
+    mockState.board.loaded = false;
+    mockState.board.finish.mockClear();
+    mockState.board.file.mockReset();
+    mockState.board.log = { steps: [] };
+    mockState.keeper.drop.mockClear();
+    mockState.keeper.tell.mockClear();
+    mockState.keeper.flush.mockClear();
+    mockState.openBoard.mockClear();
+    mockState.newBoard.mockClear();
+    mockState.removeBoardFromDisk.mockClear();
+  });
+
+  it('pulls updated remote board in place with zero duplicates', async () => {
+    const server = new MockSyncServer();
+    const storage = new Map<string, string>();
+    const now = Date.now();
+    await writeFile(
+      mockState.vault,
+      makeBoardFile({ id: 'b1', name: 'Calculus v1', changed: now - 5000 }),
+      'Init'
+    );
+    server.putBoard('b1', 'Calculus v2', now - 1000);
+
+    setSyncTransport(server.createTransport(storage));
+    configureSyncSessionForTest({ connected: true, token: server.token });
+
+    expect(await syncNow()).toBe(true);
+    const cards = await listBoards();
+    expect(cards).toHaveLength(1);
+    expect(cards[0].id).toBe('b1');
+    expect(cards[0].name).toBe('Calculus v2');
+    expect(lanSync.status).toBe('synced');
+  });
+
+  it('pushes local edits with X-Sync-Token and X-Base-Changed', async () => {
+    const server = new MockSyncServer();
+    const storage = new Map<string, string>();
+    const now = Date.now();
+    await writeFile(
+      mockState.vault,
+      makeBoardFile({ id: 'b2', name: 'Local Edit', changed: now - 1000 }),
+      'Init'
+    );
+    server.putBoard('b2', 'Old Remote', now - 5000);
+
+    setSyncTransport(server.createTransport(storage));
+    configureSyncSessionForTest({
+      connected: true,
+      token: server.token,
+      lastSynced: { b2: now - 5000 }
+    });
+
+    expect(await syncNow()).toBe(true);
+    expect(server.boards.get('b2')?.name).toBe('Local Edit');
+    const putReq = server.requests.find((r) => r.method === 'PUT' && r.url === './api/sync/board/b2');
+    expect(putReq).toBeDefined();
+    expect(putReq?.headers.get('X-Sync-Token')).toBe(server.token);
+    expect(putReq?.headers.get('X-Base-Changed')).toBe(String(now - 5000));
+  });
+
+  it('propagates remote and local tombstones without resurrecting deleted boards', async () => {
+    const server = new MockSyncServer();
+    const storage = new Map<string, string>();
+    const now = Date.now();
+
+    // Remote deleted 'gone-remote', local deleted 'gone-local'.
+    await writeFile(
+      mockState.vault,
+      makeBoardFile({ id: 'gone-remote', name: 'Gone Remote', changed: now - 5000 }),
+      'Init'
+    );
+    server.deleteBoard('gone-remote', now - 2000, 'pc');
+
+    server.putBoard('gone-local', 'Gone Local', now - 5000);
+    await putTombstone(mockState.vault, 'gone-local', now - 2000, 'ipad');
+
+    setSyncTransport(server.createTransport(storage));
+    configureSyncSessionForTest({ connected: true, token: server.token });
+
+    expect(await syncNow()).toBe(true);
+    expect(await listBoards()).toHaveLength(0);
+    expect(await getTombstone(mockState.vault, 'gone-remote')).not.toBeNull();
+    expect(server.boards.has('gone-local')).toBe(false);
+    expect(server.tombstones.has('gone-local')).toBe(true);
+
+    // Second poll keeps both deleted.
+    expect(await syncNow()).toBe(true);
+    expect(await listBoards()).toHaveLength(0);
+    expect(server.boards.size).toBe(0);
+  });
+
+  it('handles 409 conflict by preserving both versions and supports keep-pc, keep-ipad, and keep-both', async () => {
+    const now = Date.now();
+
+    for (const choice of ['keep-pc', 'keep-ipad', 'keep-both'] as const) {
+      resetLanSyncForTest();
+      mockState.vault = new MemoryVault();
+      const server = new MockSyncServer();
+      const storage = new Map<string, string>();
+      const seenConflicts: SyncConflict[] = [];
+
+      await writeFile(
+        mockState.vault,
+        makeBoardFile({ id: 'c1', name: 'iPad Version', changed: now - 1000 }),
+        'Init'
+      );
+      server.putBoard('c1', 'PC Version', now - 2000);
+      // Match lastSynced to the server snapshot so planSyncDiff chooses push and hits HTTP 409 on PUT.
+      server.force409OnPut = true;
+
+      setSyncTransport(server.createTransport(storage, (c) => seenConflicts.push(c)));
+      configureSyncSessionForTest({
+        connected: true,
+        token: server.token,
+        lastSynced: { c1: now - 2000 }
+      });
+
+      expect(await syncNow()).toBe(true);
+      expect(seenConflicts).toHaveLength(1);
+      expect(lanSync.conflicts).toHaveLength(1);
+      expect(lanSync.status).toBe('conflict');
+
+      let cards = await listBoards();
+      expect(cards).toHaveLength(2);
+      expect(cards.find((c) => c.id === 'c1')?.name).toBe('PC Version');
+      expect(cards.find((c) => c.id === lanSync.conflicts[0].conflictCopyId)?.name).toBe(
+        'iPad Version (conflict copy)'
+      );
+
+      await resolveConflict('c1', choice);
+      expect(lanSync.conflicts).toHaveLength(0);
+
+      cards = await listBoards();
+      if (choice === 'keep-pc') {
+        expect(cards).toHaveLength(1);
+        expect(cards[0].name).toBe('PC Version');
+        expect(server.boards.get('c1')?.name).toBe('PC Version');
+      } else if (choice === 'keep-ipad') {
+        expect(cards).toHaveLength(1);
+        expect(cards[0].id).toBe('c1');
+        expect(cards[0].name).toBe('iPad Version');
+        expect(server.boards.get('c1')?.name).toBe('iPad Version');
+      } else {
+        expect(cards).toHaveLength(2);
+      }
+    }
+  });
+
+  it('sets authExpired on 401 and stops retrying', async () => {
+    const server = new MockSyncServer();
+    const storage = new Map<string, string>();
+    setSyncTransport(server.createTransport(storage));
+    configureSyncSessionForTest({ connected: true, token: 'wrong-token' });
+
+    expect(await syncNow()).toBe(false);
+    expect(lanSync.authExpired).toBe(true);
+    expect(lanSync.status).toBe('auth-expired');
+    expect(lanSync.error).toContain('rescan the QR code');
+
+    const countAfter401 = server.requests.length;
+    expect(await syncNow()).toBe(false);
+    expect(server.requests.length).toBe(countAfter401);
+  });
+
+  it('initLanSync extracts #sync=<token>, strips fragment with replaceState, and persists token', async () => {
+    const server = new MockSyncServer();
+    const storage = new Map<string, string>();
+    const replaceState = vi.fn();
+
+    const originalWindow = globalThis.window;
+    Object.defineProperty(globalThis, 'window', {
+      configurable: true,
+      value: {
+        location: {
+          href: `http://192.168.1.10:8080/?tab=1#board=abc&sync=${server.token}`,
+          pathname: '/',
+          search: '?tab=1',
+          hash: `#board=abc&sync=${server.token}`
+        },
+        history: { replaceState }
+      }
+    });
+
+    try {
+      setSyncTransport(server.createTransport(storage));
+      const teardown = await initLanSync();
+      expect(storage.get(SYNC_TOKEN_STORAGE_KEY)).toBe(server.token);
+      expect(replaceState).toHaveBeenCalledWith(null, '', '/?tab=1#board=abc');
+      expect(lanSync.connected).toBe(true);
+      teardown();
+    } finally {
+      Object.defineProperty(globalThis, 'window', {
+        configurable: true,
+        value: originalWindow
+      });
+    }
   });
 });

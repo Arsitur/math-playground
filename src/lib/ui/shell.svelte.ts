@@ -7,6 +7,10 @@ class Shell {
   palette = $state(false);
   shortcuts = $state(false);
   settings = $state(false);
+  settingsTab = $state<'general' | 'appearance' | 'canvas' | 'shortcuts' | 'connect' | 'plugins'>(
+    'general'
+  );
+  syncConflicts = $state(false);
   /** The right-click menu: where it was asked for, on the screen. */
   menu = $state.raw<Point | null>(null);
   /** The name of the board is being changed. */

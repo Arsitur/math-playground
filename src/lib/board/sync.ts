@@ -1,6 +1,24 @@
-import { isTauriApp } from './autosave';
+import { isTauriApp, syncDiskToLocal } from './autosave';
 import { Cell } from './cell';
-import { exportBoard, importBoards, listBoards } from './library';
+import { vault } from './current.svelte';
+import {
+  applyRemoteTombstone,
+  deleteBoard,
+  exportBoard,
+  listBoards,
+  upsertSyncedBoard
+} from './library';
+import { listTombstones, pruneTombstones, type Tombstone } from './tombstones';
+
+/** Clock-skew tolerance shared between TS sync diff, library upsert, and Rust sync server. */
+export const SKEW_MS = 100;
+
+export const SYNC_TOKEN_STORAGE_KEY = 'math-playground:sync-token';
+export const SYNC_LAST_SYNCED_KEY = 'math-playground:sync-last-synced';
+const SYNC_KEY = 'math-playground:lan-sync';
+
+const BACKOFF_MS = [5_000, 10_000, 20_000, 40_000, 60_000] as const;
+const AUTH_EXPIRED_MESSAGE = 'Pairing token expired or invalid — rescan the QR code on your PC.';
 
 export interface SyncBoardMeta {
   id: string;
@@ -8,30 +26,18 @@ export interface SyncBoardMeta {
   changed: number;
 }
 
+export interface SyncTombstoneAction {
+  id: string;
+  deletedAt: number;
+  origin?: string;
+}
+
 export interface SyncDiff {
   pull: string[];
   push: string[];
-}
-
-/** Pure bidirectional diff: pulls newer remote boards, pushes newer local boards. */
-export function planSyncDiff(
-  local: readonly SyncBoardMeta[],
-  remote: readonly SyncBoardMeta[]
-): SyncDiff {
-  const localMap = new Map(local.map((b) => [b.id, b]));
-  const remoteMap = new Map(remote.map((b) => [b.id, b]));
-  const pull: string[] = [];
-  const push: string[] = [];
-
-  for (const r of remote) {
-    const l = localMap.get(r.id);
-    if (!l || r.changed > l.changed + 100) pull.push(r.id);
-  }
-  for (const l of local) {
-    const r = remoteMap.get(l.id);
-    if (!r || l.changed > r.changed + 100) push.push(l.id);
-  }
-  return { pull, push };
+  deleteLocal: SyncTombstoneAction[];
+  deleteRemote: SyncTombstoneAction[];
+  conflicts: string[];
 }
 
 export interface SyncServerInfo {
@@ -39,6 +45,190 @@ export interface SyncServerInfo {
   url: string | null;
   lanIp: string | null;
   port: number | null;
+  token?: string | null;
+}
+
+export interface SyncConflict {
+  id: string;
+  conflictCopyId: string;
+  name: string;
+  localChanged: number;
+  remoteChanged: number;
+}
+
+export type SyncStatus = 'idle' | 'syncing' | 'synced' | 'error' | 'conflict' | 'auth-expired';
+
+export interface SyncUpdatedEvent {
+  id: string;
+  op: 'put' | 'delete';
+  changed: number;
+}
+
+export interface SyncTransport {
+  fetch(input: string, init?: RequestInit): Promise<Response>;
+  readStorage?(key: string): string | null;
+  writeStorage?(key: string, value: string): void;
+  removeStorage?(key: string): void;
+  onConflict?(conflict: SyncConflict): void;
+}
+
+function latestTombstoneMap(list: readonly Tombstone[]): Map<string, Tombstone> {
+  const map = new Map<string, Tombstone>();
+  for (const t of list) {
+    if (!t || typeof t.id !== 'string' || !Number.isFinite(t.deletedAt)) continue;
+    const prev = map.get(t.id);
+    if (!prev || t.deletedAt > prev.deletedAt) {
+      map.set(t.id, t);
+    }
+  }
+  return map;
+}
+
+/**
+ * Pure bidirectional Sync v2 diff supporting tombstones, clock-skew tolerance,
+ * and three-way conflict detection via `lastSyncedMap`.
+ */
+export function planSyncDiff(
+  local: readonly SyncBoardMeta[],
+  remote: readonly SyncBoardMeta[],
+  localTombstones: readonly Tombstone[] = [],
+  remoteTombstones: readonly Tombstone[] = [],
+  lastSyncedMap?: ReadonlyMap<string, number>
+): SyncDiff {
+  const localMap = new Map(local.map((b) => [b.id, b]));
+  const remoteMap = new Map(remote.map((b) => [b.id, b]));
+  const localTombMap = latestTombstoneMap(localTombstones);
+  const remoteTombMap = latestTombstoneMap(remoteTombstones);
+
+  const ids = new Set<string>([
+    ...localMap.keys(),
+    ...remoteMap.keys(),
+    ...localTombMap.keys(),
+    ...remoteTombMap.keys()
+  ]);
+
+  const pull: string[] = [];
+  const push: string[] = [];
+  const deleteLocal: SyncTombstoneAction[] = [];
+  const deleteRemote: SyncTombstoneAction[] = [];
+  const conflicts: string[] = [];
+
+  for (const id of ids) {
+    const l = localMap.get(id);
+    const r = remoteMap.get(id);
+    const lt = localTombMap.get(id);
+    const rt = remoteTombMap.get(id);
+
+    if (l && r) {
+      const rtBeatsBoth =
+        rt !== undefined &&
+        rt.deletedAt >= l.changed - SKEW_MS &&
+        rt.deletedAt >= r.changed - SKEW_MS;
+      const ltBeatsBoth =
+        lt !== undefined &&
+        lt.deletedAt >= l.changed - SKEW_MS &&
+        lt.deletedAt >= r.changed - SKEW_MS;
+
+      if (rtBeatsBoth && (!lt || rt.deletedAt >= lt.deletedAt)) {
+        deleteLocal.push({
+          id,
+          deletedAt: rt.deletedAt,
+          ...(rt.origin !== undefined ? { origin: rt.origin } : {})
+        });
+        continue;
+      }
+      if (ltBeatsBoth) {
+        deleteRemote.push({
+          id,
+          deletedAt: lt.deletedAt,
+          ...(lt.origin !== undefined ? { origin: lt.origin } : {})
+        });
+        continue;
+      }
+
+      const base = lastSyncedMap?.get(id);
+      if (base !== undefined) {
+        const localDirty = l.changed > base + SKEW_MS;
+        const remoteDirty = r.changed > base + SKEW_MS;
+        if (localDirty && remoteDirty) {
+          conflicts.push(id);
+        } else if (remoteDirty) {
+          pull.push(id);
+        } else if (localDirty) {
+          push.push(id);
+        }
+      } else {
+        if (r.changed > l.changed + SKEW_MS) {
+          pull.push(id);
+        } else if (l.changed > r.changed + SKEW_MS) {
+          push.push(id);
+        }
+      }
+      continue;
+    }
+
+    if (r && !l) {
+      if (lt && r.changed <= lt.deletedAt + SKEW_MS) {
+        deleteRemote.push({
+          id,
+          deletedAt: lt.deletedAt,
+          ...(lt.origin !== undefined ? { origin: lt.origin } : {})
+        });
+      } else {
+        pull.push(id);
+      }
+      continue;
+    }
+
+    if (l && !r) {
+      if (rt && l.changed <= rt.deletedAt + SKEW_MS) {
+        deleteLocal.push({
+          id,
+          deletedAt: rt.deletedAt,
+          ...(rt.origin !== undefined ? { origin: rt.origin } : {})
+        });
+      } else {
+        push.push(id);
+      }
+    }
+  }
+
+  return { pull, push, deleteLocal, deleteRemote, conflicts };
+}
+
+/**
+ * Extracts `sync=<token>` from a URL hash fragment and returns the cleaned hash
+ * preserving any other hash route or parameters.
+ */
+export function extractSyncTokenFromHash(hash: string): { token: string | null; cleanHash: string } {
+  const raw = hash.startsWith('#') ? hash.slice(1) : hash;
+  if (!raw) return { token: null, cleanHash: '' };
+
+  const parts = raw.split('&');
+  let token: string | null = null;
+  const kept: string[] = [];
+
+  for (const part of parts) {
+    if (!part) continue;
+    const eq = part.indexOf('=');
+    const key = eq === -1 ? part : part.slice(0, eq);
+    if (key === 'sync' && eq !== -1) {
+      const value = part.slice(eq + 1).trim();
+      try {
+        const decoded = decodeURIComponent(value).trim();
+        if (decoded) token = decoded;
+      } catch {
+        if (value) token = value;
+      }
+    } else {
+      kept.push(part);
+    }
+  }
+
+  return {
+    token,
+    cleanHash: kept.length > 0 ? `#${kept.join('&')}` : ''
+  };
 }
 
 const connectedCell = new Cell(false);
@@ -47,6 +237,17 @@ const serverUrlCell = new Cell<string | null>(null);
 const lastSyncCell = new Cell<number | null>(null);
 const syncingCell = new Cell(false);
 const errorCell = new Cell<string | null>(null);
+const authExpiredCell = new Cell(false);
+const conflictsCell = new Cell<SyncConflict[]>([]);
+
+function deriveStatus(): SyncStatus {
+  if (authExpiredCell.get()) return 'auth-expired';
+  if (conflictsCell.get().length > 0) return 'conflict';
+  if (syncingCell.get()) return 'syncing';
+  if (errorCell.get()) return 'error';
+  if (connectedCell.get() && lastSyncCell.get() !== null) return 'synced';
+  return 'idle';
+}
 
 export const lanSync = {
   /** True in a browser (e.g. iPad) connected to a desktop app's Wi-Fi sync server. */
@@ -68,44 +269,243 @@ export const lanSync = {
   },
   get error(): string | null {
     return errorCell.get();
+  },
+  get authExpired(): boolean {
+    return authExpiredCell.get();
+  },
+  get conflicts(): SyncConflict[] {
+    return conflictsCell.get();
+  },
+  get status(): SyncStatus {
+    return deriveStatus();
   }
 };
 
-let pollTimer: ReturnType<typeof setInterval> | undefined;
+let pollTimer: ReturnType<typeof setTimeout> | undefined;
+let backoffIndex = 0;
 let unlistenTauri: (() => void) | null = null;
-const SYNC_KEY = 'math-playground:lan-sync';
+let activeToken: string | null = null;
+let lastSyncedMap = new Map<string, number>();
+let customTransport: SyncTransport | null = null;
+let conflictHandler: ((conflict: SyncConflict) => void) | null = null;
+let activeTeardown: (() => void) | null = null;
+
+function doFetch(input: string, init?: RequestInit): Promise<Response> {
+  if (customTransport) return customTransport.fetch(input, init);
+  return fetch(input, init);
+}
+
+function readSessionToken(): string | null {
+  if (activeToken) return activeToken;
+  try {
+    if (customTransport?.readStorage) {
+      return customTransport.readStorage(SYNC_TOKEN_STORAGE_KEY);
+    }
+    if (typeof sessionStorage !== 'undefined') {
+      return sessionStorage.getItem(SYNC_TOKEN_STORAGE_KEY);
+    }
+  } catch {}
+  return null;
+}
+
+function writeSessionToken(token: string | null): void {
+  activeToken = token;
+  try {
+    if (token) {
+      if (customTransport?.writeStorage) {
+        customTransport.writeStorage(SYNC_TOKEN_STORAGE_KEY, token);
+      } else if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.setItem(SYNC_TOKEN_STORAGE_KEY, token);
+      }
+    } else if (customTransport?.removeStorage) {
+      customTransport.removeStorage(SYNC_TOKEN_STORAGE_KEY);
+    } else if (typeof sessionStorage !== 'undefined') {
+      sessionStorage.removeItem(SYNC_TOKEN_STORAGE_KEY);
+    }
+  } catch {}
+}
+
+function loadLastSyncedMap(): void {
+  try {
+    const raw = customTransport?.readStorage
+      ? customTransport.readStorage(SYNC_LAST_SYNCED_KEY)
+      : typeof localStorage !== 'undefined'
+        ? localStorage.getItem(SYNC_LAST_SYNCED_KEY)
+        : null;
+    if (!raw) return;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const next = new Map<string, number>();
+    for (const [k, v] of Object.entries(parsed)) {
+      if (typeof v === 'number' && Number.isFinite(v)) next.set(k, v);
+    }
+    lastSyncedMap = next;
+  } catch {}
+}
+
+function saveLastSyncedMap(): void {
+  try {
+    const serialized = JSON.stringify(Object.fromEntries(lastSyncedMap));
+    if (customTransport?.writeStorage) {
+      customTransport.writeStorage(SYNC_LAST_SYNCED_KEY, serialized);
+    } else if (typeof localStorage !== 'undefined') {
+      localStorage.setItem(SYNC_LAST_SYNCED_KEY, serialized);
+    }
+  } catch {}
+}
+
+function authHeaders(extra?: Record<string, string>): Record<string, string> {
+  const token = readSessionToken();
+  return {
+    ...(token ? { 'X-Sync-Token': token } : {}),
+    ...extra
+  };
+}
+
+function stopPollTimer(): void {
+  if (pollTimer !== undefined) {
+    clearTimeout(pollTimer);
+    pollTimer = undefined;
+  }
+}
+
+function isPageVisible(): boolean {
+  return typeof document === 'undefined' || document.visibilityState === 'visible';
+}
+
+function scheduleNextPoll(): void {
+  stopPollTimer();
+  if (!connectedCell.get() || authExpiredCell.get()) return;
+  if (!isPageVisible()) return;
+  const delay = BACKOFF_MS[Math.min(backoffIndex, BACKOFF_MS.length - 1)];
+  pollTimer = setTimeout(() => {
+    pollTimer = undefined;
+    if (!connectedCell.get() || authExpiredCell.get() || !isPageVisible()) return;
+    void syncNow().finally(() => scheduleNextPoll());
+  }, delay);
+}
+
+function handleAuthExpired(): void {
+  authExpiredCell.set(true);
+  errorCell.set(AUTH_EXPIRED_MESSAGE);
+  stopPollTimer();
+}
+
+function notifyConflict(conflict: SyncConflict): void {
+  conflictHandler?.(conflict);
+  customTransport?.onConflict?.(conflict);
+}
+
+/** Registers a UI callback invoked when a sync conflict copy is created. */
+export function setSyncConflictHandler(handler: ((conflict: SyncConflict) => void) | null): void {
+  conflictHandler = handler;
+}
+
+/** Injects a custom transport (used by integration tests). */
+export function setSyncTransport(transport: SyncTransport | null): void {
+  customTransport = transport;
+}
+
+/** Configures sync session state directly (used by integration tests). */
+export function configureSyncSessionForTest(opts: {
+  connected?: boolean;
+  token?: string | null;
+  lastSynced?: ReadonlyMap<string, number> | Record<string, number>;
+}): void {
+  if (opts.connected !== undefined) connectedCell.set(opts.connected);
+  if (opts.token !== undefined) writeSessionToken(opts.token);
+  if (opts.lastSynced !== undefined) {
+    lastSyncedMap =
+      opts.lastSynced instanceof Map
+        ? new Map(opts.lastSynced)
+        : new Map(Object.entries(opts.lastSynced));
+  }
+}
+
+/** Resets all LAN sync module state (used by unit/integration tests). */
+export function resetLanSyncForTest(): void {
+  activeTeardown?.();
+  activeTeardown = null;
+  stopPollTimer();
+  unlistenTauri?.();
+  unlistenTauri = null;
+  backoffIndex = 0;
+  customTransport = null;
+  conflictHandler = null;
+  activeToken = null;
+  lastSyncedMap = new Map();
+  connectedCell.set(false);
+  serverRunningCell.set(false);
+  serverUrlCell.set(null);
+  lastSyncCell.set(null);
+  syncingCell.set(false);
+  errorCell.set(null);
+  authExpiredCell.set(false);
+  conflictsCell.set([]);
+}
 
 async function tauriInvoke<T>(cmd: string, args?: Record<string, unknown>): Promise<T> {
   const { invoke } = await import('@tauri-apps/api/core');
   return invoke<T>(cmd, args);
 }
 
+function mapServerInfo(info: {
+  running: boolean;
+  url: string;
+  lan_ip: string;
+  port: number;
+  token?: string;
+}): SyncServerInfo {
+  return {
+    running: info.running,
+    url: info.url || null,
+    lanIp: info.lan_ip || null,
+    port: info.port || null,
+    token: info.token ?? null
+  };
+}
+
+async function ensureSyncUpdatedListener(): Promise<void> {
+  if (unlistenTauri) return;
+  const { listen } = await import('@tauri-apps/api/event');
+  unlistenTauri = await listen<SyncUpdatedEvent>('sync-updated', (event) => {
+    void handleSyncUpdatedEvent(event.payload);
+  });
+}
+
+async function handleSyncUpdatedEvent(payload: SyncUpdatedEvent): Promise<void> {
+  if (!payload || typeof payload.id !== 'string') return;
+  try {
+    if (payload.op === 'delete') {
+      await applyRemoteTombstone(payload.id, payload.changed, 'sync');
+      lastSyncCell.set(Date.now());
+    } else if (payload.op === 'put') {
+      await syncDiskToLocal(payload.id);
+      lastSyncCell.set(Date.now());
+    }
+  } catch {
+    // Non-fatal: next explicit sync or open will pick it up.
+  }
+}
+
 /** Starts the built-in Wi-Fi sync & web server inside the Tauri desktop app. */
-export async function startSyncServer(dir: string): Promise<SyncServerInfo | null> {
+export async function startSyncServer(): Promise<SyncServerInfo | null> {
   if (!isTauriApp()) return null;
   try {
-    const info = await tauriInvoke<{ running: boolean; url: string; lan_ip: string; port: number }>(
-      'sync_server_start',
-      { dir }
-    );
+    const info = await tauriInvoke<{
+      running: boolean;
+      url: string;
+      lan_ip: string;
+      port: number;
+      token?: string;
+    }>('sync_server_start');
     serverRunningCell.set(info.running);
     serverUrlCell.set(info.url || null);
     errorCell.set(null);
     try {
       localStorage.setItem(SYNC_KEY, '1');
     } catch {}
-    if (!unlistenTauri) {
-      const { listen } = await import('@tauri-apps/api/event');
-      unlistenTauri = await listen('sync-updated', () => {
-        void pullFromDesktopDisk(dir);
-      });
-    }
-    return {
-      running: info.running,
-      url: info.url,
-      lanIp: info.lan_ip,
-      port: info.port
-    };
+    await ensureSyncUpdatedListener();
+    return mapServerInfo(info);
   } catch (problem) {
     errorCell.set(problem instanceof Error ? problem.message : String(problem));
     return null;
@@ -120,63 +520,288 @@ export async function stopSyncServer(): Promise<void> {
   } finally {
     serverRunningCell.set(false);
     serverUrlCell.set(null);
+    if (unlistenTauri) {
+      unlistenTauri();
+      unlistenTauri = null;
+    }
     try {
       localStorage.setItem(SYNC_KEY, '0');
     } catch {}
   }
 }
 
-/** Desktop side: imports any board updated on disk by a connected iPad. */
-async function pullFromDesktopDisk(dir: string): Promise<void> {
+/** Rotates the desktop LAN sync pairing token without restarting the HTTP listener. */
+export async function regenerateSyncToken(): Promise<SyncServerInfo | null> {
+  if (!isTauriApp()) return null;
   try {
-    const files = await tauriInvoke<string[]>('autosave_read_all', { dir });
-    for (const text of files) {
-      try {
-        await importBoards(new Blob([text], { type: 'application/json' }));
-      } catch {
-        // Skip invalid files.
-      }
-    }
-    lastSyncCell.set(Date.now());
-  } catch {
-    // Non-fatal.
+    const info = await tauriInvoke<{
+      running: boolean;
+      url: string;
+      lan_ip: string;
+      port: number;
+      token?: string;
+    }>('sync_server_regenerate_token');
+    serverRunningCell.set(info.running);
+    serverUrlCell.set(info.url || null);
+    errorCell.set(null);
+    return mapServerInfo(info);
+  } catch (problem) {
+    errorCell.set(problem instanceof Error ? problem.message : String(problem));
+    return null;
   }
 }
 
-/** Bidirectional sync over HTTP when running in a browser served by the desktop app. */
+function readChangedFromJson(raw: string, fallback: number): number {
+  try {
+    const parsed = JSON.parse(raw) as { changed?: unknown };
+    return typeof parsed?.changed === 'number' && Number.isFinite(parsed.changed)
+      ? parsed.changed
+      : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function parseBoardsPayload(data: unknown): {
+  boards: SyncBoardMeta[];
+  tombstones: Tombstone[];
+} {
+  if (Array.isArray(data)) {
+    return { boards: data as SyncBoardMeta[], tombstones: [] };
+  }
+  const obj = data as { boards?: unknown; tombstones?: unknown };
+  return {
+    boards: Array.isArray(obj?.boards) ? (obj.boards as SyncBoardMeta[]) : [],
+    tombstones: Array.isArray(obj?.tombstones) ? (obj.tombstones as Tombstone[]) : []
+  };
+}
+
+async function recordConflictFromServer(
+  id: string,
+  localCard: SyncBoardMeta,
+  remoteChangedHint?: number
+): Promise<boolean> {
+  const res = await doFetch(`./api/sync/board/${encodeURIComponent(id)}`, {
+    cache: 'no-store',
+    headers: authHeaders()
+  });
+  if (res.status === 401) {
+    handleAuthExpired();
+    return false;
+  }
+  if (!res.ok) return true;
+
+  const remoteText = await res.text();
+  const remoteChanged = readChangedFromJson(remoteText, remoteChangedHint ?? Date.now());
+  // Force `keep-both` so local edits are always preserved as a conflict copy.
+  const outcome = await upsertSyncedBoard(remoteText, {
+    expectedId: id,
+    baseChanged: -1,
+    onConflict: 'keep-both'
+  });
+
+  lastSyncedMap.set(id, remoteChanged);
+  if ((outcome.status === 'created' || outcome.status === 'updated') && outcome.conflictCopyId) {
+    const conflict: SyncConflict = {
+      id,
+      conflictCopyId: outcome.conflictCopyId,
+      name: localCard.name,
+      localChanged: localCard.changed,
+      remoteChanged
+    };
+    const next = [...conflictsCell.get().filter((c) => c.id !== id), conflict];
+    conflictsCell.set(next);
+    notifyConflict(conflict);
+  }
+  return true;
+}
+
+/**
+ * Resolves a recorded sync conflict:
+ * - `'keep-pc'`: keep the remote (PC) version at `boardId` and drop the local conflict copy.
+ * - `'keep-ipad'`: promote the local conflict copy onto `boardId`, bump its timestamp, push it, and drop the copy.
+ * - `'keep-both'`: keep both boards as independent boards and dismiss the conflict entry.
+ */
+export async function resolveConflict(
+  boardId: string,
+  choice: 'keep-pc' | 'keep-ipad' | 'keep-both'
+): Promise<void> {
+  const entry = conflictsCell.get().find((c) => c.id === boardId);
+  if (!entry) return;
+
+  if (choice === 'keep-pc') {
+    await deleteBoard(entry.conflictCopyId);
+    lastSyncedMap.set(entry.id, entry.remoteChanged);
+    saveLastSyncedMap();
+  } else if (choice === 'keep-ipad') {
+    const exported = await exportBoard(entry.conflictCopyId);
+    const raw = await exported.content.text();
+    const bumpedChanged = Math.max(Date.now(), entry.localChanged, entry.remoteChanged) + 1;
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const restoredName =
+      typeof parsed.name === 'string'
+        ? parsed.name.replace(/ \(conflict copy\)$/, '')
+        : entry.name;
+    const updatedJson = JSON.stringify({
+      ...parsed,
+      id: entry.id,
+      name: restoredName,
+      changed: bumpedChanged
+    });
+
+    await upsertSyncedBoard(updatedJson, { expectedId: entry.id });
+    if (connectedCell.get() && !authExpiredCell.get()) {
+      const res = await doFetch(`./api/sync/board/${encodeURIComponent(entry.id)}`, {
+        method: 'PUT',
+        headers: authHeaders({
+          'Content-Type': 'application/json',
+          'X-Base-Changed': String(entry.remoteChanged)
+        }),
+        body: updatedJson
+      });
+      if (res.status === 401) {
+        handleAuthExpired();
+      } else if (res.ok) {
+        lastSyncedMap.set(entry.id, bumpedChanged);
+        saveLastSyncedMap();
+      }
+    }
+    await deleteBoard(entry.conflictCopyId);
+  }
+
+  conflictsCell.set(conflictsCell.get().filter((c) => c.id !== boardId));
+}
+
+/** Bidirectional Sync v2 round-trip over HTTP when connected to a desktop LAN server. */
 export async function syncNow(): Promise<boolean> {
   if (syncingCell.get()) return false;
-  if (isTauriApp()) return false;
+  if (isTauriApp() && !customTransport) return false;
   if (!connectedCell.get()) return false;
+  if (authExpiredCell.get()) return false;
+
   syncingCell.set(true);
   errorCell.set(null);
-  try {
-    const listRes = await fetch('./api/sync/boards', { cache: 'no-store' });
-    if (!listRes.ok) throw new Error('Sync server unreachable.');
-    const remote = (await listRes.json()) as SyncBoardMeta[];
-    const localCards = await listBoards();
-    const local = localCards.map((c) => ({ id: c.id, name: c.name, changed: c.changed }));
-    const { pull, push } = planSyncDiff(local, remote);
 
-    for (const id of pull) {
-      const res = await fetch(`./api/sync/board/${encodeURIComponent(id)}`, { cache: 'no-store' });
+  try {
+    const listRes = await doFetch('./api/sync/boards', {
+      cache: 'no-store',
+      headers: authHeaders()
+    });
+    if (listRes.status === 401) {
+      handleAuthExpired();
+      return false;
+    }
+    if (!listRes.ok) {
+      throw new Error('Sync server unreachable.');
+    }
+
+    const { boards: remote, tombstones: remoteTombstones } = parseBoardsPayload(
+      await listRes.json()
+    );
+    const localCards = await listBoards();
+    const local: SyncBoardMeta[] = localCards.map((c) => ({
+      id: c.id,
+      name: c.name,
+      changed: c.changed
+    }));
+    const localMap = new Map(local.map((b) => [b.id, b]));
+    const remoteMap = new Map(remote.map((b) => [b.id, b]));
+    const localTombstones = pruneTombstones(await listTombstones(vault));
+
+    const diff = planSyncDiff(local, remote, localTombstones, remoteTombstones, lastSyncedMap);
+    const unresolvedCopyIds = new Set(conflictsCell.get().map((c) => c.conflictCopyId));
+
+    // Apply remote deletions first.
+    for (const del of diff.deleteLocal) {
+      await applyRemoteTombstone(del.id, del.deletedAt, del.origin ?? 'sync');
+      lastSyncedMap.delete(del.id);
+    }
+
+    // Propagate local deletions to server.
+    for (const del of diff.deleteRemote) {
+      const res = await doFetch(`./api/sync/board/${encodeURIComponent(del.id)}`, {
+        method: 'DELETE',
+        headers: authHeaders({ 'X-Deleted-At': String(del.deletedAt) })
+      });
+      if (res.status === 401) {
+        handleAuthExpired();
+        return false;
+      }
+      if (res.ok) {
+        lastSyncedMap.delete(del.id);
+      }
+    }
+
+    // Handle 3-way conflicts detected from lastSyncedMap.
+    for (const id of diff.conflicts) {
+      const localCard = localMap.get(id);
+      if (!localCard) continue;
+      const ok = await recordConflictFromServer(id, localCard, remoteMap.get(id)?.changed);
+      if (!ok) return false;
+    }
+
+    // Pull missing or newer remote boards in place (zero duplicates).
+    for (const id of diff.pull) {
+      const res = await doFetch(`./api/sync/board/${encodeURIComponent(id)}`, {
+        cache: 'no-store',
+        headers: authHeaders()
+      });
+      if (res.status === 401) {
+        handleAuthExpired();
+        return false;
+      }
       if (!res.ok) continue;
       const text = await res.text();
-      await importBoards(new Blob([text], { type: 'application/json' }));
+      const outcome = await upsertSyncedBoard(text, { expectedId: id });
+      if (outcome.status === 'created' || outcome.status === 'updated') {
+        const remoteChanged = readChangedFromJson(text, remoteMap.get(id)?.changed ?? Date.now());
+        lastSyncedMap.set(id, remoteChanged);
+      }
     }
-    for (const id of push) {
+
+    // Push missing or newer local boards with optimistic base version check.
+    for (const id of diff.push) {
+      if (unresolvedCopyIds.has(id)) continue;
+      const localCard = localMap.get(id);
+      if (!localCard) continue;
       const exported = await exportBoard(id);
       const text = await exported.content.text();
-      await fetch(`./api/sync/board/${encodeURIComponent(id)}`, {
+      const baseChanged = lastSyncedMap.get(id) ?? remoteMap.get(id)?.changed;
+
+      const res = await doFetch(`./api/sync/board/${encodeURIComponent(id)}`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
+        headers: authHeaders({
+          'Content-Type': 'application/json',
+          ...(baseChanged !== undefined ? { 'X-Base-Changed': String(baseChanged) } : {})
+        }),
         body: text
       });
+      if (res.status === 401) {
+        handleAuthExpired();
+        return false;
+      }
+      if (res.status === 409) {
+        let remoteChangedHint: number | undefined;
+        try {
+          const body = (await res.json()) as { remoteChanged?: unknown };
+          if (typeof body.remoteChanged === 'number') remoteChangedHint = body.remoteChanged;
+        } catch {}
+        const ok = await recordConflictFromServer(id, localCard, remoteChangedHint);
+        if (!ok) return false;
+        continue;
+      }
+      if (res.ok) {
+        lastSyncedMap.set(id, readChangedFromJson(text, localCard.changed));
+      }
     }
+
+    saveLastSyncedMap();
     lastSyncCell.set(Date.now());
+    backoffIndex = 0;
     return true;
   } catch (problem) {
     errorCell.set(problem instanceof Error ? problem.message : String(problem));
+    backoffIndex = Math.min(backoffIndex + 1, BACKOFF_MS.length - 1);
     return false;
   } finally {
     syncingCell.set(false);
@@ -185,47 +810,109 @@ export async function syncNow(): Promise<boolean> {
 
 /**
  * Probes for a PC LAN sync server on startup (silent no-op on static web hosts),
- * or auto-starts the desktop server if the user previously turned it on.
+ * strips any `#sync=<token>` fragment into `sessionStorage`, or auto-starts the
+ * desktop server if the user previously turned it on.
+ * Returns a teardown function that stops polling and removes listeners.
  */
-export async function initLanSync(getDiskDir?: () => string | null): Promise<void> {
-  if (isTauriApp()) {
+export async function initLanSync(): Promise<() => void> {
+  activeTeardown?.();
+  let disposed = false;
+
+  const teardown = () => {
+    if (disposed) return;
+    disposed = true;
+    stopPollTimer();
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    }
+    if (unlistenTauri) {
+      unlistenTauri();
+      unlistenTauri = null;
+    }
+    if (activeTeardown === teardown) {
+      activeTeardown = null;
+    }
+  };
+  activeTeardown = teardown;
+
+  const onVisibilityChange = () => {
+    if (disposed || !connectedCell.get() || authExpiredCell.get()) return;
+    if (isPageVisible()) {
+      void syncNow().finally(() => scheduleNextPoll());
+    } else {
+      stopPollTimer();
+    }
+  };
+
+  if (isTauriApp() && !customTransport) {
     try {
       const status = await tauriInvoke<{
         running: boolean;
         url: string;
         lan_ip: string;
         port: number;
+        token?: string;
       }>('sync_server_status');
+      if (disposed) return teardown;
       serverRunningCell.set(status.running);
       serverUrlCell.set(status.running ? status.url : null);
-      if (!status.running && localStorage.getItem(SYNC_KEY) === '1') {
-        const dir = getDiskDir?.();
-        if (dir) await startSyncServer(dir);
+      if (status.running) {
+        await ensureSyncUpdatedListener();
+      } else if (localStorage.getItem(SYNC_KEY) === '1') {
+        await startSyncServer();
       }
     } catch {
       // Ignore if Tauri command not available yet.
     }
-    return;
+    return teardown;
   }
 
-  if (typeof window === 'undefined' || !/^https?:/i.test(window.location.href)) return;
+  if (typeof window !== 'undefined' && window.location.hash) {
+    const { token, cleanHash } = extractSyncTokenFromHash(window.location.hash);
+    if (token) {
+      writeSessionToken(token);
+      authExpiredCell.set(false);
+      errorCell.set(null);
+      try {
+        window.history.replaceState(
+          null,
+          '',
+          `${window.location.pathname}${window.location.search}${cleanHash}`
+        );
+      } catch {}
+    }
+  }
+
+  loadLastSyncedMap();
+
+  if (
+    !customTransport &&
+    (typeof window === 'undefined' || !/^https?:/i.test(window.location.href))
+  ) {
+    return teardown;
+  }
+
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1200);
-    const res = await fetch('./api/sync/info', {
+    const res = await doFetch('./api/sync/info', {
       cache: 'no-store',
       signal: controller.signal
     });
     clearTimeout(timer);
-    if (!res.ok) return;
+    if (!res.ok || disposed) return teardown;
     const data = (await res.json()) as { ok?: boolean; app?: string };
-    if (data?.ok && data.app === 'math-playground') {
+    if (data?.ok && data.app === 'math-playground' && !disposed) {
       connectedCell.set(true);
+      if (typeof document !== 'undefined') {
+        document.addEventListener('visibilitychange', onVisibilityChange);
+      }
       await syncNow();
-      clearInterval(pollTimer);
-      pollTimer = setInterval(() => void syncNow(), 5000);
+      if (!disposed) scheduleNextPoll();
     }
   } catch {
     // Normal on static hosting (GitHub Pages / Vite dev) — stay silent.
   }
+
+  return teardown;
 }
