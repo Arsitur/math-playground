@@ -86,4 +86,44 @@
 
 | Requirement | Phase | Status |
 |-------------|-------|--------|
-| | | |
+| SYNC-01 | Phase 1 | Pending |
+| SYNC-02 | Phase 1 | Pending |
+| SYNC-03 | Phase 1 | Pending |
+| SYNC-04 | Phase 1 | Pending |
+| SYNC-05 | Phase 1 | Pending |
+| SYNC-06 | Phase 1 | Pending |
+| SYNC-07 | Phase 1 | Pending |
+| SYNC-08 | Phase 1 | Pending |
+| SYNC-09 | Phase 1 | Pending |
+| SYNC-10 | Phase 1 | Pending |
+| SEC-01 | Phase 2 | Pending |
+| SEC-02 | Phase 2 | Pending |
+| ARCH-02 | Phase 2 | Pending |
+| PERF-01 | Phase 2 | Pending |
+| PERF-02 | Phase 2 | Pending |
+| CI-01 | Phase 2 | Pending |
+| CI-02 | Phase 2 | Pending |
+| ARCH-01 | Phase 3 | Pending |
+| ARCH-03 | Phase 3 | Pending |
+| UI-01 | Phase 3 | Pending |
+| UI-02 | Phase 3 | Pending |
+| UI-03 | Phase 3 | Pending |
+| PLUG-01 | Phase 4 | Pending |
+| PLUG-02 | Phase 4 | Pending |
+| PLUG-03 | Phase 4 | Pending |
+| PLUG-04 | Phase 4 | Pending |
+| SCALE-01 | Phase 5 | Pending |
+| SCALE-02 | Phase 5 | Pending |
+| SCALE-03 | Phase 5 | Pending |
+| ORG-01 | Phase 5 | Pending |
+| PRINT-01 | Phase 5 | Pending |
+| LASSO-01 | Phase 6 | Pending |
+| LASSO-02 | Phase 6 | Pending |
+| LASSO-03 | Phase 6 | Pending |
+| LENS-01 | Phase 7 | Pending |
+| LENS-02 | Phase 7 | Pending |
+| LENS-03 | Phase 7 | Pending |
+| IPAD-01 | Phase 7 | Pending |
+| IPAD-02 | Phase 7 | Pending |
+
+**Coverage:** 39/39 v1.0 requirements mapped (0 orphaned, 0 duplicated).
