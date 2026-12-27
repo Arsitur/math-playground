@@ -482,7 +482,7 @@ Zero-key copy-prompt handoff is always available; opt-in local/BYO-key auto-conv
   }
 
   .status-line.done {
-    color: var(--c-green);
+    color: color-mix(in srgb, var(--c-green) 78%, var(--ink));
   }
 
   .status-line :global(.spin) {
@@ -549,7 +549,8 @@ Zero-key copy-prompt handoff is always available; opt-in local/BYO-key auto-conv
   @media (pointer: coarse) {
     .text-input,
     .settings-link,
-    .replace-toggle :global([role='switch']) {
+    .replace-toggle :global([role='switch']),
+    .lasso-dialog :global([role='radio']) {
       min-height: 44px;
     }
   }

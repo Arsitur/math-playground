@@ -49,36 +49,30 @@ export async function placeConvertedOutput(
       objects = buildDiagramObjects(spec);
     } else if (format === 'latex') {
       const latexSpec = parseLatexOutput(trimmed);
-      if (latexSpec) {
-        try {
-          objects = buildDiagramObjects(latexSpec);
-        } catch {
-          // `buildDiagramObjects` runs plain-text `textToLatex`; preserve raw LaTeX math blocks verbatim.
-          const item = latexSpec.items[0];
-          if (item && item.type === 'note') {
-            const blocks = item.content.map((entry) =>
-              typeof entry === 'string'
-                ? { type: 'paragraph', content: [{ type: 'text', text: entry }] }
-                : mathNode('math', { src: entry.math })
-            );
-            const note: NoteObject = {
-              id: newId(),
-              type: 'note',
-              idea: null,
-              born: Date.now(),
-              x: item.x,
-              y: item.y,
-              w: item.w ?? 380,
-              h: Math.max(60, Math.round(blocks.length * 22 * 2.2)),
-              size: 22,
-              font: 'serif',
-              color: 'ink',
-              fixed: true,
-              doc: { type: 'doc', content: blocks }
-            };
-            objects = [note];
-          }
-        }
+      const item = latexSpec?.items[0];
+      if (item && item.type === 'note') {
+        // Raw LaTeX bypasses `buildDiagramObjects` / `textToLatex` so commands like `\frac` and `\leq` stay verbatim.
+        const blocks = item.content.map((entry) =>
+          typeof entry === 'string'
+            ? { type: 'paragraph', content: [{ type: 'text', text: entry }] }
+            : mathNode('math', { src: entry.math })
+        );
+        const note: NoteObject = {
+          id: newId(),
+          type: 'note',
+          idea: null,
+          born: Date.now(),
+          x: item.x,
+          y: item.y,
+          w: item.w ?? 380,
+          h: Math.max(60, Math.round(blocks.length * 22 * 2.2)),
+          size: 22,
+          font: 'serif',
+          color: 'ink',
+          fixed: true,
+          doc: { type: 'doc', content: blocks }
+        };
+        objects = [note];
       }
     } else {
       const mermaidSource = extractMermaid(trimmed);

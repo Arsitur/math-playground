@@ -378,6 +378,10 @@
     justify-content: space-between;
   }
 
+  .key-head .badge.ok {
+    color: color-mix(in srgb, var(--c-green) 78%, var(--ink));
+  }
+
   .ai-select,
   .ai-input {
     box-sizing: border-box;

@@ -224,8 +224,14 @@ describe('placeConvertedOutput', () => {
     expect(board.objects.size).toBe(1);
   });
 
-  it('places parsed LaTeX output beside anchorBounds', async () => {
-    const res = await placeConvertedOutput('$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$', 'latex', {
+  it('places parsed LaTeX output beside anchorBounds preserving raw LaTeX verbatim', async () => {
+    const raw = [
+      '$$\\int_0^1 x^2\\,dx = \\frac{1}{3}$$',
+      '\\frac{a}{b}',
+      '\\frac{1}{2} + \\frac{3}{4}',
+      'x \\leq 5'
+    ].join('\n');
+    const res = await placeConvertedOutput(raw, 'latex', {
       x: 50,
       y: 80,
       w: 100,
@@ -237,6 +243,15 @@ describe('placeConvertedOutput', () => {
     expect(placed.type).toBe('note');
     expect(placed.x).toBe(50 + 100 + 48);
     expect(placed.y).toBe(80);
+    if (placed.type === 'note') {
+      const srcs = (placed.doc.content ?? []).map((node) => node.attrs?.src);
+      expect(srcs).toEqual([
+        '\\int_0^1 x^2\\,dx = \\frac{1}{3}',
+        '\\frac{a}{b}',
+        '\\frac{1}{2} + \\frac{3}{4}',
+        'x \\leq 5'
+      ]);
+    }
   });
 
   it('aborts without mutating board when board.id !== homeBoardId', async () => {
