@@ -26,8 +26,8 @@ All 10 requirements (`SYNC-01`–`SYNC-10`) and all 5 Phase 1 roadmap success cr
 | Rust unit tests | `cargo test --manifest-path "src-tauri/Cargo.toml"` | `18 passed; 0 failed; 0 ignored` (0.11s) | PASS |
 | TS Sync v2 unit & integration tests | `npx vitest run tests/unit/board/filename.test.ts tests/unit/board/tombstones.test.ts tests/unit/board/library-sync.test.ts tests/unit/board/autosave.test.ts tests/unit/board/sync.test.ts` | `5 test files passed, 50/50 tests passed` (2.05s) | PASS |
 | Type & Svelte diagnostics | `npm run check` (`svelte-check --tsconfig ./tsconfig.json`) | `0 errors and 0 warnings` | PASS |
-| Banned pattern audit (Rust) | `Select-String` on `src-tauri/src/*.rs` for `.lock().unwrap()`, `Access-Control-Allow-Origin`, `REDACTED_EMAIL` | Only test-only hits: `lib.rs:628` (poisoned mutex unit test) & `sync_server.rs:1059` (negative CORS assertion) | PASS |
-| Recursive secret/probe audit | `Get-ChildItem -Recurse` on `src/`, `src-tauri/src/`, `tests/` | Zero hits for `REDACTED_EMAIL`, `Access-Control-Allow-Origin: *`, `0.0.0.0:0`, `8.8.8.8` | PASS |
+| Banned pattern audit (Rust) | `Select-String` on `src-tauri/src/*.rs` for `.lock().unwrap()`, `Access-Control-Allow-Origin`, `<personal-email>` | Only test-only hits: `lib.rs:628` (poisoned mutex unit test) & `sync_server.rs:1059` (negative CORS assertion) | PASS |
+| Recursive secret/probe audit | `Get-ChildItem -Recurse` on `src/`, `src-tauri/src/`, `tests/` | Zero hits for `<personal-email>`, `Access-Control-Allow-Origin: *`, `0.0.0.0:0`, `8.8.8.8` | PASS |
 | `sync.ts` / `autosave.ts` audit | `Select-String` for `importBoards`, `newId`, `TBD`, `FIXME`, `XXX` | Zero hits | PASS |
 | Debt-marker audit (all Phase 1 files) | `Select-String` for `TBD`, `FIXME`, `XXX` | Zero hits | PASS |
 | `tauri.conf.json` version intact | `git diff 9234572 -- src-tauri/tauri.conf.json` | Empty diff (`"version": "0.1.2"`, untouched) | PASS |
@@ -62,7 +62,7 @@ All 10 requirements (`SYNC-01`–`SYNC-10`) and all 5 Phase 1 roadmap success cr
 - **`autosave_delete` records tombstone:** ✓ `src-tauri/src/lib.rs:403-411` calls `record_tombstone(&folder, &id, ts, Some("desktop".to_string()))`.
 - **`autosave_choose_folder` updates `sync_server` dir:** ✓ `src-tauri/src/lib.rs:372-373` updates both `ApprovedDir` and `sync_server::update_dir(&sync_state, &path)`.
 - **`tauri.conf.json` version untouched:** ✓ `"0.1.2"` unchanged vs commit `9234572`.
-- **Zero `REDACTED_EMAIL`:** ✓ zero matches across `src/`, `src-tauri/src/`, and `tests/`.
+- **Zero `<personal-email>`:** ✓ zero matches across `src/`, `src-tauri/src/`, and `tests/`.
 
 ## Minor Advisories (Non-Blocking)
 

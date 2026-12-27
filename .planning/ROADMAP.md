@@ -18,7 +18,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - **Optional / Separate Signing Track:** Phase 7 (7A zero-dep Study Lenses; 7B Native iPadOS Groundwork requiring macOS/Xcode/Apple signing)
 
 - [x] **Phase 1: Sync v2 Reliability, Security & Tauri Hardening** - Fix duplicate/resurrection sync bugs, lock down LAN HTTP auth/CORS/limits and Tauri IPC `ApprovedDir`, detect offline LAN IPs, and add Rust + TS round-trip tests.
-- [ ] **Phase 2: Security, Bundle Splitting, Version Hygiene & CI Expansion** - Replace regex SVG sanitization with `DOMPurify` inside modular `src/lib/ui/diagram/`, add explicit Tauri CSP, eliminate `[INEFFECTIVE_DYNAMIC_IMPORT]` warnings, switch SW precache to core-only, unify `APP_VERSION`, and expand CI with `cargo test`, Playwright E2E, and WebKit smoke checks.
+- [x] **Phase 2: Security, Bundle Splitting, Version Hygiene & CI Expansion** - Replace regex SVG sanitization with `DOMPurify` inside modular `src/lib/ui/diagram/`, add explicit Tauri CSP, eliminate `[INEFFECTIVE_DYNAMIC_IMPORT]` warnings, switch SW precache to core-only, unify `APP_VERSION`, and expand CI with `cargo test`, Playwright E2E, and WebKit smoke checks.
 - [ ] **Phase 3: Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish** - Decompose `Settings.svelte` and `input.ts`, fix plain-HTTP iPad clipboard calls, harden `webglcontextlost`/memory handling, and meet WCAG AA contrast and `44×44px` coarse-pointer targets.
 - [ ] **Phase 4: Community Plugin Ecosystem v1** - Validate plugin manifests strictly, isolate async setup and runtime errors, add enable/disable/remove/local-loader UI with trust warning, and update `docs/PLUGINS.md` plus 3 CI-checked starter templates.
 - [ ] **Phase 5: Performance Scaling, Lightweight Org & Print Export** - Add `SpatialGrid(256)` indexing, zoom-independent ink precision, LRU compiled-function eviction, backward-compatible optional pinning/tags, and light-paper vector PDF print export.
@@ -51,7 +51,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   2. Desktop Tauri runs with an explicit `Content-Security-Policy` (replacing `"csp": null`) compatible with MathLive, strict Mermaid, WebGL2, and LAN `http://` sync, and gracefully falls back to `speed.on = false` if dynamic code generation is blocked.
   3. Production builds emit zero `[INEFFECTIVE_DYNAMIC_IMPORT]` warnings, substantially shrink `dist/assets/index-*.js` via `src/lib/examples/shelves.ts` and `onBoardDeleted` callback registration, split optional heavy chunks (`three`, `mermaid`, `qrcode`) with a lowered `chunkSizeWarningLimit`, and precache core shell assets only (concurrency 4–6) with runtime caching for Mermaid and `three`.
   4. `APP_VERSION` derives from `package.json` via Vite `define`, and `.github/workflows/ci.yml` verifies strictly monotonic numeric `src-tauri/tauri.conf.json` versions alongside `cargo test`, Playwright E2E (`npm run e2e`), and a WebKit smoke check on pushes/PRs to `main` and release tags.
-**Plans**: TBD
+**Plans**: 3/3 complete (`02-01`, `02-02`, `02-03` — Verified PASS in `02-VERIFICATION.md`)
 
 ### Phase 3: Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish
 **Goal:** Decomposes `Settings.svelte` and `input.ts` into focused modules, fixes plain-HTTP iPad clipboard and WebGL/touch stability bugs, and elevates contrast, coarse-pointer tap targets, and modal keyboard navigation to WCAG AA / tablet standards.
@@ -127,7 +127,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 (Phase 7B
 | Phase | Plans Complete | Status | Completed |
 |-------|----------------|--------|-----------|
 | 1. Sync v2 Reliability, Security & Tauri Hardening | 3/3 | Complete | 2026-12-27 |
-| 2. Security, Bundle Splitting, Version Hygiene & CI Expansion | 0/TBD | Not started | - |
+| 2. Security, Bundle Splitting, Version Hygiene & CI Expansion | 3/3 | Complete | 2026-12-27 |
 | 3. Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish | 0/TBD | Not started | - |
 | 4. Community Plugin Ecosystem v1 | 0/TBD | Not started | - |
 | 5. Performance Scaling, Lightweight Org & Print Export | 0/TBD | Not started | - |
