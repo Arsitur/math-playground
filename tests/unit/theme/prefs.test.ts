@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { COLORS } from '../../../src/lib/board/types';
-import { DEFAULT_PREFS, parsePrefs, THEME_PRESETS } from '../../../src/lib/theme/prefs.svelte';
+import {
+  DEFAULT_HOLD_SHAPES,
+  DEFAULT_PREFS,
+  parsePrefs,
+  prefs,
+  THEME_PRESETS
+} from '../../../src/lib/theme/prefs.svelte';
 
 describe('preferences parsing and presets', () => {
   it('returns safe defaults on empty or corrupt JSON', () => {
@@ -51,5 +57,40 @@ describe('preferences parsing and presets', () => {
       expect(preset.paper).toMatch(/^#[0-9a-fA-F]{6}$/);
       expect(preset.accent).toMatch(/^#[0-9a-fA-F]{6}$/);
     }
+  });
+
+  it('sanitizes hold-to-shape settings and custom shortcuts', () => {
+    expect(DEFAULT_PREFS.holdToShape).toBe(true);
+    expect(DEFAULT_PREFS.holdShapes).toEqual(DEFAULT_HOLD_SHAPES);
+    expect(DEFAULT_PREFS.shortcuts).toEqual({});
+
+    const parsed = parsePrefs(
+      JSON.stringify({
+        holdToShape: false,
+        holdShapes: { wave: false, line: 'yes', bogus: false },
+        shortcuts: { 'tool.pen': '  Shift+P ', '': 'x', bad: 42 }
+      })
+    );
+    expect(parsed.holdToShape).toBe(false);
+    expect(parsed.holdShapes.wave).toBe(false);
+    expect(parsed.holdShapes.line).toBe(true);
+    expect(parsed.holdShapes.circle).toBe(true);
+    expect(parsed.shortcuts).toEqual({ 'tool.pen': 'shift+p' });
+  });
+
+  it('updates hold shapes and shortcut helpers', () => {
+    prefs.resetAll();
+    const initialWave = prefs.holdShapes.wave;
+    prefs.toggleHoldShape('wave');
+    expect(prefs.holdShapes.wave).toBe(!initialWave);
+    prefs.setShortcut('tool.pen', '  Alt+P ');
+    expect(prefs.shortcuts['tool.pen']).toBe('alt+p');
+    prefs.setShortcut('tool.eraser', 'x');
+    prefs.resetShortcut('tool.pen');
+    expect(prefs.shortcuts['tool.pen']).toBeUndefined();
+    expect(prefs.shortcuts['tool.eraser']).toBe('x');
+    prefs.resetAllShortcuts();
+    expect(prefs.shortcuts).toEqual({});
+    prefs.resetAll();
   });
 });

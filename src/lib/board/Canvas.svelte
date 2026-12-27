@@ -12,6 +12,7 @@ Of something much larger than the screen only the part around the screen is pain
 <script lang="ts">
   import { untrack } from 'svelte';
   import { devicePixelRatio } from 'svelte/reactivity/window';
+  import { isIPad } from '../ui/keys';
   import { board } from './current.svelte';
   import type { Box } from './types';
 
@@ -22,7 +23,8 @@ Of something much larger than the screen only the part around the screen is pain
   let { box, paint }: Props = $props();
 
   /** More pixels than this are slow everywhere, and an iPad refuses twice as many. */
-  const MOST = 8e6;
+  const IPAD = isIPad();
+  const MOST = IPAD ? 4e6 : 8e6;
   const LONGEST = 8000;
   /** Finer than this, nobody sees a difference. */
   const SHARPEST = 3;
@@ -64,7 +66,7 @@ Of something much larger than the screen only the part around the screen is pain
   $effect(() => {
     const [x, y, wide, high] = place.split(',').map(Number);
     // the screen itself can still be too much for one canvas
-    const most = Math.sqrt((1.6 * MOST) / (wide * high));
+    const most = Math.sqrt((IPAD ? MOST : 1.6 * MOST) / (wide * high));
     const fine = Math.min(scale, most, LONGEST / Math.max(wide, high));
     const width = Math.max(1, Math.round(wide * fine));
     const height = Math.max(1, Math.round(high * fine));

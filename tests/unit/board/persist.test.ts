@@ -316,7 +316,7 @@ describe('when saving fails', () => {
     browser.vault.broken = new DOMException('full', 'QuotaExceededError');
     board.add(rect(0, 0));
     await settle(400);
-    expect(keeper.problem).toMatch(/no room left/);
+    expect(keeper.problem).toMatch(/storage is full/);
   });
 });
 

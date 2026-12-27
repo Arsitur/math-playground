@@ -117,11 +117,19 @@ describe('what is not a shape', () => {
     ['a dot', at(5, 5)],
     ['a dot held still', Array.from({ length: 30 }, () => ({ x: 5, y: 5 }))],
     ['a tick', at(0, 60, 30, 100, 110, 0)],
-    ['a wave', Array.from({ length: 80 }, (_, i) => ({ x: i * 5, y: Math.sin(i / 6) * 50 }))],
     ['a spiral', Array.from({ length: 200 }, (_, i) => ({ x: Math.cos(i / 10) * i, y: Math.sin(i / 10) * i }))],
-    ['a half circle', ring(100, 100, 0, 0.5)],
-    ['an S', Array.from({ length: 90 }, (_, i) => ({ x: Math.sin(i / 14) * 60, y: i * 3 }))]
+    ['a half circle', ring(100, 100, 0, 0.5)]
   ] as [string, Point[]][])('stays as it was drawn: %s', (_, path) => {
     expect(recognize(path.length > 2 && path.length < 10 ? drawn(path, 2) : path)).toBeNull();
+  });
+
+  it('turns a sine wave into a wave when enabled, and leaves it raw when disabled', () => {
+    const wave = Array.from({ length: 80 }, (_, i) => ({ x: i * 5, y: Math.sin(i / 6) * 50 }));
+    expect(recognize(wave)?.shape).toBe('wave');
+    expect(recognize(wave, new Set(['line', 'circle', 'ellipse', 'rectangle', 'triangle']))).toBeNull();
+
+    const verticalWave = Array.from({ length: 90 }, (_, i) => ({ x: Math.sin(i / 14) * 60, y: i * 3 }));
+    expect(recognize(verticalWave)?.shape).toBe('wave');
+    expect(recognize(verticalWave, new Set(['line', 'circle', 'ellipse', 'rectangle', 'triangle']))).toBeNull();
   });
 });

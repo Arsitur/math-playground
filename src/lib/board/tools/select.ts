@@ -370,12 +370,23 @@ export class SelectTool implements Tool {
     const names = handlesOf(objects);
     const box = names.length > 0 ? boundsOf(objects) : null;
     if (!box) return null;
-    const s = frameOf(board.camera.boxToScreen(box), objects);
+    const raw = board.camera.boxToScreen(box);
+    const s = frameOf(raw, objects);
     const radius = kind === 'mouse' ? 8 : kind === 'pen' ? 12 : 22;
     const line = names[0] === 'a' ? objects[0] : undefined;
+    const small = !line && Math.min(s.w, s.h) < 48;
+    const inside =
+      screen.x >= raw.x &&
+      screen.x <= raw.x + raw.w &&
+      screen.y >= raw.y &&
+      screen.y <= raw.y + raw.h;
+    if (small && inside) return null;
     let best: HandleName | null = null;
     let closest = Infinity;
     for (const name of names) {
+      // Skip side handles on short axes so dragging tiny objects never accidentally resizes them.
+      if (!line && (name === 'n' || name === 's') && s.w < 44) continue;
+      if (!line && (name === 'e' || name === 'w') && s.h < 44) continue;
       const at = line ? board.camera.toScreen(handlePoint(box, name, line)) : handlePoint(s, name);
       const d = this.#toHandle(screen, at, name, s);
       if (d > radius || d >= closest) continue;

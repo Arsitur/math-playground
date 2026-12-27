@@ -23,8 +23,40 @@ exists. Escape, a click outside and the close button all call `onclose`.
   }
   let { title, width = 420, bare = false, onclose, children, actions }: Props = $props();
 
+  const FOCUSABLE =
+    'a[href], area[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]';
+
   let dialog: HTMLDialogElement;
   let pressedOutside = false;
+
+  /** Keeps Tab / Shift+Tab cycling through visible focusable controls inside this dialog. */
+  function trapFocus(e: KeyboardEvent) {
+    if (e.key !== 'Tab') return;
+    if (e.target instanceof Element && e.target.closest('dialog[open]') !== dialog) return;
+    const items = Array.from(dialog.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+      (el) =>
+        !el.closest('[hidden], [inert]') &&
+        getComputedStyle(el).visibility !== 'hidden' &&
+        (el.getClientRects().length > 0 || el.offsetParent !== null)
+    );
+    if (items.length === 0) {
+      e.preventDefault();
+      dialog.focus();
+      return;
+    }
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey) {
+      if (active === first || active === dialog || !dialog.contains(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || active === dialog || !dialog.contains(active)) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
 
   /** Stays above a keyboard on the screen, which Safari lays over the page. */
   function fit() {
@@ -37,6 +69,8 @@ exists. Escape, a click outside and the close button all call `onclose`.
   }
 
   onMount(() => {
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     dialog.showModal();
     // it would pick the close button, which looks as if closing were the thing to do
     if (!dialog.querySelector('[autofocus]')) dialog.focus();
@@ -47,6 +81,9 @@ exists. Escape, a click outside and the close button all call `onclose`.
       window.visualViewport?.removeEventListener('resize', fit);
       gone();
       dialog.close();
+      if (previouslyFocused?.isConnected) {
+        previouslyFocused.focus({ preventScroll: true });
+      }
     };
   });
 
@@ -59,6 +96,7 @@ exists. Escape, a click outside and the close button all call `onclose`.
   tabindex="-1"
   aria-label={title}
   style:width="min({width}px, calc(100vw - 32px))"
+  onkeydown={trapFocus}
   oncancel={(e) => {
     e.preventDefault();
     onclose();

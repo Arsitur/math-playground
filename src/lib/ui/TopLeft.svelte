@@ -365,5 +365,12 @@
       font-size: 15px;
       line-height: 44px;
     }
+
+    .save-copy,
+    .failed,
+    .sync-pill {
+      min-height: 44px;
+      min-width: 44px;
+    }
   }
 </style>

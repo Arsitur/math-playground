@@ -1,8 +1,18 @@
 import type { Desk } from './desk';
 import { isIPad } from '../ui/keys';
-import { ZOOM_MAX, ZOOM_MIN } from './camera.svelte';
 import { Cell } from './cell';
 import { clamp, distance } from './geometry';
+import {
+  createContact,
+  dropPalms,
+  isPalmContact,
+  kindOf,
+  liveFingers,
+  purgeStaleContacts,
+  type Contact
+} from './input/contacts';
+import { ClickTracker, LONG, PinchState, TAP } from './input/gestures';
+import { FlickSwing, WheelGlide } from './input/inertia';
 import type { Toolbox } from './tools';
 import {
   NOTHING,
@@ -26,43 +36,6 @@ const ALL_FINGERS = '[data-fingers="all"]';
 
 const PENCIL_KEY = 'math-playground:pencil';
 
-/** Two clicks this close in time are a double click (ms). */
-const DOUBLE = 380;
-/** A finger held still this long opens the menu (ms). */
-const LONG = 500;
-/** Fingers that come and go within this time are a tap (ms). */
-const TAP = 280;
-/** Touches this soon after the pencil are the hand that holds it (ms). */
-const PALM = 160;
-/** Contacts larger than this are not a fingertip, in CSS pixels. */
-const FAT = 58;
-
-type Role =
-  /** Drives the active tool. */
-  | 'tool'
-  | 'pan'
-  /** One of the two fingers of a pinch. */
-  | 'pinch'
-  /** On something inside an object that deals with it, unless a second finger joins. */
-  | 'theirs'
-  /** A palm, or a finger that has already done its work. */
-  | 'ignored';
-
-interface Contact {
-  id: number;
-  kind: PointerKind;
-  role: Role;
-  start: Point;
-  now: Point;
-  since: number;
-  /** Went further than a tap would. */
-  moved: boolean;
-  /** What it came down on. */
-  target: EventTarget | null;
-  /** Ignored palm contact so it never blocks two-finger undo / pinch. */
-  palm?: boolean;
-}
-
 export interface InputHooks {
   /** Right click or long press. */
   menu(at: Point, on: Under): void;
@@ -85,7 +58,10 @@ export class Input {
   /** Moves that have not been passed on yet. */
   #waiting: { event: PointerEvent; samples: Sample[]; ahead: Point[] } | null = null;
   #down: { on: Under; clicks: number } = { on: NOTHING, clicks: 1 };
-  #lastClick = { at: { x: 0, y: 0 }, time: -Infinity, clicks: 0, kind: 'mouse' as PointerKind };
+  readonly #clicks = new ClickTracker();
+  readonly #pinch = new PinchState();
+  readonly #glide: WheelGlide;
+  readonly #flick: FlickSwing;
   #long: ReturnType<typeof setTimeout> | undefined;
 
   /** A pencil has been used on this device: from then on fingers do not draw. */
@@ -93,22 +69,12 @@ export class Input {
   #pencilAt = -Infinity;
   /** The fingers that are part of one touch, for taps. */
   #touch = { most: 0, since: 0, moved: false };
-  #pinch: { ids: [number, number]; apart: number; under: Point; z: number; far: boolean } | null =
-    null;
-  /** A finger of the pinch has moved, and the camera has not followed yet. */
-  #pinched = false;
   readonly #space = new Cell(false);
   /** Something in an object is being told that its finger is gone. */
   #calling = false;
   /** Where the mouse is over the board, or null when it is somewhere else. */
   #mouse: Point | null = null;
-
-  /** Movement still owed to the camera by a wheel that turns in coarse steps. */
-  #owed = { x: 0, y: 0, zoom: 0, at: { x: 0, y: 0 } };
-  #gliding = false;
-  /** Recent positions of a panning finger, for letting go with a swing. */
-  #trail: { at: Point; time: number }[] = [];
-  #swing = 0;
+  #pinchFrom = 1;
 
   readonly #stop = new AbortController();
 
@@ -123,6 +89,18 @@ export class Input {
     } catch {
       this.#pencil = isIPad();
     }
+    this.#glide = new WheelGlide({
+      flights: () => this.desk.board.camera.flights,
+      apply: (dx, dy, dzoom, at) => {
+        const { camera } = this.desk.board;
+        if (dx || dy) camera.panBy(dx, dy);
+        if (dzoom) camera.zoomTo(camera.z * Math.exp(dzoom), at);
+      }
+    });
+    this.#flick = new FlickSwing({
+      panBy: (dx, dy) => this.desk.board.camera.panBy(dx, dy)
+    });
+
     const { signal } = this.#stop;
     const on = <K extends keyof HTMLElementEventMap>(
       type: K,
@@ -134,7 +112,10 @@ export class Input {
     on('pointermove', (e) => this.#moveOn(e));
     on('pointerup', (e) => this.#lift(e, false));
     on('pointercancel', (e) => {
-      if (!this.#calling) this.#lift(e, true);
+      if (!this.#calling) {
+        this.#lift(e, true);
+        this.#purgeStale(timeOf(e));
+      }
     });
     on('pointerleave', (e) => {
       this.#mouse = null;
@@ -162,6 +143,13 @@ export class Input {
     window.addEventListener('keydown', (e) => this.#key(e, true), { signal });
     window.addEventListener('keyup', (e) => this.#key(e, false), { signal });
     window.addEventListener('blur', () => this.#letGo(), { signal });
+    document.addEventListener(
+      'visibilitychange',
+      () => {
+        if (document.hidden) this.#letGo();
+      },
+      { signal }
+    );
   }
 
   destroy(): void {
@@ -207,27 +195,29 @@ export class Input {
   // ——— pressing ———
 
   #press(e: PointerEvent): void {
-    this.#swing++;
+    this.#flick.cancel();
     const kind = kindOf(e);
     const at = this.#point(e);
     const path = e.composedPath();
     const on = underOf(path);
     const now = timeOf(e);
+    this.#purgeStale(now);
 
     // the right button opens the menu, and the ones at the side belong to the browser
     if (kind === 'mouse' && e.button > 1) return;
     const pans = e.button === 1 || (kind === 'mouse' && this.pans) || this.desk.board.still;
     if (matches(path, BODY) && this.#isInside(on)) this.desk.board.leave();
     if (!pans && this.#handsOff(path, on)) {
-      this.#lastClick.time = -Infinity;
+      this.#clicks.reset();
       if (kind !== 'touch' || matches(path, ALL_FINGERS) || this.#isPalm(e, now)) return;
-      const fingers = this.#fingers();
-      this.#contacts.set(e.pointerId, contact(e, kind, 'theirs', at, now));
+      const fingers = liveFingers(this.#contacts);
+      const c = createContact(e, kind, 'theirs', at, now);
+      this.#contacts.set(e.pointerId, c);
       if (fingers.length === 0) this.#touch = { most: 1, since: now, moved: true };
-      else if (fingers.length === 1) {
+      else if (fingers.length === 1 && !this.#pinch.inCooldown(now)) {
         // what is under the second finger never hears of it
         e.stopPropagation();
-        this.#startPinch(fingers[0], this.#contacts.get(e.pointerId)!);
+        this.#startPinch(fingers[0], c);
       }
       return;
     }
@@ -238,9 +228,10 @@ export class Input {
       this.#dropPalms(now);
     }
     if (kind === 'touch' && this.#isPalm(e, now)) {
-      const palm = contact(e, kind, 'ignored', at, now);
+      const palm = createContact(e, kind, 'ignored', at, now);
       palm.palm = true;
       this.#contacts.set(e.pointerId, palm);
+      this.#pinch.notePalm(now);
       return;
     }
 
@@ -254,18 +245,18 @@ export class Input {
     const typing = document.activeElement;
     if (typing instanceof HTMLElement && typing !== document.body) typing.blur();
 
-    const c = contact(e, kind, 'ignored', at, now);
+    const c = createContact(e, kind, 'ignored', at, now);
     this.#contacts.set(e.pointerId, c);
     if (kind === 'touch') {
-      const fingers = this.#fingers();
+      const fingers = liveFingers(this.#contacts);
       if (fingers.length === 1) this.#touch = { most: 1, since: now, moved: false };
       this.#touch.most = Math.max(this.#touch.most, fingers.length);
       if (fingers.length === 2) {
-        this.#startPinch(fingers[0], fingers[1]);
+        if (!this.#pinch.inCooldown(now)) this.#startPinch(fingers[0], fingers[1]);
         return;
       }
       if (fingers.length > 2) {
-        this.#pinch = null;
+        this.#pinch.clear();
         for (const f of fingers) f.role = 'ignored';
         return;
       }
@@ -281,10 +272,10 @@ export class Input {
       const erase = kind === 'pen' && drawing && (e.button === 5 || (e.buttons & 34) !== 0);
       this.#tool = this.tools.get(erase ? 'eraser' : board.tool);
       this.#latest = e;
-      this.#down = { on, clicks: this.#countClick(at, kind, now) };
+      this.#down = { on, clicks: this.#clicks.count(at, kind, now) };
       this.#tool.down(this.#pressOf(e, [this.#sample(e)], []));
     }
-    if (c.role === 'pan') this.#trail = [{ at, time: now }];
+    if (c.role === 'pan') this.#flick.reset(at, now);
     clearTimeout(this.#long);
     const holds = kind === 'touch' || (kind === 'pen' && this.desk.board.tool === 'select');
     if (holds && !this.desk.board.still) {
@@ -314,25 +305,20 @@ export class Input {
     });
   }
 
-  #countClick(at: Point, kind: PointerKind, now: number): number {
-    const last = this.#lastClick;
-    const near = distance(at, last.at) < (kind === 'mouse' ? 6 : 26);
-    const again = now - last.time < DOUBLE && near && kind === last.kind;
-    return again ? last.clicks + 1 : 1;
-  }
-
   // ——— moving ———
 
   #moveOn(e: PointerEvent): void {
     const at = this.#point(e);
+    const now = timeOf(e);
     if (e.pointerType === 'mouse') this.#mouse = at;
     const c = this.#contacts.get(e.pointerId);
     if (!c) {
-      if (kindOf(e) === 'pen') this.#pencilAt = timeOf(e);
+      if (kindOf(e) === 'pen') this.#pencilAt = now;
       if (e.buttons === 0 && this.#contacts.size === 0) this.#hover(at, e);
       return;
     }
-    if (c.kind === 'pen') this.#pencilAt = timeOf(e);
+    c.seen = now;
+    if (c.kind === 'pen') this.#pencilAt = now;
     const before = c.now;
     c.now = at;
     if (!c.moved && distance(at, c.start) > Math.max(slopOf(c.kind), 6)) {
@@ -345,13 +331,14 @@ export class Input {
       if (c.kind === 'touch' && !c.moved) c.now = before;
       else {
         this.desk.board.camera.panBy(at.x - before.x, at.y - before.y);
-        this.#trail.push({ at, time: timeOf(e) });
-        if (this.#trail.length > 8) this.#trail.shift();
+        this.#flick.push(at, now);
       }
     } else if (c.role === 'pinch') {
-      if (c.moved || this.#pinchMoved()) this.#beginPinch();
+      if (c.moved || this.#pinch.moved(this.#contacts)) {
+        this.#pinch.begin(this.#contacts, this.desk.board.camera);
+      }
       // the two fingers are heard one after the other, but only make sense together
-      this.#pinched = true;
+      this.#pinch.markDirty();
       this.desk.ask();
     } else if (c.role === 'tool' && this.#tool) {
       this.#latest = e;
@@ -372,7 +359,7 @@ export class Input {
    * every frame.
    */
   pass(): void {
-    this.#movePinch();
+    this.#pinch.apply(this.#contacts, this.desk.board.camera);
     const waiting = this.#waiting;
     this.#waiting = null;
     if (!waiting || !this.#tool) return;
@@ -398,7 +385,7 @@ export class Input {
     // a pointer that was taken away does not say where it was
     if (!cancelled) c.now = this.#point(e);
     // as long as both fingers are there to be asked
-    this.#movePinch();
+    this.#pinch.apply(this.#contacts, this.desk.board.camera);
     this.#contacts.delete(e.pointerId);
     clearTimeout(this.#long);
     if (c.kind === 'pen') this.#pencilAt = now;
@@ -410,20 +397,19 @@ export class Input {
       else {
         this.pass();
         const { clicks } = this.#down;
-        const click = !c.moved;
-        this.#lastClick = { at: c.now, time: click ? now : -Infinity, clicks, kind: c.kind };
+        this.#clicks.record(c.now, c.kind, clicks, now, !c.moved);
         const tool = this.#tool;
         this.#tool = null;
         tool.up(this.#pressOf(e, [this.#sample(e)], []));
       }
     } else if (c.role === 'pan') {
-      if (c.kind === 'touch') this.#letSwing(now);
+      if (c.kind === 'touch') this.#flick.release(now);
       const alone = c.kind !== 'touch' || this.#touch.most === 1;
       const isTap = !cancelled && !c.moved && alone && e.button === 0 && now - c.since < LONG;
       if (isTap && this.desk.board.still) this.hooks.tap(c.now, underOf(e.composedPath()), c.kind);
     } else if (c.role === 'pinch') this.#endPinch(now);
 
-    if (c.kind === 'touch' && this.#fingers().length === 0) {
+    if (c.kind === 'touch' && liveFingers(this.#contacts).length === 0) {
       const { most, since, moved } = this.#touch;
       if (!cancelled && !moved && now - since < TAP && most > 1) {
         if (most === 2) this.hooks.undo();
@@ -440,9 +426,9 @@ export class Input {
     const { board } = this.desk;
     if (board.tool !== 'select' || board.still || now - c.since > LONG) return;
     const tool = this.tools.get('select');
-    const clicks = this.#countClick(c.now, c.kind, now);
+    const clicks = this.#clicks.count(c.now, c.kind, now);
     this.#down = { on: underOf(e.composedPath()), clicks };
-    this.#lastClick = { at: c.now, time: now, clicks, kind: c.kind };
+    this.#clicks.record(c.now, c.kind, clicks, now, true);
     const press = this.#pressOf(e, [this.#sample(e)], []);
     tool.down(press);
     tool.up(press);
@@ -463,20 +449,30 @@ export class Input {
     if (tool && this.#latest) tool.up(this.#pressOf(this.#latest, [], []));
   }
 
-  /** The window lost the pointer. What was being done ends here, and stays. */
+  /** The window lost the pointer or went hidden. What was being done ends here, and stays. */
   #letGo(): void {
     clearTimeout(this.#long);
     this.#space.set(false);
     this.#endTool();
     this.#contacts.clear();
-    this.#pinch = null;
+    this.#pinch.clear();
+    this.#glide.reset();
+    this.#flick.cancel();
+    this.#flick.reset();
     this.#showCursor();
+  }
+
+  #purgeStale(now: number): void {
+    const removed = purgeStaleContacts(this.#contacts, now);
+    if (removed.length > 0 && liveFingers(this.#contacts).length < 2) {
+      this.#pinch.clear();
+    }
   }
 
   // ——— long press ———
 
   #holdOn(c: Contact, on: Under): void {
-    if (c.moved || !this.#contacts.has(c.id) || this.#fingers().length > 1) return;
+    if (c.moved || !this.#contacts.has(c.id) || liveFingers(this.#contacts).length > 1) return;
     const { board } = this.desk;
     if (c.kind === 'touch' && board.tool !== 'select' && board.tool !== 'hand' && !this.#pencil) return;
     if (this.#tool) this.#cancelTool();
@@ -499,49 +495,21 @@ export class Input {
   }
 
   #isPalm(e: PointerEvent, now: number): boolean {
-    if (!this.#pencil) return false;
-    const writing = [...this.#contacts.values()].some((c) => c.kind === 'pen');
-    return writing || now - this.#pencilAt < PALM || Math.max(e.width, e.height) > FAT;
+    return isPalmContact(this.#contacts, e, now, this.#pencil, this.#pencilAt);
   }
 
   /** The hand lands a moment before the pencil. What it did in that moment is taken back. */
   #dropPalms(now: number): void {
-    let recent = false;
-    for (const c of this.#contacts.values()) {
-      if (c.kind !== 'touch') continue;
-      if (now - c.since < PALM && c.role !== 'ignored') recent = true;
-      if (c.role === 'tool') this.#cancelTool();
-      c.role = 'ignored';
-      c.palm = true;
-    }
-    if (recent && this.#trail.length > 0) {
-      const from = this.#trail[0].at;
-      const to = this.#trail[this.#trail.length - 1].at;
-      this.desk.board.camera.panBy(from.x - to.x, from.y - to.y);
-    }
-    this.#trail = [];
-    this.#pinch = null;
+    const recent = dropPalms(this.#contacts, now, () => this.#cancelTool());
+    if (recent) this.#flick.undoTrail();
+    else this.#flick.reset();
+    this.#pinch.notePalm(now);
+    this.#pinch.clear();
     this.#touch.moved = true;
     clearTimeout(this.#long);
   }
 
   // ——— two fingers ———
-
-  #fingers(): Contact[] {
-    return [...this.#contacts.values()].filter((c) => c.kind === 'touch' && !c.palm);
-  }
-
-  #pinchMoved(): boolean {
-    const pinch = this.#pinch;
-    if (!pinch || pinch.far) return false;
-    const [a, b] = pinch.ids.map((id) => this.#contacts.get(id));
-    if (!a || !b) return false;
-    return (
-      Math.abs(distance(a.now, b.now) - pinch.apart) > 4 ||
-      distance(a.now, a.start) > 4 ||
-      distance(b.now, b.start) > 4
-    );
-  }
 
   #startPinch(a: Contact, b: Contact): void {
     clearTimeout(this.#long);
@@ -553,17 +521,7 @@ export class Input {
     for (const c of [a, b]) if (c.role === 'theirs') this.#callOff(c);
     // the first finger may have begun something before the second came down
     if (this.#tool) this.#cancelTool();
-    a.role = 'pinch';
-    b.role = 'pinch';
-    this.#pinched = false;
-    const middle = between(a.now, b.now);
-    this.#pinch = {
-      ids: [a.id, b.id],
-      apart: Math.max(distance(a.now, b.now), 1),
-      under: this.desk.board.camera.toBoard(middle),
-      z: this.desk.board.camera.z,
-      far: false
-    };
+    this.#pinch.start(a, b, this.desk.board.camera);
     this.#showCursor();
   }
 
@@ -575,40 +533,14 @@ export class Input {
     this.#calling = false;
   }
 
-  /**
-   * It is clear now that this is no two-finger tap. What counts is where the fingers are at this
-   * very moment: the next frame may be a long time away.
-   */
-  #beginPinch(): void {
-    const pinch = this.#pinch;
-    if (!pinch || pinch.far) return;
-    const [a, b] = pinch.ids.map((id) => this.#contacts.get(id));
-    if (!a || !b) return;
-    pinch.far = true;
-    pinch.apart = Math.max(distance(a.now, b.now), 1);
-    pinch.under = this.desk.board.camera.toBoard(between(a.now, b.now));
-  }
-
-  #movePinch(): void {
-    const pinch = this.#pinch;
-    if (!pinch?.far || !this.#pinched) return;
-    this.#pinched = false;
-    const [a, b] = pinch.ids.map((id) => this.#contacts.get(id));
-    if (!a || !b) return;
-    const { camera } = this.desk.board;
-    const middle = between(a.now, b.now);
-    const z = clamp((pinch.z * distance(a.now, b.now)) / pinch.apart, ZOOM_MIN, ZOOM_MAX);
-    camera.set({ x: pinch.under.x - middle.x / z, y: pinch.under.y - middle.y / z, z });
-  }
-
   #endPinch(now: number): void {
-    this.#pinch = null;
-    const [left] = this.#fingers().filter((c) => c.role === 'pinch');
+    this.#pinch.clear();
+    const [left] = liveFingers(this.#contacts).filter((c) => c.role === 'pinch');
     if (!left) return;
     // the finger that stays goes on moving the paper from where it is
     left.role = 'pan';
     left.moved = true;
-    this.#trail = [{ at: left.now, time: now }];
+    this.#flick.reset(left.now, now);
   }
 
   /** A trackpad pinch in Safari on a Mac. On an iPad the fingers have already done it. */
@@ -621,7 +553,6 @@ export class Input {
       camera.zoomTo(this.#pinchFrom * e.scale, this.#pointAt(e.clientX, e.clientY));
     }
   }
-  #pinchFrom = 1;
 
   // ——— the wheel ———
 
@@ -629,7 +560,7 @@ export class Input {
     // an object that is being worked on from inside may have used it for its own view
     if (e.defaultPrevented) return;
     e.preventDefault();
-    this.#swing++;
+    this.#flick.cancel();
     const { camera } = this.desk.board;
     const unit = e.deltaMode === 1 ? 16 : e.deltaMode === 2 ? camera.screen.h : 1;
     let dx = e.deltaX * unit;
@@ -638,74 +569,13 @@ export class Input {
     // a mouse wheel turns in steps, a trackpad flows
     const coarse = e.deltaMode !== 0 || (Math.abs(dy) >= 60 && dx === 0) || Math.abs(dx) >= 60;
     if (e.ctrlKey || e.metaKey) {
-      if (coarse) {
-        this.#owed.zoom -= clamp(dy, -140, 140) * 0.0022;
-        this.#owed.at = at;
-        this.#glide();
-      } else camera.zoomTo(camera.z * Math.exp(-dy * 0.01), at);
+      if (coarse) this.#glide.addZoom(-clamp(dy, -140, 140) * 0.0022, at);
+      else camera.zoomTo(camera.z * Math.exp(-dy * 0.01), at);
       return;
     }
     if (e.shiftKey && dx === 0) [dx, dy] = [dy, 0];
-    if (coarse) {
-      this.#owed.x -= dx;
-      this.#owed.y -= dy;
-      this.#glide();
-    } else camera.panBy(-dx, -dy);
-  }
-
-  /** Pays out what is owed over a few frames instead of all at once. */
-  #glide(): void {
-    if (this.#gliding) return;
-    this.#gliding = true;
-    const { flights } = this.desk.board.camera;
-    const step = () => {
-      const { camera } = this.desk.board;
-      const owed = this.#owed;
-      if (camera.flights !== flights) {
-        // a shortcut or a button took the camera somewhere else meanwhile
-        this.#gliding = false;
-        this.#owed = { x: 0, y: 0, zoom: 0, at: owed.at };
-        return;
-      }
-      const part = 0.32;
-      const [x, y, zoom] = [owed.x * part, owed.y * part, owed.zoom * part];
-      owed.x -= x;
-      owed.y -= y;
-      owed.zoom -= zoom;
-      if (x || y) camera.panBy(x, y);
-      if (zoom) camera.zoomTo(camera.z * Math.exp(zoom), owed.at);
-      if (Math.abs(owed.x) + Math.abs(owed.y) < 0.5 && Math.abs(owed.zoom) < 0.002) {
-        this.#gliding = false;
-        this.#owed = { x: 0, y: 0, zoom: 0, at: owed.at };
-      } else requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
-  }
-
-  /** The paper keeps moving for a moment after a quick flick. */
-  #letSwing(now: number): void {
-    const trail = this.#trail.filter((t) => now - t.time < 90);
-    this.#trail = [];
-    if (trail.length < 2) return;
-    const a = trail[0];
-    const b = trail[trail.length - 1];
-    const time = Math.max(b.time - a.time, 8);
-    let vx = (b.at.x - a.at.x) / time;
-    let vy = (b.at.y - a.at.y) / time;
-    if (Math.hypot(vx, vy) < 0.25) return;
-    const swing = ++this.#swing;
-    let last = now;
-    const step = (time: number) => {
-      if (swing !== this.#swing) return;
-      const dt = clamp(time - last, 1, 40);
-      last = time;
-      this.desk.board.camera.panBy(vx * dt, vy * dt);
-      const slower = Math.exp(-dt / 260);
-      vx *= slower;
-      vy *= slower;
-      if (Math.hypot(vx, vy) > 0.02) requestAnimationFrame(step);
-    };
-    requestAnimationFrame(step);
+    if (coarse) this.#glide.addPan(-dx, -dy);
+    else camera.panBy(-dx, -dy);
   }
 
   // ——— the space bar ———
@@ -780,9 +650,6 @@ interface SafariGesture extends UIEvent {
   clientY: number;
 }
 
-const kindOf = (e: PointerEvent): PointerKind =>
-  e.pointerType === 'pen' ? 'pen' : e.pointerType === 'touch' ? 'touch' : 'mouse';
-
 /**
  * When something has happened. A busy page hears of it a while later, and then two quick clicks are
  * still a double click, and two slow ones that come at once are none.
@@ -792,16 +659,6 @@ function timeOf(e: Event): number {
   return e.timeStamp > 0 && e.timeStamp < now ? e.timeStamp : now;
 }
 
-const between = (a: Point, b: Point): Point => ({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 });
-
 /** Whether anything on the way of an event is one of these. */
 const matches = (path: readonly EventTarget[], selector: string): boolean =>
   path.some((e) => e instanceof Element && e.matches(selector));
-
-const contact = (
-  { pointerId: id, target }: PointerEvent,
-  kind: PointerKind,
-  role: Role,
-  at: Point,
-  since: number
-): Contact => ({ id, kind, role, start: at, now: at, since, moved: false, target });

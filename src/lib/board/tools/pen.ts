@@ -1,4 +1,5 @@
 import { InkBuilder, inkFrom, type FreshInk } from '../../objects/ink/builder';
+import { HOLD_SHAPE_KINDS, prefs } from '../../theme/prefs.svelte';
 import { dotCursor, tipCursor } from '../cursors';
 import type { Desk } from '../desk';
 import { boxBetween, distance } from '../geometry';
@@ -12,6 +13,9 @@ const HOLD = 500;
 /** Moving less than this counts as holding still, in CSS pixels. */
 const STILL = 3.5;
 
+/** How long the subtle "no shape recognized" ring remains visible (ms). */
+const MISSED_MS = 480;
+
 /** The pen and the marker. */
 export class PenTool implements Tool {
   #stroke: InkBuilder | null = null;
@@ -20,6 +24,8 @@ export class PenTool implements Tool {
   #rest: Point = { x: 0, y: 0 };
   /** The clean shape, once there is one, and where the pointer was when it appeared. */
   #clean: { shape: Clean; held: Point } | null = null;
+  /** Fading cue when hold-to-shape fires on a long stroke with no match. */
+  #missed: { at: Point; until: number } | null = null;
   #hover: Point | null = null;
 
   constructor(
@@ -46,6 +52,7 @@ export class PenTool implements Tool {
       1 / board.camera.z
     );
     this.#clean = null;
+    this.#missed = null;
     this.#hover = null;
     this.#rest = p.screen;
     this.#add(p);
@@ -60,6 +67,7 @@ export class PenTool implements Tool {
     }
     if (distance(p.screen, this.#rest) > STILL) {
       this.#rest = p.screen;
+      this.#missed = null;
       this.#wait();
     }
     this.#add(p);
@@ -77,6 +85,7 @@ export class PenTool implements Tool {
   }
 
   cancel(): void {
+    this.#missed = null;
     this.#stop();
     this.desk.draw(null);
   }
@@ -113,10 +122,12 @@ export class PenTool implements Tool {
 
   #wait(): void {
     clearTimeout(this.#timer);
+    if (!prefs.holdToShape) return;
     this.#timer = setTimeout(() => this.#tidy(), HOLD);
   }
 
   #tidy(): void {
+    if (!prefs.holdToShape) return;
     const stroke = this.#stroke;
     if (!stroke) return;
     const flat = stroke.points();
@@ -124,8 +135,19 @@ export class PenTool implements Tool {
     // judged as it looks on screen, so that it works the same at every zoom
     const z = 1 / stroke.unit;
     for (let i = 0; i < flat.length; i += 3) path.push({ x: flat[i] * z, y: flat[i + 1] * z });
-    const shape = recognize(path);
-    if (!shape) return;
+    const allowed = new Set<Clean['shape']>(HOLD_SHAPE_KINDS.filter((k) => prefs.holdShapes[k]));
+    if (allowed.size === 0) return;
+    const shape = recognize(path, allowed);
+    if (!shape) {
+      let long = 0;
+      for (let i = 1; i < path.length; i++) long += distance(path[i - 1], path[i]);
+      if (long >= 24) {
+        this.#missed = { at: { ...this.#rest }, until: performance.now() + MISSED_MS };
+        this.desk.ask();
+      }
+      return;
+    }
+    this.#missed = null;
     shape.points = shape.points.map((p) => ({ x: p.x / z, y: p.y / z }));
     this.#clean = { shape, held: { x: flat[flat.length - 3], y: flat[flat.length - 2] } };
     navigator.vibrate?.(8);
@@ -151,6 +173,34 @@ export class PenTool implements Tool {
   }
 
   paint(ctx: CanvasRenderingContext2D, camera: Camera, colors: Colors): void {
+    if (this.#missed) {
+      const left = this.#missed.until - performance.now();
+      if (left <= 0) {
+        this.#missed = null;
+      } else {
+        const t = Math.min(1, left / MISSED_MS);
+        const { x, y } = this.#missed.at;
+        ctx.save();
+        ctx.globalAlpha = t * 0.72;
+        ctx.strokeStyle = colors.muted;
+        ctx.lineWidth = 1.5;
+        ctx.setLineDash([4, 3]);
+        ctx.beginPath();
+        ctx.arc(x, y, 13 + (1 - t) * 4, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        ctx.lineCap = 'round';
+        const r = 3.5;
+        ctx.beginPath();
+        ctx.moveTo(x - r, y - r);
+        ctx.lineTo(x + r, y + r);
+        ctx.moveTo(x + r, y - r);
+        ctx.lineTo(x - r, y + r);
+        ctx.stroke();
+        ctx.restore();
+        this.desk.ask();
+      }
+    }
     const at = this.#hover;
     if (!at || this.#stroke) return;
     const { color, size } = this.desk.board.inks[this.name];

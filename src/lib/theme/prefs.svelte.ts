@@ -4,6 +4,25 @@ import { theme, type ThemeName } from './theme.svelte';
 export type ThemeMode = 'night' | 'paper' | 'system';
 export type CanvasGrid = 'dots' | 'grid' | 'none';
 export type NoteFont = 'serif' | 'sans' | 'hand';
+export type HoldShapeKind = 'line' | 'rectangle' | 'circle' | 'ellipse' | 'triangle' | 'wave';
+
+export const HOLD_SHAPE_KINDS: readonly HoldShapeKind[] = [
+  'line',
+  'rectangle',
+  'circle',
+  'ellipse',
+  'triangle',
+  'wave'
+];
+
+export const DEFAULT_HOLD_SHAPES: Readonly<Record<HoldShapeKind, boolean>> = {
+  line: true,
+  rectangle: true,
+  circle: true,
+  ellipse: true,
+  triangle: true,
+  wave: true
+};
 
 export interface ThemePreset {
   id: string;
@@ -103,6 +122,9 @@ export interface PrefsState {
   snapGuides: boolean;
   toolbarIdleMs: number;
   diskSyncDelayMs: number;
+  holdToShape: boolean;
+  holdShapes: Record<HoldShapeKind, boolean>;
+  shortcuts: Record<string, string>;
 }
 
 const KEY = 'math-playground:prefs:v1';
@@ -122,7 +144,10 @@ export const DEFAULT_PREFS: PrefsState = {
   defaultNoteSize: 22,
   snapGuides: true,
   toolbarIdleMs: 1500,
-  diskSyncDelayMs: 3000
+  diskSyncDelayMs: 3000,
+  holdToShape: true,
+  holdShapes: { ...DEFAULT_HOLD_SHAPES },
+  shortcuts: {}
 };
 
 function normalizeColorOrder(raw: unknown): Color[] {
@@ -142,9 +167,20 @@ function normalizeColorOrder(raw: unknown): Color[] {
   return out;
 }
 
+function freshDefaults(): PrefsState {
+  return {
+    ...DEFAULT_PREFS,
+    palette: {},
+    colorOrder: [...DEFAULT_COLOR_ORDER],
+    hiddenTools: [],
+    holdShapes: { ...DEFAULT_HOLD_SHAPES },
+    shortcuts: {}
+  };
+}
+
 /** Parses stored prefs JSON safely, falling back field-by-field to defaults. */
 export function parsePrefs(raw: string | null | undefined): PrefsState {
-  if (!raw) return { ...DEFAULT_PREFS, palette: {}, colorOrder: [...DEFAULT_COLOR_ORDER], hiddenTools: [] };
+  if (!raw) return freshDefaults();
   try {
     const parsed = JSON.parse(raw) as Partial<PrefsState>;
     const themeMode: ThemeMode =
@@ -187,6 +223,22 @@ export function parsePrefs(raw: string | null | undefined): PrefsState {
     }
     const accent = typeof parsed.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(parsed.accent) ? parsed.accent : null;
     const paper = typeof parsed.paper === 'string' && /^#[0-9a-fA-F]{6}$/.test(parsed.paper) ? parsed.paper : null;
+    const holdShapes: Record<HoldShapeKind, boolean> = { ...DEFAULT_HOLD_SHAPES };
+    if (parsed.holdShapes && typeof parsed.holdShapes === 'object' && !Array.isArray(parsed.holdShapes)) {
+      for (const kind of HOLD_SHAPE_KINDS) {
+        const value = (parsed.holdShapes as Record<string, unknown>)[kind];
+        if (typeof value === 'boolean') holdShapes[kind] = value;
+      }
+    }
+    const shortcuts: Record<string, string> = {};
+    if (parsed.shortcuts && typeof parsed.shortcuts === 'object' && !Array.isArray(parsed.shortcuts)) {
+      for (const [id, value] of Object.entries(parsed.shortcuts as Record<string, unknown>)) {
+        if (id.trim().length > 0 && typeof value === 'string') {
+          const combo = value.trim().toLowerCase();
+          if (combo.length > 0 && combo.length <= 40) shortcuts[id] = combo;
+        }
+      }
+    }
     return {
       themeMode,
       preset: typeof parsed.preset === 'string' ? parsed.preset : DEFAULT_PREFS.preset,
@@ -205,10 +257,13 @@ export function parsePrefs(raw: string | null | undefined): PrefsState {
       defaultNoteSize,
       snapGuides: typeof parsed.snapGuides === 'boolean' ? parsed.snapGuides : DEFAULT_PREFS.snapGuides,
       toolbarIdleMs,
-      diskSyncDelayMs
+      diskSyncDelayMs,
+      holdToShape: typeof parsed.holdToShape === 'boolean' ? parsed.holdToShape : DEFAULT_PREFS.holdToShape,
+      holdShapes,
+      shortcuts
     };
   } catch {
-    return { ...DEFAULT_PREFS, palette: {}, colorOrder: [...DEFAULT_COLOR_ORDER], hiddenTools: [] };
+    return freshDefaults();
   }
 }
 
@@ -226,16 +281,16 @@ function resolveTheme(mode: ThemeMode): ThemeName {
 
 function readStored(): PrefsState {
   try {
-    if (typeof localStorage === 'undefined') return { ...DEFAULT_PREFS, palette: {} };
+    if (typeof localStorage === 'undefined') return freshDefaults();
     const raw = localStorage.getItem(KEY);
     if (raw) return parsePrefs(raw);
     // Respect prior theme selection on upgrade from v0.1.0-beta.1.
     const legacy = localStorage.getItem('math-playground:theme');
-    if (legacy === 'paper') return { ...DEFAULT_PREFS, themeMode: 'paper', preset: 'default-paper', palette: {} };
+    if (legacy === 'paper') return { ...freshDefaults(), themeMode: 'paper', preset: 'default-paper' };
   } catch {
     // Ignore storage errors in private windows.
   }
-  return { ...DEFAULT_PREFS, palette: {} };
+  return freshDefaults();
 }
 
 class Prefs {
@@ -254,6 +309,9 @@ class Prefs {
   snapGuides = $state<boolean>(true);
   toolbarIdleMs = $state<number>(1500);
   diskSyncDelayMs = $state<number>(3000);
+  holdToShape = $state<boolean>(true);
+  holdShapes = $state<Record<HoldShapeKind, boolean>>({ ...DEFAULT_HOLD_SHAPES });
+  shortcuts = $state<Record<string, string>>({});
   /** Updated on every save so Settings can flash a quiet auto-saved indicator. */
   savedAt = $state<number>(0);
 
@@ -286,6 +344,9 @@ class Prefs {
     this.snapGuides = next.snapGuides;
     this.toolbarIdleMs = next.toolbarIdleMs;
     this.diskSyncDelayMs = next.diskSyncDelayMs;
+    this.holdToShape = next.holdToShape;
+    this.holdShapes = { ...next.holdShapes };
+    this.shortcuts = { ...next.shortcuts };
   }
 
   #save() {
@@ -305,7 +366,10 @@ class Prefs {
         defaultNoteSize: this.defaultNoteSize,
         snapGuides: this.snapGuides,
         toolbarIdleMs: this.toolbarIdleMs,
-        diskSyncDelayMs: this.diskSyncDelayMs
+        diskSyncDelayMs: this.diskSyncDelayMs,
+        holdToShape: this.holdToShape,
+        holdShapes: { ...this.holdShapes },
+        shortcuts: { ...this.shortcuts }
       };
       localStorage.setItem(KEY, JSON.stringify(snapshot));
       if (!this.#booting) this.savedAt = Date.now();
@@ -437,6 +501,32 @@ class Prefs {
     this.#save();
   }
 
+  toggleHoldShape(kind: HoldShapeKind) {
+    this.holdShapes = { ...this.holdShapes, [kind]: !this.holdShapes[kind] };
+    this.#save();
+  }
+
+  setShortcut(id: string, combo: string) {
+    const clean = combo.trim().toLowerCase();
+    if (!id.trim() || !clean) return;
+    this.shortcuts = { ...this.shortcuts, [id]: clean };
+    this.#save();
+  }
+
+  resetShortcut(id: string) {
+    if (!(id in this.shortcuts)) return;
+    const next = { ...this.shortcuts };
+    delete next[id];
+    this.shortcuts = next;
+    this.#save();
+  }
+
+  resetAllShortcuts() {
+    if (Object.keys(this.shortcuts).length === 0) return;
+    this.shortcuts = {};
+    this.#save();
+  }
+
   update(
     patch: Partial<
       Pick<
@@ -447,6 +537,7 @@ class Prefs {
         | 'snapGuides'
         | 'toolbarIdleMs'
         | 'diskSyncDelayMs'
+        | 'holdToShape'
       >
     >
   ) {
@@ -455,12 +546,7 @@ class Prefs {
   }
 
   resetAll() {
-    this.#load({
-      ...DEFAULT_PREFS,
-      palette: {},
-      colorOrder: [...DEFAULT_COLOR_ORDER],
-      hiddenTools: []
-    });
+    this.#load(freshDefaults());
     this.apply();
   }
 }

@@ -410,10 +410,19 @@ export class Keeper {
   #failed(problem: unknown): void {
     this.#attempts++;
     this.#status.set('failed');
-    const full = problem instanceof DOMException && problem.name === 'QuotaExceededError';
+    const name =
+      typeof problem === 'object' && problem !== null && 'name' in problem
+        ? String((problem as { name?: unknown }).name ?? '')
+        : '';
+    const message =
+      typeof problem === 'object' && problem !== null && 'message' in problem
+        ? String((problem as { message?: unknown }).message ?? '')
+        : '';
+    const full =
+      name === 'QuotaExceededError' || /QuotaExceeded|quota.*exceed/i.test(message);
     this.#problem.set(
       full
-        ? 'This device has no room left. Export this board, then delete boards you do not need.'
+        ? 'Browser storage is full — export or delete old boards to keep saving.'
         : 'Your last changes are not saved yet. Trying again. Export the board to be safe.'
     );
     this.#later(Math.min(1000 * 2 ** (this.#attempts - 1), 30_000));

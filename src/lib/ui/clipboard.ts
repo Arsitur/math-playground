@@ -32,16 +32,28 @@ export function copy(): void {
   document.execCommand('copy');
 }
 
+/** Copies plain text to the clipboard, falling back for plain-HTTP contexts. Never throws. */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+  } catch {
+    // clipboard.writeText requires https; an iPad on the home network uses the old copy event
+  }
+  try {
+    return copyByHand(text);
+  } catch {
+    return false;
+  }
+}
+
 /** Puts numbers on the clipboard, as text, and says how that went. */
 export async function copyNumbers(text: string): Promise<void> {
-  try {
-    await navigator.clipboard.writeText(text);
-  } catch {
-    // that needs https, and an iPad on the home network has only the old way
-    if (!copyByHand(text)) {
-      toast({ text: 'This browser does not let the page copy.', tone: 'problem' });
-      return;
-    }
+  if (!(await copyText(text))) {
+    toast({ text: 'This browser does not let the page copy.', tone: 'problem' });
+    return;
   }
   toast({ text: 'The numbers are on the clipboard.' });
 }
@@ -63,8 +75,11 @@ function copyByHand(text: string): boolean {
     },
     how
   );
-  document.execCommand('copy');
-  stop.abort();
+  try {
+    document.execCommand('copy');
+  } finally {
+    stop.abort();
+  }
   return done;
 }
 

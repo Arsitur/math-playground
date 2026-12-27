@@ -18,6 +18,7 @@ import {
   WebGLRenderer,
   type IUniform
 } from 'three';
+import { isIPad } from '../../../ui/keys';
 import type { FloorGrid } from '../axes';
 import { FAR, plus, unit, type Lens, type Part, type V3 } from '../lens';
 import { backToFront, type Blocks, type Dots, type Piece, type Strokes, type Word } from '../model';
@@ -25,9 +26,7 @@ import { Atlas, RIM } from './atlas';
 import * as shaders from './shaders';
 
 /** More pixels than this are not worth what they cost: the picture is stretched a little instead. */
-const MOST = 7e6;
-/** After this long the card gives back what a very large picture needed (ms). */
-const PATIENCE = 6000;
+const MOST = isIPad() ? 3.5e6 : 7e6;
 
 /** What one picture of a space looks like, apart from what is in it. */
 export interface Shot {
@@ -84,8 +83,6 @@ function material(name: Shader, more: Partial<RawShaderMaterial> = {}): RawShade
 export class Painter {
   readonly #renderer: WebGLRenderer;
   readonly #camera = new Camera();
-  #largest = 0;
-  #timer: ReturnType<typeof setTimeout> | undefined;
   isLost = false;
   readonly atlas = new Atlas();
 
@@ -109,7 +106,10 @@ export class Painter {
     this.#renderer.setPixelRatio(1);
     this.#renderer.setClearColor(0x000000, 0);
     this.#renderer.setScissorTest(true);
-    canvas.addEventListener('webglcontextlost', () => (this.isLost = true));
+    canvas.addEventListener('webglcontextlost', (e) => {
+      e.preventDefault();
+      this.isLost = true;
+    });
     canvas.addEventListener('webglcontextrestored', () => {
       this.isLost = false;
       onchange();
@@ -166,19 +166,12 @@ export class Painter {
     to.drawImage(from, 0, from.height - height, width, height, part.x, part.y, part.w, part.h);
   }
 
-  /** Only grows, because spaces of different sizes take turns. When it stays too large, it shrinks. */
+  /** Resizes the renderer strictly to exact `(width, height)` buffers (no max×max square bloat). */
   #makeRoom(width: number, height: number): void {
     const { domElement: canvas } = this.#renderer;
-    if (width > canvas.width || height > canvas.height) {
-      this.#renderer.setSize(Math.max(width, canvas.width), Math.max(height, canvas.height), false);
+    if (canvas.width !== width || canvas.height !== height) {
+      this.#renderer.setSize(width, height, false);
     }
-    this.#largest = Math.max(this.#largest, width, height);
-    this.#timer ??= setTimeout(() => {
-      this.#timer = undefined;
-      const side = this.#largest;
-      this.#largest = 0;
-      if (side * 1.5 < Math.max(canvas.width, canvas.height)) this.#renderer.setSize(side, side, false);
-    }, PATIENCE);
   }
 }
 

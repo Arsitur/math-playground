@@ -5,21 +5,31 @@ import type { Point } from './types';
  * clean stroke, so the result stays ink: same pen, same colour, and the eraser still works.
  */
 export interface Clean {
-  shape: 'line' | 'circle' | 'ellipse' | 'rectangle' | 'triangle';
+  shape: 'line' | 'circle' | 'ellipse' | 'rectangle' | 'triangle' | 'wave';
   points: Point[];
 }
 
 /** Lines and boxes that are nearly level or upright become exactly so (radians). */
 const LEVEL = 0.09;
 
-export function recognize(raw: readonly Point[]): Clean | null {
+export function recognize(
+  raw: readonly Point[],
+  allowed?: ReadonlySet<Clean['shape']>
+): Clean | null {
   const path = spread(raw, 96);
   if (path.length < 8) return null;
   const long = lengthOf(path);
   if (long < 24) return null;
 
+  const ok = (shape: Clean['shape']) => !allowed || allowed.has(shape);
+
   const line = asLine(path, long);
-  if (line) return line;
+  if (line) return ok('line') ? line : null;
+
+  if (ok('wave')) {
+    const wave = asWave(path, long);
+    if (wave) return wave;
+  }
 
   // the rest are closed shapes: the end has to come back to the start
   const box = extent(path);
@@ -27,9 +37,11 @@ export function recognize(raw: readonly Point[]): Clean | null {
   const gap = dist(path[0], path[path.length - 1]);
   if (gap > Math.max(0.22 * size, 12) || Math.min(box.w, box.h) < 0.08 * size) return null;
 
-  const round = asEllipse(path);
-  const corners = cornersOf(path, size);
-  const flat = asPolygon(path, corners, size);
+  const roundRaw = ok('circle') || ok('ellipse') ? asEllipse(path) : null;
+  const round = roundRaw && ok(roundRaw.clean.shape) ? roundRaw : null;
+  const corners = ok('triangle') || ok('rectangle') ? cornersOf(path, size) : [];
+  const flatRaw = ok('triangle') || ok('rectangle') ? asPolygon(path, corners, size) : null;
+  const flat = flatRaw && ok(flatRaw.clean.shape) ? flatRaw : null;
   if (round && flat) return round.error < flat.error ? round.clean : flat.clean;
   return round?.clean ?? flat?.clean ?? null;
 }
@@ -52,6 +64,251 @@ function asLine(path: readonly Point[], long: number): Clean | null {
     return { shape: 'line', points: straightTo([{ x: mx - dx, y: my - dy }, { x: mx + dx, y: my + dy }]) };
   }
   return { shape: 'line', points: straightTo([a, b]) };
+}
+
+/**
+ * Recognizes an open, monotonic sine-like wave along its principal axis (with at least two
+ * alternating extrema / ~0.75 period) and fits `A*sin(w*u) + B*cos(w*u) + C` strictly enough
+ * to reject normal handwriting, ticks, arcs, and spirals.
+ */
+function asWave(path: readonly Point[], long: number): Clean | null {
+  if (path.length < 16 || long < 60) return null;
+  const c = middleOf(path);
+  let xx = 0;
+  let xy = 0;
+  let yy = 0;
+  for (const p of path) {
+    const dx = p.x - c.x;
+    const dy = p.y - c.y;
+    xx += dx * dx;
+    xy += dx * dy;
+    yy += dy * dy;
+  }
+  const pca = orientAlong(0.5 * Math.atan2(2 * xy, xx - yy), path[0], path[path.length - 1]);
+  const chord = Math.atan2(path[path.length - 1].y - path[0].y, path[path.length - 1].x - path[0].x);
+  const candidates = [pca, chord, pca - 0.18, pca + 0.18, pca - 0.34, pca + 0.34];
+
+  let best: {
+    angle: number;
+    u0: number;
+    u1: number;
+    w: number;
+    a: number;
+    b: number;
+    dc: number;
+    ratio: number;
+  } | null = null;
+
+  for (const angle of candidates) {
+    const fit = fitWaveAtAngle(path, c, angle, long);
+    if (fit && (!best || fit.ratio < best.ratio)) best = fit;
+  }
+  if (!best) return null;
+
+  let { angle } = best;
+  const level = nearestQuarter(angle);
+  if (Math.abs(angle - level) < LEVEL) {
+    const snapped = fitWaveAtAngle(path, c, level, long);
+    if (snapped && snapped.ratio <= best.ratio * 1.15) best = snapped;
+    angle = best.angle;
+  }
+
+  const steps = Math.max(48, Math.min(120, Math.round(long / 6)));
+  const points: Point[] = [];
+  for (let i = 0; i <= steps; i++) {
+    const u = best.u0 + ((best.u1 - best.u0) * i) / steps;
+    const v = best.a * Math.sin(best.w * u) + best.b * Math.cos(best.w * u) + best.dc;
+    points.push(turned({ x: c.x + u, y: c.y + v }, c, angle));
+  }
+  return { shape: 'wave', points };
+}
+
+function orientAlong(angle: number, start: Point, end: Point): number {
+  const dx = end.x - start.x;
+  const dy = end.y - start.y;
+  return dx * Math.cos(angle) + dy * Math.sin(angle) < 0 ? angle + Math.PI : angle;
+}
+
+function fitWaveAtAngle(
+  path: readonly Point[],
+  c: Point,
+  angle: number,
+  long: number
+): { angle: number; u0: number; u1: number; w: number; a: number; b: number; dc: number; ratio: number } | null {
+  const cos = Math.cos(-angle);
+  const sin = Math.sin(-angle);
+  const us = new Float64Array(path.length);
+  const vs = new Float64Array(path.length);
+  let minV = Infinity;
+  let maxV = -Infinity;
+  for (let i = 0; i < path.length; i++) {
+    const dx = path[i].x - c.x;
+    const dy = path[i].y - c.y;
+    const u = dx * cos - dy * sin;
+    const v = dx * sin + dy * cos;
+    us[i] = u;
+    vs[i] = v;
+    if (v < minV) minV = v;
+    if (v > maxV) maxV = v;
+  }
+  const u0 = us[0];
+  const u1 = us[us.length - 1];
+  const span = u1 - u0;
+  if (span < 40 || span >= 0.92 * long || span < 0.25 * long) return null;
+  if (dist(path[0], path[path.length - 1]) < 0.45 * span) return null;
+
+  // Monotonic progression along principal axis (small wobble tolerance only).
+  let backtrack = 0;
+  const stepLimit = Math.max(0.03 * span, 4);
+  for (let i = 1; i < us.length; i++) {
+    const du = us[i] - us[i - 1];
+    if (du < -stepLimit) return null;
+    if (du < 0) backtrack -= du;
+  }
+  if (backtrack > 0.06 * span) return null;
+
+  const amp = (maxV - minV) / 2;
+  if (amp < Math.max(0.05 * span, 8) || amp > 0.85 * span) return null;
+
+  // Require at least two alternating significant extrema (peak + trough).
+  if (countExtrema(vs, amp) < 2) return null;
+
+  const solveAt = (w: number) => solveSine(us, vs, u0, w);
+  let best = { w: 0, a: 0, b: 0, dc: 0, mse: Infinity, maxErr: Infinity };
+  const tryCycles = (cycles: number) => {
+    const w = (2 * Math.PI * cycles) / span;
+    const fit = solveAt(w);
+    if (fit && fit.mse < best.mse) best = { w, ...fit };
+  };
+  for (let cycles = 0.72; cycles <= 6.0; cycles += 0.06) tryCycles(cycles);
+  if (!Number.isFinite(best.mse)) return null;
+  const coarseCycles = (best.w * span) / (2 * Math.PI);
+  for (let cycles = Math.max(0.72, coarseCycles - 0.08); cycles <= coarseCycles + 0.08; cycles += 0.005) {
+    tryCycles(cycles);
+  }
+
+  const phaseSpan = best.w * span;
+  const ampFit = Math.hypot(best.a, best.b);
+  if (phaseSpan < 1.45 * Math.PI || ampFit < Math.max(0.05 * span, 8)) return null;
+  const rms = Math.sqrt(best.mse);
+  const ratio = rms / ampFit;
+  if (ratio > 0.16 || best.maxErr / ampFit > 0.36) return null;
+  // Re-express phase relative to u rather than (u - u0).
+  const shift = best.w * u0;
+  const a = best.a * Math.cos(shift) + best.b * Math.sin(shift);
+  const b = best.b * Math.cos(shift) - best.a * Math.sin(shift);
+  return { angle, u0, u1, w: best.w, a, b, dc: best.dc, ratio };
+}
+
+function countExtrema(vs: Float64Array, amp: number): number {
+  const n = vs.length;
+  const smooth = new Float64Array(n);
+  for (let i = 0; i < n; i++) {
+    const prev = vs[Math.max(0, i - 1)];
+    const next = vs[Math.min(n - 1, i + 1)];
+    smooth[i] = (prev + vs[i] + next) / 3;
+  }
+  const threshold = 0.55 * amp;
+  let count = 0;
+  let dir = 0;
+  let extreme = smooth[0];
+  for (let i = 1; i < n; i++) {
+    const v = smooth[i];
+    if (dir === 0) {
+      if (v - extreme >= threshold) {
+        dir = 1;
+        extreme = v;
+      } else if (extreme - v >= threshold) {
+        dir = -1;
+        extreme = v;
+      } else {
+        extreme = i === 1 ? v : extreme;
+      }
+    } else if (dir === 1) {
+      if (v > extreme) extreme = v;
+      else if (extreme - v >= threshold) {
+        count++;
+        dir = -1;
+        extreme = v;
+      }
+    } else {
+      if (v < extreme) extreme = v;
+      else if (v - extreme >= threshold) {
+        count++;
+        dir = 1;
+        extreme = v;
+      }
+    }
+  }
+  return count;
+}
+
+/** Exact 3x3 linear least squares for `v ≈ a*sin(w*(u-u0)) + b*cos(w*(u-u0)) + dc`. */
+function solveSine(
+  us: Float64Array,
+  vs: Float64Array,
+  u0: number,
+  w: number
+): { a: number; b: number; dc: number; mse: number; maxErr: number } | null {
+  const n = us.length;
+  let sss = 0;
+  let ssc = 0;
+  let ss = 0;
+  let scc = 0;
+  let sc = 0;
+  let syS = 0;
+  let syC = 0;
+  let sy = 0;
+  for (let i = 0; i < n; i++) {
+    const t = w * (us[i] - u0);
+    const s = Math.sin(t);
+    const c = Math.cos(t);
+    const y = vs[i];
+    sss += s * s;
+    ssc += s * c;
+    ss += s;
+    scc += c * c;
+    sc += c;
+    syS += y * s;
+    syC += y * c;
+    sy += y;
+  }
+  const m = [
+    [sss, ssc, ss, syS],
+    [ssc, scc, sc, syC],
+    [ss, sc, n, sy]
+  ];
+  for (let col = 0; col < 3; col++) {
+    let pivot = col;
+    for (let row = col + 1; row < 3; row++) {
+      if (Math.abs(m[row][col]) > Math.abs(m[pivot][col])) pivot = row;
+    }
+    if (Math.abs(m[pivot][col]) < 1e-8) return null;
+    if (pivot !== col) {
+      const tmp = m[col];
+      m[col] = m[pivot];
+      m[pivot] = tmp;
+    }
+    const div = m[col][col];
+    for (let j = col; j < 4; j++) m[col][j] /= div;
+    for (let row = 0; row < 3; row++) {
+      if (row === col) continue;
+      const factor = m[row][col];
+      for (let j = col; j < 4; j++) m[row][j] -= factor * m[col][j];
+    }
+  }
+  const a = m[0][3];
+  const b = m[1][3];
+  const dc = m[2][3];
+  let sumSq = 0;
+  let maxErr = 0;
+  for (let i = 0; i < n; i++) {
+    const t = w * (us[i] - u0);
+    const err = Math.abs(vs[i] - (a * Math.sin(t) + b * Math.cos(t) + dc));
+    sumSq += err * err;
+    if (err > maxErr) maxErr = err;
+  }
+  return { a, b, dc, mse: sumSq / n, maxErr };
 }
 
 function asEllipse(path: readonly Point[]): { clean: Clean; error: number } | null {
