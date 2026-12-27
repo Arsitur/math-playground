@@ -20,7 +20,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 1: Sync v2 Reliability, Security & Tauri Hardening** - Fix duplicate/resurrection sync bugs, lock down LAN HTTP auth/CORS/limits and Tauri IPC `ApprovedDir`, detect offline LAN IPs, and add Rust + TS round-trip tests.
 - [x] **Phase 2: Security, Bundle Splitting, Version Hygiene & CI Expansion** - Replace regex SVG sanitization with `DOMPurify` inside modular `src/lib/ui/diagram/`, add explicit Tauri CSP, eliminate `[INEFFECTIVE_DYNAMIC_IMPORT]` warnings, switch SW precache to core-only, unify `APP_VERSION`, and expand CI with `cargo test`, Playwright E2E, and WebKit smoke checks.
 - [x] **Phase 3: Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish** - Decompose `Settings.svelte` and `input.ts`, fix plain-HTTP iPad clipboard calls, harden `webglcontextlost`/memory handling, meet WCAG AA contrast and `44×44px` coarse-pointer targets, and ship color hotkeys `1–9,0`, custom shortcut rebinding (Pen=`Q`), hold-to-shape settings (`+Wave` & no-match cue), and easy tiny-object moving.
-- [ ] **Phase 4: Community Plugin Ecosystem v1** - Validate plugin manifests strictly, isolate async setup and runtime errors, add enable/disable/remove/local-loader UI with trust warning, and update `docs/PLUGINS.md` plus 3 CI-checked starter templates.
+- [x] **Phase 4: Community Plugin Ecosystem v1** - Validate plugin manifests strictly, isolate async setup and runtime errors, add enable/disable/remove/local-loader UI with trust warning, and update `docs/PLUGINS.md` plus 3 CI-checked starter templates.
 - [ ] **Phase 5: Performance Scaling, Lightweight Org & Print Export** - Add `SpatialGrid(256)` indexing, zoom-independent ink precision, LRU compiled-function eviction, backward-compatible optional pinning/tags, and light-paper vector PDF print export.
 - [ ] **Phase 6: Handwriting Lasso → AI Diagram Pipeline** - Add freehand Lasso cropper with zero-key copy-prompt preview handoff (default) and optional opt-in BYO-key / local Ollama vision adapters routing into Undo-safe board placement.
 - [ ] **Phase 7: Study Intuition Lenses & Native iPadOS Groundwork** - Ship GLSL3 complex domain coloring, Web Audio Fourier listening, and Pencil hover ring (7A), plus `#[cfg(desktop)]` gating and Tauri 2 iOS / `UIPencilInteraction` scaffolding (7B).
@@ -77,7 +77,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   2. Async `setup()` rejections roll back registered disposers, unregistering mid-flight aborts registration and locks disposed `api` handles, and runtime throws in `command.run`, `command.when`, `importer.match`, `importer.import`, or `example.draw` are isolated in `try/catch` boundaries without crashing the app.
   3. `Settings → Plugins` provides reactive enable/disable toggles (`Switch`), a remove action, and a local plugin loader UI gated by a one-time trust warning documenting same-realm execution.
   4. `docs/PLUGINS.md` reflects the dynamic app version, 44 built-in examples, and explicit same-realm trust boundary, and 3 starter plugin templates typecheck cleanly in CI.
-**Plans**: TBD
+**Plans**: 3/3 complete (`04-01`, `04-02`, `04-03` — Verified PASS in `04-VERIFICATION.md`)
 **UI hint**: yes
 
 ### Phase 5: Performance Scaling, Lightweight Org & Print Export
@@ -130,7 +130,7 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 (Phase 7B
 | 1. Sync v2 Reliability, Security & Tauri Hardening | 3/3 | Complete | 2026-12-27 |
 | 2. Security, Bundle Splitting, Version Hygiene & CI Expansion | 3/3 | Complete | 2026-12-27 |
 | 3. Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish | 3/3 | Complete | 2026-12-27 |
-| 4. Community Plugin Ecosystem v1 | 0/TBD | Not started | - |
+| 4. Community Plugin Ecosystem v1 | 3/3 | Complete | 2026-12-27 |
 | 5. Performance Scaling, Lightweight Org & Print Export | 0/TBD | Not started | - |
 | 6. Handwriting Lasso → AI Diagram Pipeline | 0/TBD | Not started | - |
 | 7. Study Intuition Lenses & Native iPadOS Groundwork | 0/TBD | Not started | - |

@@ -118,10 +118,10 @@
 | UI-05 | Phase 3 | Complete |
 | UI-06 | Phase 3 | Complete |
 | UI-07 | Phase 3 | Complete |
-| PLUG-01 | Phase 4 | Pending |
-| PLUG-02 | Phase 4 | Pending |
-| PLUG-03 | Phase 4 | Pending |
-| PLUG-04 | Phase 4 | Pending |
+| PLUG-01 | Phase 4 | Complete |
+| PLUG-02 | Phase 4 | Complete |
+| PLUG-03 | Phase 4 | Complete |
+| PLUG-04 | Phase 4 | Complete |
 | SCALE-01 | Phase 5 | Pending |
 | SCALE-02 | Phase 5 | Pending |
 | SCALE-03 | Phase 5 | Pending |
