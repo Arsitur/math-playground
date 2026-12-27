@@ -122,11 +122,11 @@
 | PLUG-02 | Phase 4 | Complete |
 | PLUG-03 | Phase 4 | Complete |
 | PLUG-04 | Phase 4 | Complete |
-| SCALE-01 | Phase 5 | Pending |
-| SCALE-02 | Phase 5 | Pending |
-| SCALE-03 | Phase 5 | Pending |
-| ORG-01 | Phase 5 | Pending |
-| PRINT-01 | Phase 5 | Pending |
+| SCALE-01 | Phase 5 | Complete |
+| SCALE-02 | Phase 5 | Complete |
+| SCALE-03 | Phase 5 | Complete |
+| ORG-01 | Phase 5 | Complete |
+| PRINT-01 | Phase 5 | Complete |
 | LASSO-01 | Phase 6 | Pending |
 | LASSO-02 | Phase 6 | Pending |
 | LASSO-03 | Phase 6 | Pending |

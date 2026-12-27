@@ -21,7 +21,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 2: Security, Bundle Splitting, Version Hygiene & CI Expansion** - Replace regex SVG sanitization with `DOMPurify` inside modular `src/lib/ui/diagram/`, add explicit Tauri CSP, eliminate `[INEFFECTIVE_DYNAMIC_IMPORT]` warnings, switch SW precache to core-only, unify `APP_VERSION`, and expand CI with `cargo test`, Playwright E2E, and WebKit smoke checks.
 - [x] **Phase 3: Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish** - Decompose `Settings.svelte` and `input.ts`, fix plain-HTTP iPad clipboard calls, harden `webglcontextlost`/memory handling, meet WCAG AA contrast and `44×44px` coarse-pointer targets, and ship color hotkeys `1–9,0`, custom shortcut rebinding (Pen=`Q`), hold-to-shape settings (`+Wave` & no-match cue), and easy tiny-object moving.
 - [x] **Phase 4: Community Plugin Ecosystem v1** - Validate plugin manifests strictly, isolate async setup and runtime errors, add enable/disable/remove/local-loader UI with trust warning, and update `docs/PLUGINS.md` plus 3 CI-checked starter templates.
-- [ ] **Phase 5: Performance Scaling, Lightweight Org & Print Export** - Add `SpatialGrid(256)` indexing, zoom-independent ink precision, LRU compiled-function eviction, backward-compatible optional pinning/tags, and light-paper vector PDF print export.
+- [x] **Phase 5: Performance Scaling, Lightweight Org & Print Export** - Add `SpatialGrid(256)` indexing, zoom-independent ink precision, LRU compiled-function eviction, backward-compatible optional pinning/tags, and light-paper vector PDF print export.
 - [ ] **Phase 6: Handwriting Lasso → AI Diagram Pipeline** - Add freehand Lasso cropper with zero-key copy-prompt preview handoff (default) and optional opt-in BYO-key / local Ollama vision adapters routing into Undo-safe board placement.
 - [ ] **Phase 7: Study Intuition Lenses & Native iPadOS Groundwork** - Ship GLSL3 complex domain coloring, Web Audio Fourier listening, and Pencil hover ring (7A), plus `#[cfg(desktop)]` gating and Tauri 2 iOS / `UIPencilInteraction` scaffolding (7B).
 
@@ -91,7 +91,7 @@ Decimal phases appear between their surrounding integers in numeric order.
   3. Evaluating more than 2,000 unique formulas evicts oldest entries smoothly via O(1) ES `Map` LRU (`MAX_FACTORIES = 2000`) without triggering a sudden full-cache recompilation stall.
   4. Users can pin boards and attach optional `tags` (`BoardFile.v = 1` backward-compatible), keeping the default board list flat with tag filters hidden until at least one board is tagged, and fuzzy search matches both names and tags.
   5. Users can print or export boards to vector PDF via light-paper `@media print` (`Current view` or auto-tiled A4/Letter pages) with floating chrome hidden and WebGL2 cards snapshotted prior to printing.
-**Plans**: TBD
+**Plans**: 3/3 complete (`05-01`, `05-02`, `05-03` — Verified PASS in `05-VERIFICATION.md`)
 **UI hint**: yes
 
 ### Phase 6: Handwriting Lasso → AI Diagram Pipeline
@@ -131,6 +131,6 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 (Phase 7B
 | 2. Security, Bundle Splitting, Version Hygiene & CI Expansion | 3/3 | Complete | 2026-12-27 |
 | 3. Hot-Spot Modularization, WebGL/Touch Fixes & UI Polish | 3/3 | Complete | 2026-12-27 |
 | 4. Community Plugin Ecosystem v1 | 3/3 | Complete | 2026-12-27 |
-| 5. Performance Scaling, Lightweight Org & Print Export | 0/TBD | Not started | - |
+| 5. Performance Scaling, Lightweight Org & Print Export | 3/3 | Complete | 2026-12-27 |
 | 6. Handwriting Lasso → AI Diagram Pipeline | 0/TBD | Not started | - |
 | 7. Study Intuition Lenses & Native iPadOS Groundwork | 0/TBD | Not started | - |
