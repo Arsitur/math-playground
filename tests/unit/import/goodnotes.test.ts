@@ -54,7 +54,64 @@ describe('goodnotes import helpers', () => {
     expect(media.pdfs).toHaveLength(0);
     expect(media.images).toHaveLength(0);
     expect(media.thumbnails).toHaveLength(0);
+    expect(media.vectorPages).toHaveLength(0);
     expect(media.hasProprietaryStrokes).toBe(true);
+  });
+
+  it('extracts native vector pages from GoodNotes notes/ protobuf streams alongside blank thumbnails', () => {
+    const encVarint = (n: number): number[] => {
+      const out: number[] = [];
+      let v = n;
+      while (v >= 0x80) {
+        out.push((v & 0x7f) | 0x80);
+        v >>>= 7;
+      }
+      out.push(v);
+      return out;
+    };
+    const fmt = new TextEncoder().encode('vuA(v)A(S(uu))A(S(uuuu))vA(f)\0');
+    const body = new Uint8Array(2 + 4 + 4 + 4 + 4 + 8 + 4 + 16 + 2 + 4);
+    const bdv = new DataView(body.buffer);
+    let p = 0;
+    bdv.setUint16(p, 2, true); p += 2;
+    bdv.setFloat32(p, 1.5, true); p += 4;
+    bdv.setUint32(p, 2, true); p += 4;
+    bdv.setUint16(p, 0, true); p += 2;
+    bdv.setUint16(p, 1, true); p += 2;
+    bdv.setUint32(p, 1, true); p += 4;
+    bdv.setFloat32(p, 10, true); p += 4;
+    bdv.setFloat32(p, 20, true); p += 4;
+    bdv.setUint32(p, 1, true); p += 4;
+    bdv.setFloat32(p, 15, true); p += 4;
+    bdv.setFloat32(p, 25, true); p += 4;
+    bdv.setFloat32(p, 30, true); p += 4;
+    bdv.setFloat32(p, 40, true); p += 4;
+    bdv.setUint16(p, 1, true); p += 2;
+    bdv.setUint32(p, 0, true);
+    const tpl = new Uint8Array(8 + fmt.length + body.length);
+    tpl.set([0x74, 0x70, 0x6c, 0x00], 0);
+    new DataView(tpl.buffer).setUint32(4, tpl.length, true);
+    tpl.set(fmt, 8);
+    tpl.set(body, 8 + fmt.length);
+    const bv4 = new Uint8Array(8 + tpl.length + 4);
+    bv4.set([0x62, 0x76, 0x34, 0x2d], 0);
+    new DataView(bv4.buffer).setUint32(4, tpl.length, true);
+    bv4.set(tpl, 8);
+    bv4.set([0x62, 0x76, 0x34, 0x24], 8 + tpl.length);
+    const f7 = Uint8Array.from([
+      (1 << 3) | 2, 2, 0x73, 0x31,
+      (2 << 3) | 2, ...encVarint(bv4.length), ...bv4
+    ]);
+    const rec = Uint8Array.from([(7 << 3) | 2, ...encVarint(f7.length), ...f7]);
+    const note = Uint8Array.from([...encVarint(rec.length), ...rec]);
+    const archive = zipSync({
+      'thumbnail.jpg': JPEG_BYTES,
+      'notes/0001-UUID': note
+    });
+    const media = extractGoodNotesMedia(archive);
+    expect(media.pdfs).toHaveLength(0);
+    expect(media.vectorPages).toHaveLength(1);
+    expect(media.vectorPages[0].strokes).toHaveLength(1);
   });
 
   it('rejects non-ZIP data and archives exceeding entry count limit', () => {

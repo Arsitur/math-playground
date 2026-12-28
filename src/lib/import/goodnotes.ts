@@ -1,10 +1,15 @@
 import { unzipSync } from 'fflate';
 import { board, newBoard } from '../board/current.svelte';
-import { boundsOf, centreOf } from '../board/geometry';
+import { centreOf } from '../board/geometry';
 import { keepPicture, LONGEST } from '../board/pictures';
 import type { Draft } from '../board/store.svelte';
-import type { Point } from '../board/types';
+import type { Box, Point } from '../board/types';
 import { toast } from '../ui/toasts.svelte';
+import {
+  extractGoodNotesVectorPages,
+  strokesToInkDrafts,
+  type GoodNotesVectorPage
+} from './goodnotes-pb';
 
 export const MAX_IMPORT_BYTES = 100 * 1024 * 1024;
 export const MAX_UNZIPPED_BYTES = 250 * 1024 * 1024;
@@ -30,6 +35,8 @@ export interface ExtractedMedia {
   pdfs: Array<{ name: string; bytes: Uint8Array }>;
   images: Array<{ name: string; mime: string; bytes: Uint8Array }>;
   thumbnails: Array<{ name: string; mime: string; bytes: Uint8Array }>;
+  vectorPages: GoodNotesVectorPage[];
+  vectorTruncated: boolean;
   hasProprietaryStrokes: boolean;
 }
 
@@ -141,7 +148,9 @@ export function extractGoodNotesMedia(bytes: Uint8Array): ExtractedMedia {
     }
   }
 
-  return { pdfs, images, thumbnails, hasProprietaryStrokes };
+  const { vectorPages, truncated: vectorTruncated } = extractGoodNotesVectorPages(entries);
+
+  return { pdfs, images, thumbnails, vectorPages, vectorTruncated, hasProprietaryStrokes };
 }
 
 export interface PagePlacement {
@@ -279,9 +288,49 @@ function boardTitleFromFile(name: string): string {
   return (clean || 'GoodNotes import').slice(0, 120);
 }
 
-async function collectPages(
-  file: File
-): Promise<{ pages: RenderedPdfPage[]; note: string | null }> {
+async function isBlankThumbnail(blob: Blob): Promise<boolean> {
+  if (typeof document === 'undefined') return false;
+  const url = URL.createObjectURL(blob);
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    const canvas = document.createElement('canvas');
+    canvas.width = 32;
+    canvas.height = 32;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return false;
+    ctx.drawImage(img, 0, 0, 32, 32);
+    const { data } = ctx.getImageData(0, 0, 32, 32);
+    const r0 = data[0];
+    const g0 = data[1];
+    const b0 = data[2];
+    const a0 = data[3];
+    let maxDelta = 0;
+    for (let i = 4; i < data.length; i += 4) {
+      const dr = Math.abs(data[i] - r0);
+      const dg = Math.abs(data[i + 1] - g0);
+      const db = Math.abs(data[i + 2] - b0);
+      const da = Math.abs(data[i + 3] - a0);
+      const m = Math.max(dr, dg, db, da);
+      if (m > maxDelta) maxDelta = m;
+      if (maxDelta >= 8) return false;
+    }
+    return true;
+  } catch {
+    return false;
+  } finally {
+    setTimeout(() => URL.revokeObjectURL(url), 5_000);
+  }
+}
+
+interface CollectedImport {
+  pages: RenderedPdfPage[];
+  vectorPages: GoodNotesVectorPage[];
+  note: string | null;
+}
+
+async function collectImport(file: File): Promise<CollectedImport> {
   if (file.size > MAX_IMPORT_BYTES) {
     throw new Error('This file is too large to import (max 100 MB).');
   }
@@ -292,7 +341,7 @@ async function collectPages(
     const note = result.truncated
       ? `Imported first ${result.pages.length} of ${result.totalPages} pages.`
       : null;
-    return { pages: result.pages, note };
+    return { pages: result.pages, vectorPages: [], note };
   }
 
   const media = extractGoodNotesMedia(bytes);
@@ -324,29 +373,116 @@ async function collectPages(
     }
   }
 
-  if (pages.length === 0 && media.thumbnails.length > 0) {
+  const vectorPages = media.vectorPages;
+
+  if (pages.length === 0 && vectorPages.length === 0 && media.thumbnails.length > 0) {
     const thumb = media.thumbnails[0];
     const blob = new Blob([thumb.bytes.slice()], { type: thumb.mime });
-    const of = await decodeImageSize(blob);
-    pages.push({ blob, of });
-    return {
-      pages,
-      note: 'Imported preview thumbnail only. For crisp full-resolution pages, share from GoodNotes as PDF.'
-    };
+    if (!(await isBlankThumbnail(blob))) {
+      const of = await decodeImageSize(blob);
+      pages.push({ blob, of });
+      return {
+        pages,
+        vectorPages: [],
+        note: 'Imported preview thumbnail only. For crisp full-resolution pages, share from GoodNotes as PDF.'
+      };
+    }
   }
 
-  if (pages.length === 0) {
+  if (pages.length === 0 && vectorPages.length === 0) {
     throw new Error(
       media.hasProprietaryStrokes
         ? GOODNOTES_PROPRIETARY_GUIDANCE
-        : 'No PDF or image pages were found inside this .goodnotes archive.'
+        : 'No PDF, image, or handwriting pages were found inside this .goodnotes archive.'
     );
   }
 
+  const notes: string[] = [];
+  if (truncatedAny) notes.push(`Imported first ${pages.length} pages (limit ${MAX_IMPORT_PAGES}).`);
+  if (media.vectorTruncated) notes.push('Stroke limit reached; some trailing strokes were skipped.');
   return {
     pages,
-    note: truncatedAny ? `Imported first ${pages.length} pages (limit ${MAX_IMPORT_PAGES}).` : null
+    vectorPages,
+    note: notes.length > 0 ? notes.join(' ') : null
   };
+}
+
+function summarizeImport(pageCount: number, strokeCount: number): string {
+  const parts: string[] = [];
+  if (pageCount > 0) parts.push(pageCount === 1 ? '1 page' : `${pageCount} pages`);
+  if (strokeCount > 0) {
+    const formatted = strokeCount.toLocaleString('en-US');
+    parts.push(strokeCount === 1 ? '1 stroke' : `${formatted} strokes`);
+  }
+  return parts.join(' & ') || '0 items';
+}
+
+async function buildImportDrafts(
+  pages: readonly RenderedPdfPage[],
+  vectorPages: readonly GoodNotesVectorPage[],
+  origin: Point,
+  homeBoardId: string
+): Promise<{ drafts: Draft[]; cameraFocus: Box | null; strokeCount: number } | null> {
+  const drafts: Draft[] = [];
+  let cameraFocus: Box | null = null;
+  let strokeCount = 0;
+
+  const rasterPlacements = layoutImportedPages(
+    pages.map((p) => ({ w: p.of[0], h: p.of[1] })),
+    origin
+  );
+
+  for (let i = 0; i < pages.length; i++) {
+    const picture = await keepPicture(pages[i].blob);
+    if (board.id !== homeBoardId) return null;
+    drafts.push({
+      type: 'image',
+      picture,
+      of: pages[i].of,
+      ...rasterPlacements[i]
+    });
+  }
+  if (rasterPlacements.length > 0) cameraFocus = rasterPlacements[0];
+
+  if (vectorPages.length === 1 && pages.length === 0) {
+    const page = vectorPages[0];
+    const ox = origin.x - page.focus.x - page.focus.w / 2;
+    const oy = origin.y - page.focus.y - page.focus.h / 2;
+    const inkDrafts = strokesToInkDrafts(page.strokes, ox, oy, 1);
+    drafts.push(...inkDrafts);
+    strokeCount += inkDrafts.length;
+    cameraFocus = {
+      x: ox + page.focus.x,
+      y: oy + page.focus.y,
+      w: page.focus.w,
+      h: page.focus.h
+    };
+  } else if (vectorPages.length > 0) {
+    let vectorOrigin = origin;
+    if (rasterPlacements.length > 0) {
+      const maxRight = Math.max(...rasterPlacements.map((p) => p.x + p.w));
+      const minTop = Math.min(...rasterPlacements.map((p) => p.y));
+      const firstVecW = Math.min(1400, Math.max(520, vectorPages[0].w));
+      vectorOrigin = { x: maxRight + 64 + firstVecW / 2, y: minTop + Math.min(900, vectorPages[0].h) / 2 };
+    }
+    const vecPlacements = layoutImportedPages(
+      vectorPages.map((p) => ({ w: p.w, h: p.h })),
+      vectorOrigin
+    );
+    for (let i = 0; i < vectorPages.length; i++) {
+      const page = vectorPages[i];
+      const placed = vecPlacements[i];
+      const scale = placed.w / Math.max(1, page.w);
+      const inkDrafts = strokesToInkDrafts(page.strokes, placed.x, placed.y, scale);
+      drafts.push(...inkDrafts);
+      strokeCount += inkDrafts.length;
+    }
+    if (!cameraFocus && vecPlacements.length > 0) {
+      cameraFocus = vecPlacements[0];
+    }
+  }
+
+  return { drafts, cameraFocus, strokeCount };
 }
 
 /**
@@ -356,37 +492,22 @@ async function collectPages(
 export async function importGoodNotesToBoard(file: File, at?: Point): Promise<boolean> {
   const homeBoardId = board.id;
   const origin = at ?? centreOf(board.camera.view);
-  const { pages, note } = await collectPages(file);
+  const { pages, vectorPages, note } = await collectImport(file);
 
   if (board.id !== homeBoardId) return false;
 
-  const placements = layoutImportedPages(
-    pages.map((p) => ({ w: p.of[0], h: p.of[1] })),
-    origin
-  );
+  const built = await buildImportDrafts(pages, vectorPages, origin, homeBoardId);
+  if (!built || built.drafts.length === 0) return false;
 
-  const drafts: Draft[] = [];
-  for (let i = 0; i < pages.length; i++) {
-    const picture = await keepPicture(pages[i].blob);
-    if (board.id !== homeBoardId) return false;
-    drafts.push({
-      type: 'image',
-      picture,
-      of: pages[i].of,
-      ...placements[i]
-    });
-  }
-
-  const ids = board.add(drafts, { label: 'Import GoodNotes' });
+  const ids = board.add(built.drafts, { label: 'Import GoodNotes' });
   if (ids.length === 0) return false;
   board.tool = 'select';
-  board.select(ids);
+  board.select(ids.length <= 50 ? ids : []);
 
-  const first = placements[0];
-  if (first) board.camera.show(first, 1);
+  if (built.cameraFocus) board.camera.show(built.cameraFocus, 1);
 
-  const countText = ids.length === 1 ? '1 page' : `${ids.length} pages`;
-  toast(note ? `Imported ${countText}. ${note}` : `Imported ${countText} from "${file.name}".`);
+  const summary = summarizeImport(pages.length, built.strokeCount);
+  toast(note ? `Imported ${summary}. ${note}` : `Imported ${summary} from "${file.name}".`);
   return true;
 }
 
@@ -394,37 +515,22 @@ export async function importGoodNotesToBoard(file: File, at?: Point): Promise<bo
  * Creates a brand-new board named after the `.goodnotes` / `.pdf` file and imports its pages there.
  */
 export async function importGoodNotesAsNewBoard(file: File): Promise<boolean> {
-  const { pages, note } = await collectPages(file);
+  const { pages, vectorPages, note } = await collectImport(file);
   const title = boardTitleFromFile(file.name);
   await newBoard();
   board.name = title;
   const homeBoardId = board.id;
 
-  const placements = layoutImportedPages(
-    pages.map((p) => ({ w: p.of[0], h: p.of[1] })),
-    { x: 0, y: 0 }
-  );
+  const built = await buildImportDrafts(pages, vectorPages, { x: 0, y: 0 }, homeBoardId);
+  if (!built || built.drafts.length === 0) return false;
 
-  const drafts: Draft[] = [];
-  for (let i = 0; i < pages.length; i++) {
-    const picture = await keepPicture(pages[i].blob);
-    if (board.id !== homeBoardId) return false;
-    drafts.push({
-      type: 'image',
-      picture,
-      of: pages[i].of,
-      ...placements[i]
-    });
-  }
-
-  const ids = board.add(drafts, { label: 'Import GoodNotes' });
+  const ids = board.add(built.drafts, { label: 'Import GoodNotes' });
   board.tool = 'select';
-  board.select(ids);
+  board.select(ids.length <= 50 ? ids : []);
 
-  const box = boundsOf(placements.slice(0, 1));
-  if (box) board.camera.show(box, 1);
+  if (built.cameraFocus) board.camera.show(built.cameraFocus, 1);
 
-  const countText = ids.length === 1 ? '1 page' : `${ids.length} pages`;
-  toast(note ? `Opened "${title}" (${countText}). ${note}` : `Opened "${title}" (${countText}).`);
+  const summary = summarizeImport(pages.length, built.strokeCount);
+  toast(note ? `Opened "${title}" (${summary}). ${note}` : `Opened "${title}" (${summary}).`);
   return true;
 }
