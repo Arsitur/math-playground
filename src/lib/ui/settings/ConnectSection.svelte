@@ -12,6 +12,7 @@
   import {
     connectToLanUrl,
     lanSync,
+    pairWithCode,
     regenerateSyncToken,
     startSyncServer,
     stopSyncServer,
@@ -53,8 +54,31 @@
   let qrSvg = $state('');
   let copiedUrl = $state(false);
   let pairInput = $state('');
+  let pinInput = $state('');
   let pairing = $state(false);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  const formattedPairCode = $derived(
+    lanSync.pairCode && lanSync.pairCode.length === 6
+      ? `${lanSync.pairCode.slice(0, 3)} ${lanSync.pairCode.slice(3)}`
+      : null
+  );
+
+  async function submitPin() {
+    if (!pinInput.trim() || pairing) return;
+    pairing = true;
+    try {
+      const ok = await pairWithCode(pinInput);
+      if (ok) {
+        pinInput = '';
+        toast('Paired! This device stays connected across PC restarts.');
+      } else if (lanSync.error) {
+        toast({ text: lanSync.error, tone: 'problem' });
+      }
+    } finally {
+      pairing = false;
+    }
+  }
 
   async function pairWithPc() {
     if (!pairInput.trim() || pairing) return;
@@ -254,6 +278,38 @@
       {/if}
     </div>
 
+    {#if isTauriApp() && lanSync.serverRunning && formattedPairCode}
+      <div class="pin-card">
+        <span class="pin-label">6-digit pairing code</span>
+        <strong class="pin-code">{formattedPairCode}</strong>
+        <span class="pin-hint">Enter once on your iPad Home Screen app — stays paired across PC restarts.</span>
+      </div>
+    {/if}
+
+    {#if !isTauriApp() && lanSync.connected && lanSync.authExpired}
+      <form
+        class="pair-row"
+        onsubmit={(e) => {
+          e.preventDefault();
+          void submitPin();
+        }}
+      >
+        <input
+          class="pair-input pin-input"
+          type="text"
+          inputmode="numeric"
+          maxlength="7"
+          bind:value={pinInput}
+          placeholder="123 456"
+          aria-label="6-digit pairing code from PC"
+          autocomplete="one-time-code"
+        />
+        <button type="submit" class="btn activeBtn" disabled={pairing || pinInput.replace(/\D/g, '').length !== 6}>
+          {pairing ? 'Pairing…' : 'Pair'}
+        </button>
+      </form>
+    {/if}
+
     <div class="url-box">
       <code>{qrTarget}</code>
       <button type="button" class="btn-ghost" onclick={() => void copyUrl()}>
@@ -320,5 +376,44 @@
   .pair-input:focus {
     outline: 1.5px solid var(--accent);
     outline-offset: 0;
+  }
+
+  .pin-card {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-s);
+    background: var(--raised);
+  }
+
+  .pin-label {
+    color: var(--muted);
+    font-size: 11px;
+    text-transform: uppercase;
+    letter-spacing: 0.06em;
+  }
+
+  .pin-code {
+    color: var(--ink);
+    font-size: 22px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.12em;
+  }
+
+  .pin-hint {
+    color: var(--muted);
+    font-size: 12px;
+  }
+
+  .pin-input {
+    font-size: 18px;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.14em;
+    text-align: center;
   }
 </style>

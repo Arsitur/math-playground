@@ -55,6 +55,7 @@ export interface SyncServerInfo {
   lanIp: string | null;
   port: number | null;
   token?: string | null;
+  pairCode?: string | null;
 }
 
 export interface SyncConflict {
@@ -243,6 +244,7 @@ export function extractSyncTokenFromHash(hash: string): { token: string | null; 
 const connectedCell = new Cell(false);
 const serverRunningCell = new Cell(false);
 const serverUrlCell = new Cell<string | null>(null);
+const pairCodeCell = new Cell<string | null>(null);
 const lastSyncCell = new Cell<number | null>(null);
 const syncingCell = new Cell(false);
 const errorCell = new Cell<string | null>(null);
@@ -269,6 +271,9 @@ export const lanSync = {
   },
   get serverUrl(): string | null {
     return serverUrlCell.get();
+  },
+  get pairCode(): string | null {
+    return pairCodeCell.get();
   },
   get lastSync(): number | null {
     return lastSyncCell.get();
@@ -541,6 +546,7 @@ export function resetLanSyncForTest(): void {
   connectedCell.set(false);
   serverRunningCell.set(false);
   serverUrlCell.set(null);
+  pairCodeCell.set(null);
   lastSyncCell.set(null);
   syncingCell.set(false);
   errorCell.set(null);
@@ -559,13 +565,15 @@ function mapServerInfo(info: {
   lan_ip: string;
   port: number;
   token?: string;
+  pair_code?: string;
 }): SyncServerInfo {
   return {
     running: info.running,
     url: info.url || null,
     lanIp: info.lan_ip || null,
     port: info.port || null,
-    token: info.token ?? null
+    token: info.token ?? null,
+    pairCode: info.pair_code || null
   };
 }
 
@@ -602,9 +610,11 @@ export async function startSyncServer(): Promise<SyncServerInfo | null> {
       lan_ip: string;
       port: number;
       token?: string;
+      pair_code?: string;
     }>('sync_server_start');
     serverRunningCell.set(info.running);
     serverUrlCell.set(info.url || null);
+    pairCodeCell.set(info.pair_code || null);
     errorCell.set(null);
     try {
       localStorage.setItem(SYNC_KEY, '1');
@@ -627,6 +637,7 @@ export async function stopSyncServer(): Promise<void> {
   } finally {
     serverRunningCell.set(false);
     serverUrlCell.set(null);
+    pairCodeCell.set(null);
     stopDesktopLiveListener();
     if (unlistenTauri) {
       unlistenTauri();
@@ -648,9 +659,11 @@ export async function regenerateSyncToken(): Promise<SyncServerInfo | null> {
       lan_ip: string;
       port: number;
       token?: string;
+      pair_code?: string;
     }>('sync_server_regenerate_token');
     serverRunningCell.set(info.running);
     serverUrlCell.set(info.url || null);
+    pairCodeCell.set(info.pair_code || null);
     errorCell.set(null);
     return mapServerInfo(info);
   } catch (problem) {
@@ -684,7 +697,11 @@ function parseBoardsPayload(data: unknown): {
   };
 }
 
-async function recordConflictFromServer(
+/**
+ * Resolves a conflicting edit cleanly in place using last-write-wins timestamp comparison.
+ * Never creates duplicate `(conflict copy)` boards.
+ */
+async function resolveConflictInPlace(
   id: string,
   localCard: SyncBoardMeta,
   remoteChangedHint?: number
@@ -700,26 +717,32 @@ async function recordConflictFromServer(
   if (!res.ok) return true;
 
   const remoteText = await res.text();
-  const remoteChanged = readChangedFromJson(remoteText, remoteChangedHint ?? Date.now());
-  // Force `keep-both` so local edits are always preserved as a conflict copy.
-  const outcome = await upsertSyncedBoard(remoteText, {
-    expectedId: id,
-    baseChanged: -1,
-    onConflict: 'keep-both'
-  });
+  const remoteChanged = readChangedFromJson(remoteText, remoteChangedHint ?? 0);
 
-  lastSyncedMap.set(id, remoteChanged);
-  if ((outcome.status === 'created' || outcome.status === 'updated') && outcome.conflictCopyId) {
-    const conflict: SyncConflict = {
-      id,
-      conflictCopyId: outcome.conflictCopyId,
-      name: localCard.name,
-      localChanged: localCard.changed,
-      remoteChanged
-    };
-    const next = [...conflictsCell.get().filter((c) => c.id !== id), conflict];
-    conflictsCell.set(next);
-    notifyConflict(conflict);
+  if (localCard.changed >= remoteChanged) {
+    const exported = await exportBoard(id);
+    const text = await exported.content.text();
+    const putRes = await doFetch(apiUrl(`/api/sync/board/${encodeURIComponent(id)}`), {
+      method: 'PUT',
+      headers: authHeaders({
+        'Content-Type': 'application/json',
+        'X-Base-Changed': String(remoteChanged)
+      }),
+      body: text
+    });
+    if (putRes.status === 401) {
+      handleAuthExpired();
+      return false;
+    }
+    if (putRes.ok) {
+      lastSyncedMap.set(id, readChangedFromJson(text, localCard.changed));
+      return true;
+    }
+  }
+
+  const outcome = await upsertSyncedBoard(remoteText, { expectedId: id });
+  if (outcome.status === 'created' || outcome.status === 'updated') {
+    lastSyncedMap.set(id, remoteChanged);
   }
   return true;
 }
@@ -855,7 +878,7 @@ export async function syncNow(): Promise<boolean> {
       }
       const localCard = localMap.get(id);
       if (!localCard) continue;
-      const ok = await recordConflictFromServer(id, localCard, remoteMap.get(id)?.changed);
+      const ok = await resolveConflictInPlace(id, localCard, remoteMap.get(id)?.changed);
       if (!ok) return false;
     }
 
@@ -929,7 +952,7 @@ export async function syncNow(): Promise<boolean> {
           const body = (await res.json()) as { remoteChanged?: unknown };
           if (typeof body.remoteChanged === 'number') remoteChangedHint = body.remoteChanged;
         } catch {}
-        const ok = await recordConflictFromServer(id, localCard, remoteChangedHint);
+        const ok = await resolveConflictInPlace(id, localCard, remoteChangedHint);
         if (!ok) return false;
         continue;
       }
@@ -949,6 +972,53 @@ export async function syncNow(): Promise<boolean> {
     return false;
   } finally {
     syncingCell.set(false);
+  }
+}
+
+/**
+ * Pairs this browser / iPad Home Screen app with the PC desktop server using its 6-digit code.
+ * Stores the persistent pairing token in both `localStorage` and `sessionStorage`.
+ */
+export async function pairWithCode(code: string): Promise<boolean> {
+  const digits = code.replace(/[\s-]+/g, '');
+  if (!/^\d{6}$/.test(digits)) {
+    errorCell.set('Enter the 6-digit code shown on your PC.');
+    return false;
+  }
+  errorCell.set(null);
+  try {
+    const res = await doFetch(apiUrl('/api/sync/pair'), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code: digits })
+    });
+    if (!res.ok) {
+      let message = 'Invalid pairing code.';
+      try {
+        const body = (await res.json()) as { error?: unknown };
+        if (typeof body.error === 'string' && body.error.trim()) message = body.error;
+      } catch {}
+      errorCell.set(message);
+      return false;
+    }
+    const data = (await res.json()) as { ok?: boolean; token?: unknown };
+    if (!data?.ok || typeof data.token !== 'string' || !data.token) {
+      errorCell.set('Pairing response was missing its token.');
+      return false;
+    }
+    writeSessionToken(data.token);
+    authExpiredCell.set(false);
+    errorCell.set(null);
+    initialSyncDone = false;
+    connectedCell.set(true);
+    wireLiveSync();
+    startLiveEventStream();
+    await syncNow();
+    scheduleNextPoll();
+    return true;
+  } catch (problem) {
+    errorCell.set(problem instanceof Error ? problem.message : String(problem));
+    return false;
   }
 }
 
@@ -1049,10 +1119,12 @@ export async function initLanSync(): Promise<() => void> {
         lan_ip: string;
         port: number;
         token?: string;
+        pair_code?: string;
       }>('sync_server_status');
       if (disposed) return teardown;
       serverRunningCell.set(status.running);
       serverUrlCell.set(status.running ? status.url : null);
+      pairCodeCell.set(status.pair_code || null);
       if (status.running) {
         await ensureSyncUpdatedListener();
         wireLiveSync();

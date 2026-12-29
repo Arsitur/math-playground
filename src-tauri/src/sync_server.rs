@@ -1,6 +1,7 @@
 use crate::{
     atomic_write_board, delete_board_files, filename, find_board_file, lock_or_recover,
-    now_epoch_ms, read_tombstones, record_tombstone, remove_tombstone_if_older, MAX_BOARD_BYTES,
+    now_epoch_ms, read_tombstones, record_tombstone, remove_tombstone_if_older, write_file_atomic,
+    MAX_BOARD_BYTES,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -13,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use subtle::ConstantTimeEq;
 use tauri::{AppHandle, Emitter};
 
@@ -35,6 +36,7 @@ pub struct SyncServerInfo {
     pub lan_ip: String,
     pub port: u16,
     pub token: String,
+    pub pair_code: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -136,12 +138,50 @@ impl Drop for CounterGuard {
     }
 }
 
+const PAIR_MAX_FAILS: u32 = 10;
+const PAIR_WINDOW: Duration = Duration::from_secs(60);
+
+#[derive(Default)]
+pub struct PairLimiter {
+    state: Mutex<Option<(Instant, u32)>>,
+}
+
+impl PairLimiter {
+    fn is_limited(&self, now: Instant) -> bool {
+        let guard = lock_or_recover(&self.state);
+        match *guard {
+            Some((start, fails)) if now.duration_since(start) < PAIR_WINDOW => {
+                fails >= PAIR_MAX_FAILS
+            }
+            _ => false,
+        }
+    }
+
+    fn record_failure(&self, now: Instant) {
+        let mut guard = lock_or_recover(&self.state);
+        match *guard {
+            Some((start, fails)) if now.duration_since(start) < PAIR_WINDOW => {
+                *guard = Some((start, fails.saturating_add(1)));
+            }
+            _ => {
+                *guard = Some((now, 1));
+            }
+        }
+    }
+
+    fn reset(&self) {
+        *lock_or_recover(&self.state) = None;
+    }
+}
+
 pub struct SyncState {
     stop: Mutex<Option<Arc<AtomicBool>>>,
     info: Mutex<SyncServerInfo>,
     token: Arc<Mutex<String>>,
+    token_path: Mutex<Option<PathBuf>>,
     dir: Mutex<Option<Arc<Mutex<PathBuf>>>>,
     live: Arc<LiveHub>,
+    pair_limiter: Arc<PairLimiter>,
 }
 
 impl Default for SyncState {
@@ -150,8 +190,10 @@ impl Default for SyncState {
             stop: Mutex::new(None),
             info: Mutex::new(SyncServerInfo::default()),
             token: Arc::new(Mutex::new(String::new())),
+            token_path: Mutex::new(None),
             dir: Mutex::new(None),
             live: Arc::new(LiveHub::new()),
+            pair_limiter: Arc::new(PairLimiter::default()),
         }
     }
 }
@@ -168,6 +210,80 @@ pub fn generate_token() -> Result<String, String> {
     let mut bytes = [0u8; 32];
     getrandom::getrandom(&mut bytes).map_err(|e| format!("Failed to generate pairing token: {e}"))?;
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+fn is_valid_token_hex(s: &str) -> bool {
+    s.len() == 64 && s.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+pub fn load_or_create_token(path: &Path) -> Result<String, String> {
+    if let Ok(raw) = fs::read_to_string(path) {
+        let trimmed = raw.trim().to_ascii_lowercase();
+        if is_valid_token_hex(&trimmed) {
+            return Ok(trimmed);
+        }
+    }
+    let token = generate_token()?;
+    write_file_atomic(path, "sync-token.txt", token.as_bytes())?;
+    Ok(token)
+}
+
+/// Deterministically derives a 6-digit pairing PIN from the persistent sync token.
+pub fn derive_pair_code(token: &str) -> String {
+    let mut hash: u64 = 0xcbf29ce484222325;
+    for b in token.bytes() {
+        hash ^= b as u64;
+        hash = hash.wrapping_mul(0x100000001b3);
+    }
+    format!("{:06}", hash % 1_000_000)
+}
+
+pub fn handle_pair_request(
+    req: &RequestData,
+    expected_token: &str,
+    limiter: &PairLimiter,
+    now: Instant,
+) -> Option<(String, &'static str, Vec<u8>)> {
+    if req.path != "/api/sync/pair" || req.method != "POST" {
+        return None;
+    }
+    if !check_origin_for_mutation(&req.headers) {
+        let (s, c, b, _) = err_response("403 Forbidden", "origin mismatch");
+        return Some((s, c, b));
+    }
+    if limiter.is_limited(now) {
+        let (s, c, b, _) = err_response(
+            "429 Too Many Requests",
+            "Too many attempts — wait a minute and try again.",
+        );
+        return Some((s, c, b));
+    }
+    let Ok(text) = std::str::from_utf8(&req.body) else {
+        let (s, c, b, _) = err_response("400 Bad Request", "invalid utf8");
+        return Some((s, c, b));
+    };
+    let Ok(json) = serde_json::from_str::<Value>(text) else {
+        let (s, c, b, _) = err_response("400 Bad Request", "invalid json");
+        return Some((s, c, b));
+    };
+    let raw_code = json.get("code").and_then(|v| v.as_str()).unwrap_or("");
+    let digits: String = raw_code
+        .chars()
+        .filter(|c| !c.is_whitespace() && *c != '-')
+        .collect();
+    let expected_code = derive_pair_code(expected_token);
+    if digits.len() != 6 || !verify_token(&digits, &expected_code) {
+        limiter.record_failure(now);
+        let (s, c, b, _) = err_response("401 Unauthorized", "Invalid pairing code.");
+        return Some((s, c, b));
+    }
+    limiter.reset();
+    let (s, c, b, _) = json_response(
+        "200 OK",
+        serde_json::json!({ "ok": true, "token": expected_token }),
+        None,
+    );
+    Some((s, c, b))
 }
 
 pub fn verify_token(provided: &str, expected: &str) -> bool {
@@ -883,6 +999,7 @@ fn handle(
     dir: &Arc<Mutex<PathBuf>>,
     token: &Arc<Mutex<String>>,
     live: &Arc<LiveHub>,
+    pair_limiter: &Arc<PairLimiter>,
     stop: &Arc<AtomicBool>,
     worker_guard: WorkerGuard,
 ) {
@@ -915,6 +1032,12 @@ fn handle(
         drop(worker_guard);
         handle_sse(stream, &req, live, &token_snapshot, stop);
         return;
+    }
+
+    if let Some((status, ctype, body)) =
+        handle_pair_request(&req, &token_snapshot, pair_limiter, Instant::now())
+    {
+        return respond_with_cors(stream, &status, ctype, &body, cors_origin);
     }
 
     if let Some((status, ctype, body, published)) = handle_live_post(&req, live, &token_snapshot) {
@@ -967,7 +1090,12 @@ pub fn update_dir(state: &SyncState, new_dir: &Path) {
     }
 }
 
-pub fn start(app: AppHandle, state: &SyncState, dir_path: PathBuf) -> Result<SyncServerInfo, String> {
+pub fn start(
+    app: AppHandle,
+    state: &SyncState,
+    dir_path: PathBuf,
+    token_file: PathBuf,
+) -> Result<SyncServerInfo, String> {
     if let Some(old_stop) = lock_or_recover(&state.stop).take() {
         old_stop.store(true, Ordering::Relaxed);
     }
@@ -975,10 +1103,12 @@ pub fn start(app: AppHandle, state: &SyncState, dir_path: PathBuf) -> Result<Syn
     let token = {
         let mut guard = lock_or_recover(&state.token);
         if guard.is_empty() {
-            *guard = generate_token()?;
+            *guard = load_or_create_token(&token_file)?;
         }
         guard.clone()
     };
+    *lock_or_recover(&state.token_path) = Some(token_file);
+    let pair_code = derive_pair_code(&token);
 
     let lan_ip = detect_lan_ip();
     let mut bound = None;
@@ -998,6 +1128,7 @@ pub fn start(app: AppHandle, state: &SyncState, dir_path: PathBuf) -> Result<Syn
     let shared_dir = Arc::new(Mutex::new(dir_path));
     let shared_token = state.token.clone();
     let shared_live = state.live.clone();
+    let shared_limiter = state.pair_limiter.clone();
     let active_workers = Arc::new(AtomicUsize::new(0));
 
     let url = format_sync_url(&lan_ip, port, &token);
@@ -1007,6 +1138,7 @@ pub fn start(app: AppHandle, state: &SyncState, dir_path: PathBuf) -> Result<Syn
         lan_ip,
         port,
         token,
+        pair_code,
     };
 
     *lock_or_recover(&state.stop) = Some(stop);
@@ -1036,10 +1168,20 @@ pub fn start(app: AppHandle, state: &SyncState, dir_path: PathBuf) -> Result<Syn
                     let dir_c = shared_dir.clone();
                     let token_c = shared_token.clone();
                     let live_c = shared_live.clone();
+                    let limiter_c = shared_limiter.clone();
                     let stop_c = stop_thread.clone();
                     let guard = WorkerGuard(active_workers.clone());
                     thread::spawn(move || {
-                        handle(&mut stream, &app_c, &dir_c, &token_c, &live_c, &stop_c, guard);
+                        handle(
+                            &mut stream,
+                            &app_c,
+                            &dir_c,
+                            &token_c,
+                            &live_c,
+                            &limiter_c,
+                            &stop_c,
+                            guard,
+                        );
                     });
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -1060,8 +1202,14 @@ pub fn stop(state: &SyncState) {
     state.live.close_all();
     *lock_or_recover(&state.dir) = None;
     let existing_token = lock_or_recover(&state.token).clone();
+    let existing_code = if existing_token.is_empty() {
+        String::new()
+    } else {
+        derive_pair_code(&existing_token)
+    };
     *lock_or_recover(&state.info) = SyncServerInfo {
         token: existing_token,
+        pair_code: existing_code,
         ..SyncServerInfo::default()
     };
 }
@@ -1072,9 +1220,14 @@ pub fn status(state: &SyncState) -> SyncServerInfo {
 
 pub fn regenerate_token(state: &SyncState) -> Result<SyncServerInfo, String> {
     let new_token = generate_token()?;
+    if let Some(path) = lock_or_recover(&state.token_path).clone() {
+        write_file_atomic(&path, "sync-token.txt", new_token.as_bytes())?;
+    }
+    let new_code = derive_pair_code(&new_token);
     *lock_or_recover(&state.token) = new_token.clone();
     let mut info = lock_or_recover(&state.info);
     info.token = new_token.clone();
+    info.pair_code = new_code;
     if info.running {
         info.url = format_sync_url(&info.lan_ip, info.port, &new_token);
     }
@@ -1425,11 +1578,13 @@ mod tests {
             url: format_sync_url("192.168.1.42", 5180, &initial_token),
             lan_ip: "192.168.1.42".into(),
             port: 5180,
-            token: initial_token,
+            token: initial_token.clone(),
+            pair_code: derive_pair_code(&initial_token),
         };
         let old = status(&state);
         let updated = regenerate_token(&state).unwrap();
         assert_ne!(old.token, updated.token);
+        assert_eq!(updated.pair_code, derive_pair_code(&updated.token));
         assert_eq!(
             updated.url,
             format!("http://192.168.1.42:5180/#sync={}", updated.token)
@@ -1559,5 +1714,67 @@ mod tests {
         assert!(!check_sse_auth(&bad, &token));
 
         assert_eq!(percent_decode("abc%20123+x"), "abc 123 x");
+    }
+
+    #[test]
+    fn persistent_token_and_pair_code_endpoint() {
+        let dir = make_temp_dir("pair_code");
+        let token_file = dir.join("sync-token.txt");
+        let t1 = load_or_create_token(&token_file).unwrap();
+        let t2 = load_or_create_token(&token_file).unwrap();
+        assert_eq!(t1, t2, "token must persist across restarts");
+
+        let code = derive_pair_code(&t1);
+        assert_eq!(code.len(), 6);
+        assert!(code.bytes().all(|b| b.is_ascii_digit()));
+
+        let limiter = PairLimiter::default();
+        let now = Instant::now();
+
+        // Reject cross-origin
+        let evil = req_with_headers(
+            "POST",
+            "/api/sync/pair",
+            &[("Host", "192.168.1.7:5180"), ("Origin", "http://evil.example")],
+            format!(r#"{{"code":"{code}"}}"#).as_bytes(),
+        );
+        assert_eq!(
+            handle_pair_request(&evil, &t1, &limiter, now).unwrap().0,
+            "403 Forbidden"
+        );
+
+        // Accept formatted code with space
+        let spaced = format!("{} {}", &code[..3], &code[3..]);
+        let ok = req_with_headers(
+            "POST",
+            "/api/sync/pair",
+            &[],
+            format!(r#"{{"code":"{spaced}"}}"#).as_bytes(),
+        );
+        let (st, _, body) = handle_pair_request(&ok, &t1, &limiter, now).unwrap();
+        assert_eq!(st, "200 OK");
+        let json: Value = serde_json::from_slice(&body).unwrap();
+        assert_eq!(json["token"], t1);
+
+        // Wrong code returns 401 and triggers 429 rate limit after 10 failures
+        let wrong_code = if code == "000000" { "111111" } else { "000000" };
+        let bad_req = req_with_headers(
+            "POST",
+            "/api/sync/pair",
+            &[],
+            format!(r#"{{"code":"{wrong_code}"}}"#).as_bytes(),
+        );
+        for _ in 0..PAIR_MAX_FAILS {
+            assert_eq!(
+                handle_pair_request(&bad_req, &t1, &limiter, now).unwrap().0,
+                "401 Unauthorized"
+            );
+        }
+        assert_eq!(
+            handle_pair_request(&ok, &t1, &limiter, now).unwrap().0,
+            "429 Too Many Requests"
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

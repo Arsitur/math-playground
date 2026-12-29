@@ -156,22 +156,30 @@ export function currentColor(): Color | null {
 }
 
 /** The widths each tool offers. */
-export const SIZES: Readonly<Record<'pen' | 'marker' | 'shape', readonly number[]>> = {
+export const SIZES: Readonly<Record<'pen' | 'marker' | 'eraser' | 'shape', readonly number[]>> = {
   pen: [1.75, 3, 5, 9],
   marker: [12, 22, 36],
+  eraser: [10, 18, 30, 48],
   shape: [1.5, 2, 4, 7]
 };
 export const PEN_THICKNESS_STEPS: readonly number[] = [
   1, 1.5, 1.75, 2.25, 3, 4, 5, 6.5, 9, 12, 16, 22
 ];
 export const MARKER_THICKNESS_STEPS: readonly number[] = [8, 12, 16, 22, 28, 36, 48];
+export const ERASER_THICKNESS_STEPS: readonly number[] = [6, 10, 14, 18, 24, 30, 40, 48, 64];
 
-/** Moves the active pen or marker thickness one step up or down its smooth ladder. */
+/** Moves the active pen, marker, or eraser thickness one step up or down its smooth ladder. */
 export function stepInkSize(direction: 1 | -1): number | null {
   const tool = board.tool;
-  if (tool !== 'pen' && tool !== 'marker') return null;
-  const inkKey: 'pen' | 'marker' = tool === 'marker' ? 'marker' : 'pen';
-  const steps = inkKey === 'marker' ? MARKER_THICKNESS_STEPS : PEN_THICKNESS_STEPS;
+  if (tool !== 'pen' && tool !== 'marker' && tool !== 'eraser') return null;
+  const inkKey: 'pen' | 'marker' | 'eraser' =
+    tool === 'marker' ? 'marker' : tool === 'eraser' ? 'eraser' : 'pen';
+  const steps =
+    inkKey === 'marker'
+      ? MARKER_THICKNESS_STEPS
+      : inkKey === 'eraser'
+        ? ERASER_THICKNESS_STEPS
+        : PEN_THICKNESS_STEPS;
   const current = board.inks[inkKey].size;
   const next =
     direction > 0
@@ -211,20 +219,26 @@ const tools: Command[] = [
   { id: 'tool.eraser', label: 'Eraser', keys: 'e', icon: Eraser, run: choose('eraser') },
   {
     id: 'pen.thicker',
-    label: 'Thicker pen',
-    hint: 'increase brush thickness while drawing',
+    label: 'Thicker brush / eraser',
+    hint: 'increase pen, marker, or eraser size',
     keys: 'up',
     quiet: true,
-    when: () => present() && (board.tool === 'pen' || board.tool === 'marker') && board.selection.length === 0,
+    when: () =>
+      present() &&
+      (board.tool === 'pen' || board.tool === 'marker' || board.tool === 'eraser') &&
+      board.selection.length === 0,
     run: () => void stepInkSize(1)
   },
   {
     id: 'pen.thinner',
-    label: 'Thinner pen',
-    hint: 'decrease brush thickness while drawing',
+    label: 'Thinner brush / eraser',
+    hint: 'decrease pen, marker, or eraser size',
     keys: 'down',
     quiet: true,
-    when: () => present() && (board.tool === 'pen' || board.tool === 'marker') && board.selection.length === 0,
+    when: () =>
+      present() &&
+      (board.tool === 'pen' || board.tool === 'marker' || board.tool === 'eraser') &&
+      board.selection.length === 0,
     run: () => void stepInkSize(-1)
   },
   { id: 'tool.lasso', label: 'Lasso sketch', keys: 'w', icon: Lasso, run: choose('lasso') },

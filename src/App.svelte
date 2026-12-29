@@ -4,7 +4,8 @@
   import { flushDiskSync, initAutoSave, syncBoardToDisk } from './lib/board/autosave';
   import { board, keeper, newBoard, openBoard } from './lib/board/current.svelte';
   import { initPencilBridge } from './lib/board/pencil-bridge';
-  import { initLanSync, setSyncConflictHandler } from './lib/board/sync';
+  import { initLanSync, lanSync, setSyncConflictHandler } from './lib/board/sync';
+  import { isTauriApp } from './lib/board/autosave';
   import type { Point } from './lib/board/types';
   import { isTyping } from './lib/board/typing';
   import { exampleHere } from './lib/examples/open';
@@ -115,6 +116,22 @@
     if (status !== 'failed' || !problem || warned) return;
     warned = true;
     toast({ text: problem, tone: 'problem', action: { label: 'Export', run: () => run('board.export') } });
+  });
+
+  let promptedPair = false;
+  $effect(() => {
+    if (isTauriApp() || !lanSync.connected || !lanSync.authExpired || promptedPair) return;
+    promptedPair = true;
+    toast({
+      text: 'Enter the 6-digit pairing code from your PC.',
+      action: {
+        label: 'Pair',
+        run: () => {
+          shell.settingsTab = 'connect';
+          shell.settings = true;
+        }
+      }
+    });
   });
 
   onMount(() => {

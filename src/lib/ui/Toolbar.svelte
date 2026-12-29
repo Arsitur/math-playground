@@ -55,7 +55,13 @@ less used parts move into the colour button and into the plus menu, so that it a
   const showColors = $derived(prefs.showToolbarColors && activeColors.length > 0);
   const hiddenToolSet = $derived(new Set(prefs.hiddenTools));
   const pen = $derived(
-    board.tool === 'pen' ? 'pen' : board.tool === 'marker' ? 'marker' : null
+    board.tool === 'pen'
+      ? 'pen'
+      : board.tool === 'marker'
+        ? 'marker'
+        : board.tool === 'eraser'
+          ? 'eraser'
+          : null
   );
   const sizes = $derived(pen ? SIZES[pen] : []);
 

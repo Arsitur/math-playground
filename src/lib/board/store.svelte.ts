@@ -9,6 +9,7 @@ import { homeOf, isIdea, withContents } from './ideas';
 import { newId } from './ids';
 import { join, Log, type Joins, type Step } from './log';
 import { SpatialGrid } from './spatial-grid';
+import { isIPad } from '../ui/keys';
 import type { BoardFile, BoardObject, Color, IdeaObject, ObjectType, Point } from './types';
 import { readObject } from './validate';
 
@@ -159,12 +160,13 @@ export class BoardStore {
   readonly #selection = new Cell<readonly string[]>([]);
   readonly #inside = new Cell<string | null>(null);
   readonly #insideAt = new Cell<Point | null>(null);
-  readonly #tool = new Cell<ToolName>('select');
+  readonly #tool = new Cell<ToolName>(isIPad() ? 'pen' : 'select');
 
   /** Each tool remembers its own colour and size. */
   readonly inks = {
     pen: new Ink('ink', 3),
     marker: new Ink('yellow', 22),
+    eraser: new Ink('ink', 18),
     shape: new Ink('ink', 2),
     note: new Ink('ink', 22)
   };
@@ -1091,6 +1093,7 @@ function partly(was: BoardObject, is: BoardObject, keys: ReadonlySet<string>): B
 
 function inkOf(tool: ToolName): keyof BoardStore['inks'] {
   if (tool === 'marker') return 'marker';
+  if (tool === 'eraser') return 'eraser';
   if (tool === 'line' || tool === 'arrow' || tool === 'rect' || tool === 'ellipse') return 'shape';
   return 'pen';
 }

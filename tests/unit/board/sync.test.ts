@@ -53,6 +53,7 @@ import {
   extractSyncTokenFromHash,
   initLanSync,
   lanSync,
+  pairWithCode,
   planSyncDiff,
   resetLanSyncForTest,
   resolveConflict,
@@ -417,10 +418,11 @@ describe('Sync v2 round-trip integration', () => {
     expect(server.boards.size).toBe(0);
   });
 
-  it('handles 409 conflict by preserving both versions and supports keep-pc, keep-ipad, and keep-both', async () => {
+  it('resolves 409 conflict in place via last-write-wins with zero duplicate conflict copies', async () => {
     const now = Date.now();
 
-    for (const choice of ['keep-pc', 'keep-ipad', 'keep-both'] as const) {
+    // Case 1: local is newer -> local wins in place on both PC and iPad (still 1 board)
+    {
       resetLanSyncForTest();
       mockState.vault = new MemoryVault();
       const server = new MockSyncServer();
@@ -433,7 +435,6 @@ describe('Sync v2 round-trip integration', () => {
         'Init'
       );
       server.putBoard('c1', 'PC Version', now - 2000);
-      // Match lastSynced to the server snapshot so planSyncDiff chooses push and hits HTTP 409 on PUT.
       server.force409OnPut = true;
 
       setSyncTransport(server.createTransport(storage, (c) => seenConflicts.push(c)));
@@ -444,34 +445,75 @@ describe('Sync v2 round-trip integration', () => {
       });
 
       expect(await syncNow()).toBe(true);
-      expect(seenConflicts).toHaveLength(1);
-      expect(lanSync.conflicts).toHaveLength(1);
-      expect(lanSync.status).toBe('conflict');
-
-      let cards = await listBoards();
-      expect(cards).toHaveLength(2);
-      expect(cards.find((c) => c.id === 'c1')?.name).toBe('PC Version');
-      expect(cards.find((c) => c.id === lanSync.conflicts[0].conflictCopyId)?.name).toBe(
-        'iPad Version (conflict copy)'
-      );
-
-      await resolveConflict('c1', choice);
+      expect(seenConflicts).toHaveLength(0);
       expect(lanSync.conflicts).toHaveLength(0);
-
-      cards = await listBoards();
-      if (choice === 'keep-pc') {
-        expect(cards).toHaveLength(1);
-        expect(cards[0].name).toBe('PC Version');
-        expect(server.boards.get('c1')?.name).toBe('PC Version');
-      } else if (choice === 'keep-ipad') {
-        expect(cards).toHaveLength(1);
-        expect(cards[0].id).toBe('c1');
-        expect(cards[0].name).toBe('iPad Version');
-        expect(server.boards.get('c1')?.name).toBe('iPad Version');
-      } else {
-        expect(cards).toHaveLength(2);
-      }
+      const cards = await listBoards();
+      expect(cards).toHaveLength(1);
+      expect(cards[0].id).toBe('c1');
+      expect(cards[0].name).toBe('iPad Version');
+      expect(server.boards.get('c1')?.name).toBe('iPad Version');
     }
+
+    // Case 2: remote is newer -> remote wins in place on local (still 1 board)
+    {
+      resetLanSyncForTest();
+      mockState.vault = new MemoryVault();
+      const server = new MockSyncServer();
+      const storage = new Map<string, string>();
+      const seenConflicts: SyncConflict[] = [];
+
+      await writeFile(
+        mockState.vault,
+        makeBoardFile({ id: 'c1', name: 'Older iPad', changed: now - 3000 }),
+        'Init'
+      );
+      server.putBoard('c1', 'Newer PC', now - 1000);
+      server.force409OnPut = true;
+
+      setSyncTransport(server.createTransport(storage, (c) => seenConflicts.push(c)));
+      configureSyncSessionForTest({
+        connected: true,
+        token: server.token,
+        lastSynced: { c1: now - 4000 }
+      });
+
+      expect(await syncNow()).toBe(true);
+      expect(seenConflicts).toHaveLength(0);
+      expect(lanSync.conflicts).toHaveLength(0);
+      const cards = await listBoards();
+      expect(cards).toHaveLength(1);
+      expect(cards[0].id).toBe('c1');
+      expect(cards[0].name).toBe('Newer PC');
+    }
+  });
+
+  it('pairWithCode exchanges a valid 6-digit PIN for the persistent token and rejects bad codes', async () => {
+    const server = new MockSyncServer();
+    const storage = new Map<string, string>();
+    const inner = server.createTransport(storage);
+
+    setSyncTransport({
+      ...inner,
+      fetch: async (input, init) => {
+        if (input === './api/sync/pair') {
+          const body = JSON.parse(String(init?.body ?? '{}')) as { code?: string };
+          if (body.code === '482917') {
+            return new Response(JSON.stringify({ ok: true, token: server.token }), { status: 200 });
+          }
+          return new Response(JSON.stringify({ error: 'Invalid pairing code.' }), { status: 401 });
+        }
+        return inner.fetch(input, init);
+      }
+    });
+
+    expect(await pairWithCode('000 000')).toBe(false);
+    expect(lanSync.error).toContain('Invalid pairing code');
+    expect(storage.get(SYNC_TOKEN_STORAGE_KEY)).toBeUndefined();
+
+    expect(await pairWithCode('482 917')).toBe(true);
+    expect(storage.get(SYNC_TOKEN_STORAGE_KEY)).toBe(server.token);
+    expect(lanSync.connected).toBe(true);
+    expect(lanSync.authExpired).toBe(false);
   });
 
   it('sets authExpired on 401 and stops retrying', async () => {

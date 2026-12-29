@@ -10,10 +10,7 @@ import type { Camera, Point } from '../types';
 import type { Colors } from '../../theme/theme.svelte';
 import type { Press, Tool } from './tool';
 
-/** Radius of the eraser, in CSS pixels. */
-const RADIUS = 9;
-
-/** Takes away whole strokes. Nothing but ink can be erased. */
+/** Takes away ink strokes or partial segments. Nothing but ink can be erased. */
 export class EraserTool implements Tool {
   readonly name = 'eraser';
   #gesture: Gesture | null = null;
@@ -23,8 +20,12 @@ export class EraserTool implements Tool {
 
   constructor(readonly desk: Desk) {}
 
+  get #radius(): number {
+    return Math.max(3, this.desk.board.inks.eraser.size / 2);
+  }
+
   get cursor(): string {
-    return ringCursor(this.desk.colors.muted, RADIUS);
+    return ringCursor(this.desk.colors.muted, this.#radius);
   }
 
   down(p: Press): void {
@@ -73,7 +74,7 @@ export class EraserTool implements Tool {
     if (!gesture) return;
     const { board } = this.desk;
     const unit = 1 / board.camera.z;
-    const reach = RADIUS * unit;
+    const reach = this.#radius * unit;
 
     if (prefs.eraserMode === 'stroke') {
       const gone = new Set<string>();
@@ -121,17 +122,18 @@ export class EraserTool implements Tool {
 
   paint(ctx: CanvasRenderingContext2D, _: Camera, colors: Colors): void {
     if (!this.#at) return;
+    const radius = this.#radius;
     if (!this.#gesture) {
       paintPencilHoverRing(ctx, this.#at, {
         kind: 'eraser',
         color: colors.muted,
         paper: colors.paper,
-        radius: RADIUS
+        radius
       });
       return;
     }
     ctx.beginPath();
-    ctx.arc(this.#at.x, this.#at.y, RADIUS, 0, Math.PI * 2);
+    ctx.arc(this.#at.x, this.#at.y, radius, 0, Math.PI * 2);
     ctx.globalAlpha = 0.22;
     ctx.fillStyle = colors.ink;
     ctx.fill();

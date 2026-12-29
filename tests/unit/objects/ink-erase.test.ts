@@ -5,6 +5,7 @@ import { readObject } from '../../../src/lib/board/validate';
 import { eraseInkSegment } from '../../../src/lib/objects/ink/erase';
 import { prefs } from '../../../src/lib/theme/prefs.svelte';
 import {
+  ERASER_THICKNESS_STEPS,
   MARKER_THICKNESS_STEPS,
   PEN_THICKNESS_STEPS,
   stepInkSize
@@ -127,6 +128,15 @@ describe('pen thickness shortcuts & eraserMode pref', () => {
     board.inks.marker.size = MARKER_THICKNESS_STEPS[0];
     expect(stepInkSize(-1)).toBe(MARKER_THICKNESS_STEPS[0]);
     expect(stepInkSize(1)).toBe(MARKER_THICKNESS_STEPS[1]);
+
+    board.tool = 'eraser';
+    board.inks.eraser.size = 18;
+    expect(stepInkSize(1)).toBe(24);
+    expect(stepInkSize(-1)).toBe(18);
+    board.inks.eraser.size = ERASER_THICKNESS_STEPS[0];
+    expect(stepInkSize(-1)).toBe(ERASER_THICKNESS_STEPS[0]);
+    board.inks.eraser.size = ERASER_THICKNESS_STEPS[ERASER_THICKNESS_STEPS.length - 1];
+    expect(stepInkSize(1)).toBe(ERASER_THICKNESS_STEPS[ERASER_THICKNESS_STEPS.length - 1]);
 
     board.tool = 'select';
     expect(stepInkSize(1)).toBeNull();

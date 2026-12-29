@@ -77,7 +77,7 @@ fn unique_tmp_path(dir: &Path, base_name: &str) -> PathBuf {
     dir.join(format!("{base_name}.{pid}.{seq}.{nonce}.tmp"))
 }
 
-fn write_file_atomic(target: &Path, tmp_label: &str, content: &[u8]) -> Result<(), String> {
+pub(crate) fn write_file_atomic(target: &Path, tmp_label: &str, content: &[u8]) -> Result<(), String> {
     let dir = target
         .parent()
         .ok_or_else(|| "Target path has no parent directory.".to_string())?;
@@ -515,7 +515,12 @@ fn sync_server_start(
     sync_state: State<'_, sync_server::SyncState>,
 ) -> Result<sync_server::SyncServerInfo, String> {
     let dir = approved_dir_path(&dir_state);
-    sync_server::start(app, &sync_state, dir)
+    let token_file = app
+        .path()
+        .app_local_data_dir()
+        .map(|d| d.join("sync-token.txt"))
+        .unwrap_or_else(|_| dir.join(".sync-token.txt"));
+    sync_server::start(app, &sync_state, dir, token_file)
 }
 
 #[cfg(desktop)]
