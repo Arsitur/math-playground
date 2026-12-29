@@ -22,7 +22,7 @@
 
 Write a number, drag it, and every curve, integral, matrix, 3D surface, and neural network that uses it updates immediately. No accounts, no cloud servers, no subscriptions. Works offline in your browser, as a **desktop app** (Windows / macOS / Linux), and on an **iPad with Apple Pencil**.
 
-> **Status:** `v0.1.0-beta.3` — actively used for real math studying while rough edges get polished. Bug reports, ideas, and community PRs are warmly welcome!
+> **Status:** `v0.1.0-beta.4` — actively used for real math studying while rough edges get polished. Bug reports, ideas, and community PRs are warmly welcome!
 
 ---
 
@@ -31,8 +31,10 @@ Write a number, drag it, and every curve, integral, matrix, 3D surface, and neur
 - **Small steps are real numbers.** Write `dx = 0.25`, `x = 0 -> 3`, and `sum x^2 dx`. Drag `dx` down toward zero and *feel* what an integral actually is instead of memorizing a rule.
 - **Everything stays connected.** Put formulas on 2D planes, 3D surfaces, number lines, tables, or colored matrix grids. Change one assumption at the top and the whole board follows.
 - **It checks your math honestly.** Write `(a + b)^2 = a^2 + b^2` and it immediately shows a counterexample. If something takes too long or converges too slowly to be sure, it tells you instead of guessing wrong.
-- **Paste diagrams straight from AI (`Ctrl+V`) or import GoodNotes.** Copy a **Mermaid** flowchart, an **SVG**, or a **live Math Playground JSON diagram** and press `Ctrl+V` — or drop a **GoodNotes (`.goodnotes`)** archive or **PDF** right onto the canvas.
-- **Smooth Wacom, mouse & iPad controls.** Hold **`Space`** with a mouse or drawing-tablet pen to pan anywhere; on iPad, Apple Pencil palm rejection kicks in automatically.
+- **Real-time PC ↔ iPad Live Sync (zero cloud).** Pair once over your private Wi-Fi with a QR code or 6-digit PIN (persists across PC restarts, with 1-click Windows Firewall setup). Strokes stream instantly in both directions with optional auto-follow camera, last-write-wins conflict handling, and out-of-band binary picture sync.
+- **Precision eraser & smooth controls.** Erase parts of ink strokes and `L` lines like a real eraser (or switch to Whole stroke mode), resize pen/marker/eraser with `↑`/`↓`, switch colors with `1–9, 0`, hold **`Space`** with a mouse or Wacom pen to pan, and lasso sketches to turn them into AI diagrams.
+- **Paste diagrams straight from AI (`Ctrl+V`) or import GoodNotes.** Copy a **Mermaid** flowchart, an **SVG**, or a **live Math Playground JSON diagram** and press `Ctrl+V` — or drop a **GoodNotes 5/6 (`.goodnotes`)** archive or **PDF** right onto the canvas.
+- **Study intuition lenses & print PDF.** Explore GPU complex domain coloring, listen to Fourier waves with Web Audio, pin & tag boards, and export clean light-paper vector PDFs.
 - **Your work is always safe.** Boards save automatically in milliseconds. On the desktop app, every board is also mirrored automatically to **`Documents/Math Playground`** as portable `.board.json` files (and Chrome/Edge users can pick a local backup folder too).
 - **Never lose a thought.** Branch an idea (`B`) to try a wild experiment, trace how you got somewhere (`J`), or replay the whole board from scratch (`Shift+T`).
 

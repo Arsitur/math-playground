@@ -23,11 +23,12 @@ Open the [live web demo](https://arsitur.github.io/math-playground/). It loads l
 
 *(On Chrome/Edge in the browser, you can also click the **Folder** icon on the **Boards** page to pick a local backup folder.)*
 
-### iPad & Drawing Tablets
-- Open the site in Safari on your iPad → **Share → Add to Home Screen** for a full-screen offline app.
-- As soon as you touch the screen with an Apple Pencil, **palm rejection** turns on automatically (one finger pans, the Pencil writes).
-- **Two-finger tap** = Undo · **Three-finger tap** = Redo · **Pinch** = Zoom.
-- Long-press anywhere for the context menu.
+### iPad, Live Sync & Drawing Tablets
+- **Instant PC ↔ iPad Wi-Fi Sync:** on the desktop app, open **Settings → Save & iPad → Enable Wi-Fi sync** (if Windows Firewall blocks port `5180–5195`, click the one-time **Allow in Windows Firewall** button right there).
+- Scan the QR code with your iPad camera → **Share → Add to Home Screen** for a full-screen offline app, then enter the **6-digit pairing code** shown on your PC once. It stays paired across PC restarts and rebuilds!
+- Strokes and edits stream live in both directions, and your paired screen automatically follows where you are writing (toggle **Follow synced edits** anytime in Settings → Save & iPad).
+- **Apple Pencil & Wacom:** iPad starts directly on the **Pen** tool with automatic palm rejection (**two-finger tap** = Undo, **three-finger tap** = Redo, **pinch** = Zoom). On desktop/Wacom, hold **`Space`** to pan effortlessly.
+- **GoodNotes & PDF import:** drop any `.goodnotes` archive or `.pdf` straight onto a board.
 
 ---
 
@@ -75,17 +76,20 @@ You can also drag `.svg`, `.mmd`, or `.mermaid` files straight onto the board. S
 | **`?`** | Show all keyboard shortcuts |
 | **Double-click** | Start a new note right there (or enter an object) |
 | **`V`** / **`H`** | Select / Hand pan tool |
-| **`P`** / **`Y`** / **`E`** | Pen / Highlighter / Eraser |
+| **`Q`** / **`Y`** / **`E`** | Pen (`P` also works) / Highlighter / Eraser (cuts strokes & `L` lines; switch **Partial** vs **Whole stroke** in Settings) |
+| **`↑` / `↓`** | Adjust Pen, Highlighter, or Eraser thickness |
+| **`1–9, 0`** | Switch active color slot |
+| **`Space` (hold)** | Pan with mouse or Wacom stylus |
 | **`T`** / **`M`** | Text note / Math line |
 | **`G`** | Add a 2D plane |
-| **`I`** | New Idea frame (or wrap selection — scopes names like `f` and `x`!) |
+| **`I`** | New Idea header (click) or frame (drag / wrap selection) |
 | **`B`** | Branch a copy to try a wild "what if" |
 | **`J`** | *How did I get here* — trace where an idea came from |
 | **`Shift+T`** | Time-travel replay of the entire board |
 | **`Shift+I`** | Open All Ideas index |
 | **`N`** | Reroll all random values at once |
 | **`Ctrl+Z` / `Ctrl+Shift+Z`** | Undo / Redo |
-| **`Shift+1` / `Shift+2`** | Fit whole board / Fit selection |
+| **`Shift+1` / `Shift+2` / `Shift+3`** | Fit whole board / Fit selection / Jump to last item |
 
 ---
 
@@ -98,7 +102,7 @@ No. Everything runs 100% locally on your device.
 Probably not! Math Playground prefers saying *"this takes too long"* or *"this settles too slowly to tell"* over silently giving you a wrong answer. Double-check the full language guide in [docs/LANGUAGE.md](LANGUAGE.md).
 
 **Can I use it for drawing rough shapes with a mouse or stylus?**
-Yes! Draw a messy line, circle, ellipse, rectangle, or triangle — it snaps cleanly while staying erasable ink.
+Yes! Pause briefly at the end of a stroke to snap into a clean line, rectangle, circle, ellipse, triangle, or wave — toggle each shape in **Settings → Canvas & toolbar**. You can also use the **Lasso** tool to crop handwritten sketches into PNGs or AI diagram prompts.
 
 **How do I switch between dark and light mode?**
-Use the sun/moon button on the Boards page, or press `/` and type `theme`.
+Press **`Ctrl+,`** (or click the gear icon) → **Appearance** to choose Night, Paper, System, or custom colors.

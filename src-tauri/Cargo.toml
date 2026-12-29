@@ -1,6 +1,6 @@
 [package]
 name = "math-playground"
-version = "0.1.0-beta.3"
+version = "0.1.0-beta.4"
 description = "An infinite whiteboard where math is alive."
 authors = ["Arsitur"]
 license = "MIT"

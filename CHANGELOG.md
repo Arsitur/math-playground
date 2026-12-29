@@ -2,6 +2,37 @@
 
 All notable changes to **Math Playground** are documented here. This project follows [Semantic Versioning](https://semver.org/).
 
+## [0.1.0-beta.4] — 2026-12-29
+
+### Added
+- **Real-time PC ↔ iPad Live Sync:** bidirectional Server-Sent Events (SSE) + HTTP delta streaming with live in-progress ink previews, `LiveHub` epoch tracking, and Tauri IPC bridge — no more waiting on 5s polling.
+- **Auto-follow synced edits (default on):** smoothly pans and zooms toward where your paired iPad or PC is writing/editing (toggle in Settings → Save & iPad).
+- **Persistent pairing token + 6-digit PIN:** stays paired across PC restarts and rebuilds; standalone iPad Home Screen apps pair once with a rate-limited 6-digit code.
+- **1-click Windows Firewall setup:** auto-detects if Windows Firewall blocks ports `5180–5195` and offers a single **Allow in Windows Firewall** button inside Settings → Save & iPad (uses full System32 paths with zero flashing consoles).
+- **Binary picture sync (`/api/sync/picture/<hash>`):** uploads/downloads images out-of-band with `HEAD` deduplication and `"ref:<hash>"` board JSON, removing base64 bloat for picture-heavy and GoodNotes/PDF boards.
+- **Precision partial eraser & line erasing:** default **Partial** mode cuts ink strokes and `L` lines cleanly (arrows delete whole); toggle **Whole stroke** anytime in Settings → Canvas & toolbar. Added eraser size dots and `↑`/`↓` thickness hotkeys for pen, marker, and eraser.
+- **Custom text font size controls:** inline `− [size] +` stepper on notes plus slider & numeric input (`8–400`) in the selection bar.
+- **Handwriting Lasso → AI Diagram pipeline:** freehand lasso crops handwritten sketches into PNGs for zero-key copy-prompt export or optional BYO-key / local Ollama conversion.
+- **Study intuition lenses & brand refresh:** GPU WebGL2 complex domain coloring (3 examples), Web Audio Fourier wave **Listen (`▶`)**, Apple Pencil hover ring, official `#4 Twin Filament` icon, Wacom Spacebar-hold pan, GoodNotes 5/6 & PDF import, optional board pins/tags, vector PDF printing, and 10k-stroke spatial-grid performance.
+- **Library transitions & cleaner chrome:** smooth fade/lift open, close, and tab-switch animations (respecting `prefers-reduced-motion`), removed redundant Boards icon and Settings `X` button.
+- **Community plugin ecosystem v1:** strict manifest validation, async setup & runtime fault isolation, enable/disable/local-loader UI with trust warning, and 3 CI-checked starter templates.
+
+### Changed
+- Replaced automatic `(conflict copy)` duplication on LAN sync conflicts with clean in-place last-write-wins resolution.
+- Default tool on iPad is now **Pen** (`Q` on desktop; `E` Eraser; `1–9, 0` color slots).
+- Wider Idea header default (`520px`, auto-expanding divider with clean ellipsis).
+- Large-board perf overhaul: O(1) order/mountable tracking, `SpatialGrid(256)` queries, `beside.ts` ink bucketing, chunked zoom-out tile painting, and LRU formula cache.
+
+### Fixed
+- **Offline boot regression:** removed `fflate` from the lazy `pdfjs` chunk group in `vite.config.ts`, stopping a 444 KB `pdfjs` preload from breaking offline startup.
+- **Sync reliability:** fixed cross-board live edits advancing `lastSyncedMap`, unconditional `data:` → `ref:` stripping, stale higher-numbered IndexedDB log chunks on overwrite, missing `X-Sync-Pictures` / SSE CORS headers, `connectToLanUrl` overwriting working pairings before probing, and `removeBoardFromDisk` pending debounce timers.
+- **UI & accessibility:** fixed Settings `Saved` pill timer loop (`$effect`), `tauri.localhost` QR URL fallback on Windows before Wi-Fi sync starts, `NaN` in custom text size input, `Library` focus trap/restoration & interrupted-outro dead-zone, missing `aria-label` on example links, missing `label="Eraser width"`, coarse-pointer `44px` tap targets / `16px` iOS inputs, and Paper-theme WCAG AA contrast on tinted pills.
+
+### Security
+- Header-first HTTP parsing with strict pre-auth Origin/token verification, per-route body caps (`4 KiB` pair / `10 MiB` live / `25 MiB` picture / `50 MiB` board), duplicate `Content-Length` & `Transfer-Encoding` rejection, base64 size cap before decode, and `withBackground()` hex color validation.
+- Explicit Tauri CSP, `DOMPurify` SVG sanitizer allowlist, `ApprovedDir` IPC sandboxing, OS keychain credential storage, constant-time token verification, and `#[cfg(desktop)]` gating for iPadOS.
+- Scrubbed personal email from unpushed history and local paths from tracked files.
+
 ## [0.1.0-beta.3] — 2026-12-27
 
 ### Added
