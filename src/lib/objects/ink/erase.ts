@@ -1,8 +1,94 @@
 import { boxBetween, distanceToSegment, grow } from '../../board/geometry';
-import type { InkObject, Point } from '../../board/types';
+import { endOf, lineBetween } from '../../board/resize';
+import type { InkObject, Point, ShapeObject } from '../../board/types';
 import { inkFrom, type FreshInk } from './builder';
 
 type Interval = [number, number];
+
+function orient(a: Point, b: Point, c: Point): number {
+  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
+}
+
+function onSegment(a: Point, b: Point, p: Point): boolean {
+  return (
+    p.x >= Math.min(a.x, b.x) - 1e-9 &&
+    p.x <= Math.max(a.x, b.x) + 1e-9 &&
+    p.y >= Math.min(a.y, b.y) - 1e-9 &&
+    p.y <= Math.max(a.y, b.y) + 1e-9
+  );
+}
+
+function segmentsIntersect(a1: Point, a2: Point, b1: Point, b2: Point): boolean {
+  const o1 = orient(a1, a2, b1);
+  const o2 = orient(a1, a2, b2);
+  const o3 = orient(b1, b2, a1);
+  const o4 = orient(b1, b2, a2);
+  if (((o1 > 0 && o2 < 0) || (o1 < 0 && o2 > 0)) && ((o3 > 0 && o4 < 0) || (o3 < 0 && o4 > 0))) {
+    return true;
+  }
+  if (Math.abs(o1) < 1e-9 && onSegment(a1, a2, b1)) return true;
+  if (Math.abs(o2) < 1e-9 && onSegment(a1, a2, b2)) return true;
+  if (Math.abs(o3) < 1e-9 && onSegment(b1, b2, a1)) return true;
+  if (Math.abs(o4) < 1e-9 && onSegment(b1, b2, a2)) return true;
+  return false;
+}
+
+/** True when two line segments come within `dist` world units of each other. */
+export function segmentTouchesSegment(
+  a1: Point,
+  a2: Point,
+  b1: Point,
+  b2: Point,
+  dist: number
+): boolean {
+  if (segmentsIntersect(a1, a2, b1, b2)) return true;
+  return (
+    distanceToSegment(a1, b1, b2) <= dist ||
+    distanceToSegment(a2, b1, b2) <= dist ||
+    distanceToSegment(b1, a1, a2) <= dist ||
+    distanceToSegment(b2, a1, a2) <= dist
+  );
+}
+
+/**
+ * Computes whether an eraser sweep `[from, to]` of radius `reach` cuts or removes a straight
+ * `line` or `arrow` shape. Arrows are removed whole; lines split cleanly into surviving sub-lines.
+ */
+export function eraseLineSegment(
+  shape: ShapeObject,
+  from: Point,
+  to: Point,
+  reach: number,
+  unit: number
+): { changed: boolean; pieces: Pick<ShapeObject, 'x' | 'y' | 'w' | 'h' | 'flip'>[] } {
+  if (shape.kind !== 'line' && shape.kind !== 'arrow') {
+    return { changed: false, pieces: [] };
+  }
+  const a = endOf(shape, 'a');
+  const b = endOf(shape, 'b');
+  const r = reach + shape.size / 2;
+  const hit = segmentCapsuleInterval(a, b, from, to, r);
+  if (!hit) return { changed: false, pieces: [] };
+
+  if (shape.kind === 'arrow') {
+    return { changed: true, pieces: [] };
+  }
+
+  const [t0, t1] = hit;
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const totalLen = Math.hypot(dx, dy);
+  const minLen = Math.max(4 * unit, 2);
+  const pointAt = (t: number): Point => ({ x: a.x + dx * t, y: a.y + dy * t });
+  const pieces: Pick<ShapeObject, 'x' | 'y' | 'w' | 'h' | 'flip'>[] = [];
+  if (t0 * totalLen >= minLen) {
+    pieces.push(lineBetween(a, pointAt(t0)));
+  }
+  if ((1 - t1) * totalLen >= minLen) {
+    pieces.push(lineBetween(pointAt(t1), b));
+  }
+  return { changed: true, pieces };
+}
 
 function stretchOf(ink: InkObject): [x: number, y: number] {
   const x = ink.of[0] > 0 ? ink.w / ink.of[0] : null;

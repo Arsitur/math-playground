@@ -5,9 +5,11 @@ import {
   applyRemoteTombstone,
   deleteBoard,
   exportBoard,
+  exportBoardForSync,
   listBoards,
   upsertSyncedBoard
 } from './library';
+import { pictureBlob } from './pictures';
 import {
   configureLiveSync,
   liveSync,
@@ -250,6 +252,8 @@ const syncingCell = new Cell(false);
 const errorCell = new Cell<string | null>(null);
 const authExpiredCell = new Cell(false);
 const conflictsCell = new Cell<SyncConflict[]>([]);
+const firewallSupportedCell = new Cell(false);
+const firewallAllowedCell = new Cell<boolean | null>(null);
 
 function deriveStatus(): SyncStatus {
   if (authExpiredCell.get()) return 'auth-expired';
@@ -289,6 +293,12 @@ export const lanSync = {
   },
   get conflicts(): SyncConflict[] {
     return conflictsCell.get();
+  },
+  get firewallSupported(): boolean {
+    return firewallSupportedCell.get();
+  },
+  get firewallAllowed(): boolean | null {
+    return firewallAllowedCell.get();
   },
   get status(): SyncStatus {
     return deriveStatus();
@@ -600,6 +610,82 @@ async function handleSyncUpdatedEvent(payload: SyncUpdatedEvent): Promise<void> 
   }
 }
 
+/** Checks whether Windows Firewall allows inbound LAN sync on port 5180–5195. */
+export async function checkFirewallStatus(): Promise<{ supported: boolean; allowed: boolean } | null> {
+  if (!isTauriApp()) return null;
+  try {
+    const res = await tauriInvoke<{ supported: boolean; allowed: boolean; rule_name: string }>(
+      'sync_firewall_status'
+    );
+    firewallSupportedCell.set(res.supported);
+    firewallAllowedCell.set(res.allowed);
+    return { supported: res.supported, allowed: res.allowed };
+  } catch {
+    return null;
+  }
+}
+
+/** Opens the Windows UAC prompt once to add the inbound LAN sync firewall rule (TCP 5180–5195 Private). */
+export async function allowFirewallAccess(): Promise<boolean> {
+  if (!isTauriApp()) return false;
+  try {
+    const res = await tauriInvoke<{ supported: boolean; allowed: boolean; rule_name: string }>(
+      'sync_firewall_allow'
+    );
+    firewallSupportedCell.set(res.supported);
+    firewallAllowedCell.set(res.allowed);
+    errorCell.set(null);
+    return res.allowed;
+  } catch (problem) {
+    errorCell.set(problem instanceof Error ? problem.message : String(problem));
+    return false;
+  }
+}
+
+async function fetchRemotePicture(hash: string): Promise<Blob | null> {
+  try {
+    const res = await doFetch(apiUrl(`/api/sync/picture/${encodeURIComponent(hash)}`), {
+      cache: 'no-store',
+      headers: authHeaders()
+    });
+    if (res.status === 401) {
+      handleAuthExpired();
+      return null;
+    }
+    if (!res.ok) return null;
+    return await res.blob();
+  } catch {
+    return null;
+  }
+}
+
+async function uploadMissingPictures(pictureIds: readonly string[]): Promise<boolean> {
+  for (const hash of pictureIds) {
+    if (!/^[0-9a-f]{32}$/.test(hash)) continue;
+    const headRes = await doFetch(apiUrl(`/api/sync/picture/${encodeURIComponent(hash)}`), {
+      method: 'HEAD',
+      headers: authHeaders()
+    });
+    if (headRes.status === 401) {
+      handleAuthExpired();
+      return false;
+    }
+    if (headRes.ok) continue;
+    const blob = await pictureBlob(hash);
+    if (!blob) continue;
+    const putRes = await doFetch(apiUrl(`/api/sync/picture/${encodeURIComponent(hash)}`), {
+      method: 'PUT',
+      headers: authHeaders({ 'Content-Type': blob.type || 'image/png' }),
+      body: blob
+    });
+    if (putRes.status === 401) {
+      handleAuthExpired();
+      return false;
+    }
+  }
+  return true;
+}
+
 /** Starts the built-in Wi-Fi sync & web server inside the Tauri desktop app. */
 export async function startSyncServer(): Promise<SyncServerInfo | null> {
   if (!isTauriApp()) return null;
@@ -622,6 +708,7 @@ export async function startSyncServer(): Promise<SyncServerInfo | null> {
     await ensureSyncUpdatedListener();
     wireLiveSync();
     await startDesktopLiveListener();
+    void checkFirewallStatus();
     return mapServerInfo(info);
   } catch (problem) {
     errorCell.set(problem instanceof Error ? problem.message : String(problem));
@@ -882,7 +969,7 @@ export async function syncNow(): Promise<boolean> {
       if (!ok) return false;
     }
 
-    // Pull missing or newer remote boards in place (zero duplicates).
+    // Pull missing or newer remote boards in place (zero duplicates, out-of-band binary pictures).
     for (const id of diff.pull) {
       if (id === liveOpenBoardId) {
         // SSE already delivers deltas for the open board without interrupting writing.
@@ -890,7 +977,7 @@ export async function syncNow(): Promise<boolean> {
       }
       const res = await doFetch(apiUrl(`/api/sync/board/${encodeURIComponent(id)}`), {
         cache: 'no-store',
-        headers: authHeaders()
+        headers: authHeaders({ 'X-Sync-Pictures': 'refs' })
       });
       if (res.status === 401) {
         handleAuthExpired();
@@ -898,14 +985,17 @@ export async function syncNow(): Promise<boolean> {
       }
       if (!res.ok) continue;
       const text = await res.text();
-      const outcome = await upsertSyncedBoard(text, { expectedId: id });
+      const outcome = await upsertSyncedBoard(text, {
+        expectedId: id,
+        resolvePicture: fetchRemotePicture
+      });
       if (outcome.status === 'created' || outcome.status === 'updated') {
         const remoteChanged = readChangedFromJson(text, remoteMap.get(id)?.changed ?? Date.now());
         lastSyncedMap.set(id, remoteChanged);
       }
     }
 
-    // Push missing or newer local boards with optimistic base version check.
+    // Push missing or newer local boards with optimistic base version check + binary picture dedup.
     for (const id of diff.push) {
       if (unresolvedCopyIds.has(id)) continue;
       const localCard = localMap.get(id);
@@ -923,8 +1013,8 @@ export async function syncNow(): Promise<boolean> {
         }
       }
 
-      const exported = await exportBoard(id);
-      const text = await exported.content.text();
+      const { text, pictureIds } = await exportBoardForSync(id);
+      if (!(await uploadMissingPictures(pictureIds))) return false;
       const baseChanged =
         id === liveOpenBoardId
           ? (remoteMeta?.changed ?? lastSyncedMap.get(id))

@@ -10,11 +10,9 @@
   import Smartphone from '@lucide/svelte/icons/smartphone';
   import Sparkles from '@lucide/svelte/icons/sparkles';
   import WandSparkles from '@lucide/svelte/icons/wand-sparkles';
-  import X from '@lucide/svelte/icons/x';
   import { APP_VERSION } from '../plugins/registry';
   import { prefs } from '../theme/prefs.svelte';
   import Dialog from './Dialog.svelte';
-  import IconButton from './IconButton.svelte';
   import AiSection from './settings/AiSection.svelte';
   import AppearanceSection from './settings/AppearanceSection.svelte';
   import CanvasToolbarSection from './settings/CanvasToolbarSection.svelte';
@@ -88,7 +86,6 @@
             <span>Saved</span>
           </span>
         </div>
-        <IconButton icon={X} label="Close settings" keys="esc" small onclick={onclose} />
       </header>
 
       <div class="pane-body">

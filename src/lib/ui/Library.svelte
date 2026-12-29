@@ -11,6 +11,8 @@
   import Upload from '@lucide/svelte/icons/upload';
   import X from '@lucide/svelte/icons/x';
   import { onMount } from 'svelte';
+  import { cubicOut } from 'svelte/easing';
+  import { fade } from 'svelte/transition';
   import { MediaQuery } from 'svelte/reactivity';
   import { diskSync } from '../board/autosave';
   import { board } from '../board/current.svelte';
@@ -27,6 +29,7 @@
   let { page }: { page: 'boards' | 'examples' } = $props();
 
   const narrow = new MediaQuery('max-width: 640px');
+  const reducedMotion = new MediaQuery('(prefers-reduced-motion: reduce)');
   const PAGES = [
     { k: 'boards', name: 'Boards' },
     { k: 'examples', name: 'Examples' }
@@ -36,6 +39,14 @@
   let list = $state<{ openFirst(): void }>();
   /** What one is looking for, on either page. */
   let query = $state('');
+
+  function liftScale(_node: Element, { duration = 220 }: { duration?: number } = {}) {
+    return {
+      duration,
+      easing: cubicOut,
+      css: (t: number) => `opacity: ${t}; transform: translate3d(0, ${(1 - t) * 10}px, 0) scale(${0.986 + 0.014 * t});`
+    };
+  }
 
   onMount(() => {
     self.focus();
@@ -59,11 +70,11 @@
   role="dialog"
   aria-label={page === 'boards' ? 'All boards' : 'Examples'}
   tabindex="-1"
+  transition:fade={{ duration: reducedMotion.current ? 0 : 180 }}
 >
-  <div class="inner">
+  <div class="inner" transition:liftScale={{ duration: reducedMotion.current ? 0 : 220 }}>
     <header>
       <nav>
-        <img src="./icon.svg" alt="" class="brand-mark" width="30" height="30" />
         {#each PAGES as { k, name } (k)}
           <a href={linkTo({ k })} aria-current={page === k ? 'page' : undefined}>{name}</a>
         {/each}
@@ -112,11 +123,15 @@
       </div>
     </header>
 
-    {#if page === 'boards'}
-      <Boards bind:this={list} {query} />
-    {:else}
-      <Examples bind:this={list} {query} />
-    {/if}
+    {#key page}
+      <div class="content" in:fade={{ duration: reducedMotion.current ? 0 : 150 }}>
+        {#if page === 'boards'}
+          <Boards bind:this={list} {query} />
+        {:else}
+          <Examples bind:this={list} {query} />
+        {/if}
+      </div>
+    {/key}
   </div>
 </div>
 
@@ -131,7 +146,6 @@
     -webkit-overflow-scrolling: touch;
     /* a longer page must not push everything aside */
     scrollbar-gutter: stable;
-    animation: appear var(--fast);
   }
 
   .inner {
@@ -154,13 +168,6 @@
     gap: 20px;
     align-items: center;
     font: 500 30px/1.2 var(--font-board);
-  }
-
-  .brand-mark {
-    flex: none;
-    width: 30px;
-    height: 30px;
-    border-radius: 7px;
   }
 
   nav a {
@@ -231,12 +238,6 @@
     .actions {
       gap: 6px;
       order: 3;
-    }
-  }
-
-  @keyframes appear {
-    from {
-      opacity: 0;
     }
   }
 </style>

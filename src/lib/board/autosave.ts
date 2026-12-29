@@ -17,6 +17,7 @@ export interface DiskBackend {
   remove(id: string, deletedAt?: number): Promise<void>;
   readAll(): Promise<string[]>;
   readOne?(id: string): Promise<string | null>;
+  readPicture?(hash: string): Promise<Blob | null>;
   listTombstones?(): Promise<Tombstone[]>;
   openFolder?(): Promise<void>;
 }
@@ -117,6 +118,11 @@ function makeTauriBackend(): DiskBackend {
     },
     async readOne(id) {
       return tauriInvoke<string | null>('autosave_read_one', { id });
+    },
+    async readPicture(hash) {
+      const res = await tauriInvoke<[string, number[]] | null>('autosave_read_picture', { hash });
+      if (!res) return null;
+      return new Blob([new Uint8Array(res[1])], { type: res[0] });
     },
     async listTombstones() {
       return tauriInvoke<Tombstone[]>('autosave_list_tombstones');
@@ -253,16 +259,19 @@ export async function initAutoSave(): Promise<void> {
 /** Imports one board or all boards from the disk folder into IndexedDB preserving IDs. */
 export async function syncDiskToLocal(id?: string): Promise<void> {
   if (!activeBackend) return;
+  const resolvePicture = activeBackend.readPicture
+    ? (hash: string) => activeBackend!.readPicture!(hash)
+    : undefined;
   if (id !== undefined) {
     const text = await readDiskBoard(id);
     if (!text) return;
-    await upsertSyncedBoard(text, { expectedId: id });
+    await upsertSyncedBoard(text, { expectedId: id, resolvePicture });
     return;
   }
   const files = await activeBackend.readAll();
   for (const text of files) {
     try {
-      await upsertSyncedBoard(text);
+      await upsertSyncedBoard(text, { resolvePicture });
     } catch {
       // Skip damaged or unrelated files without blocking startup.
     }

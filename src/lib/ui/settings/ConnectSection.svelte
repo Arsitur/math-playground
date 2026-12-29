@@ -10,6 +10,8 @@
   import { chooseSaveFolder, diskSync, isTauriApp, openSaveFolder } from '../../board/autosave';
   import { liveSync } from '../../board/live-sync';
   import {
+    allowFirewallAccess,
+    checkFirewallStatus,
     connectToLanUrl,
     lanSync,
     pairWithCode,
@@ -56,7 +58,27 @@
   let pairInput = $state('');
   let pinInput = $state('');
   let pairing = $state(false);
+  let fixingFirewall = $state(false);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  $effect(() => {
+    if (isTauriApp()) void checkFirewallStatus();
+  });
+
+  async function fixFirewall() {
+    if (fixingFirewall) return;
+    fixingFirewall = true;
+    try {
+      const ok = await allowFirewallAccess();
+      if (ok) {
+        toast('Windows Firewall updated — iPads can now connect on port 5180–5195.');
+      } else if (lanSync.error) {
+        toast({ text: lanSync.error, tone: 'problem' });
+      }
+    } finally {
+      fixingFirewall = false;
+    }
+  }
 
   const formattedPairCode = $derived(
     lanSync.pairCode && lanSync.pairCode.length === 6
@@ -302,6 +324,20 @@
       </div>
     {/if}
 
+    {#if isTauriApp() && lanSync.firewallSupported && lanSync.firewallAllowed === false}
+      <div class="firewall-card">
+        <span class="firewall-text">Windows Firewall may block iPads on port 5180–5195.</span>
+        <button
+          type="button"
+          class="btn"
+          disabled={fixingFirewall}
+          onclick={() => void fixFirewall()}
+        >
+          {fixingFirewall ? 'Waiting for approval…' : 'Allow in Windows Firewall'}
+        </button>
+      </div>
+    {/if}
+
     {#if !isTauriApp() && lanSync.connected && lanSync.authExpired}
       <form
         class="pair-row"
@@ -423,6 +459,24 @@
   .pin-hint {
     color: var(--muted);
     font-size: 12px;
+  }
+
+  .firewall-card {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px 12px;
+    padding: 8px 10px;
+    margin-bottom: 8px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-s);
+    background: var(--raised);
+  }
+
+  .firewall-text {
+    color: var(--muted);
+    font-size: 12.5px;
   }
 
   .pin-input {

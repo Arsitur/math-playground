@@ -552,6 +552,40 @@ fn sync_live_broadcast(
     sync_server::broadcast_live(&sync_state, &payload)
 }
 
+#[cfg(desktop)]
+#[tauri::command]
+fn sync_firewall_status() -> sync_server::FirewallStatus {
+    sync_server::check_firewall_status()
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn sync_firewall_allow() -> Result<sync_server::FirewallStatus, String> {
+    sync_server::allow_firewall_access()
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn autosave_read_picture(
+    state: State<'_, ApprovedDir>,
+    hash: String,
+) -> Result<Option<(String, Vec<u8>)>, String> {
+    let folder = approved_dir_path(&state);
+    Ok(sync_server::read_picture_bytes(&folder, &hash))
+}
+
+#[cfg(desktop)]
+#[tauri::command]
+fn autosave_write_picture(
+    state: State<'_, ApprovedDir>,
+    hash: String,
+    mime: String,
+    bytes: Vec<u8>,
+) -> Result<(), String> {
+    let folder = approved_dir_path(&state);
+    sync_server::write_picture_bytes(&folder, &hash, &mime, &bytes).map_err(|e| e.to_string())
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
@@ -580,6 +614,10 @@ pub fn run() {
             sync_server_status,
             sync_server_regenerate_token,
             sync_live_broadcast,
+            sync_firewall_status,
+            sync_firewall_allow,
+            autosave_read_picture,
+            autosave_write_picture,
             secrets::secret_set,
             secrets::secret_get,
             secrets::secret_delete,

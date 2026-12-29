@@ -37,12 +37,17 @@ export type Pictures = Pick<ReadonlyMap<string, Blob>, 'get'>;
 /** Writes a board as text. Pictures that are missing from the store are left out. */
 export async function writeBoard(
   whole: Whole,
-  picture: (id: string) => Promise<Blob | null>
+  picture: (id: string) => Promise<Blob | null>,
+  opts?: { pictureRefsOnly?: boolean }
 ): Promise<string> {
   const pictures: Record<string, string> = {};
   for (const id of picturesOf(whole.file.objects, whole.steps)) {
-    const blob = await picture(id);
-    if (blob) pictures[id] = await dataAddress(blob);
+    if (opts?.pictureRefsOnly) {
+      pictures[id] = `ref:${id}`;
+    } else {
+      const blob = await picture(id);
+      if (blob) pictures[id] = await dataAddress(blob);
+    }
   }
   const { name, made, changed, camera, objects } = whole.file;
   const head = { format: BOARD, v: FORMAT, name, made, changed, camera, pictures };
@@ -67,6 +72,8 @@ export interface Imported {
   /** How many objects could not be read. */
   left: number;
   pictures: Map<string, Blob>;
+  /** Picture hashes referenced via `"ref:<hash>"` for out-of-band binary sync. */
+  pictureRefs: string[];
 }
 export interface Collected {
   boards: Imported[];
@@ -123,13 +130,19 @@ function readBoard(raw: Partial<Exported> | null, now: number): Imported {
   // steps are only understood as they are written today
   const steps = raw.steps === undefined ? [] : raw.v === FORMAT ? readPast(raw.steps) : null;
   const pictures = new Map<string, Blob>();
+  const pictureRefs: string[] = [];
   for (const id of picturesOf(objects, steps ?? [])) {
     const all = migrated.pictures;
     const address = all && Object.hasOwn(all, id) ? all[id] : null;
+    if (typeof address === 'string' && address.startsWith('ref:')) {
+      const refHash = address.slice(4).trim().toLowerCase();
+      if (/^[0-9a-f]{32}$/.test(refHash)) pictureRefs.push(refHash);
+      continue;
+    }
     const blob = typeof address === 'string' ? fromDataAddress(address) : null;
     if (blob) pictures.set(id, blob);
   }
-  return { file, steps, left, pictures };
+  return { file, steps, left, pictures, pictureRefs };
 }
 
 async function dataAddress(blob: Blob): Promise<string> {

@@ -660,4 +660,148 @@ describe('Sync v2 round-trip integration', () => {
       });
     }
   });
+
+  it('syncs pictures out-of-band via /api/sync/picture/<hash> with HEAD dedup and ref placeholders', async () => {
+    const hash = '0123456789abcdef0123456789abcdef';
+    const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3, 4]);
+    const serverPics = new Map<string, { type: string; bytes: Uint8Array }>();
+    const serverBoards = new Map<string, string>();
+    const calls: string[] = [];
+
+    const picKey = `picture/${hash}`;
+    await mockState.vault.write({
+      put: [[picKey, { type: 'image/png', bytes: pngBytes.buffer.slice(0) }]]
+    });
+
+    await writeFile(
+      mockState.vault,
+      makeBoardFile({
+        id: 'pic-board',
+        name: 'Pictures',
+        changed: 5000,
+        objects: [
+          {
+            id: 'img1',
+            type: 'image',
+            idea: null,
+            born: 1,
+            x: 0,
+            y: 0,
+            w: 100,
+            h: 80,
+            picture: hash,
+            of: [100, 80]
+          } as unknown as BoardFile['objects'][number]
+        ]
+      }),
+      'Add picture',
+      []
+    );
+
+    const token = 't'.repeat(64);
+    setSyncTransport({
+      async fetch(url, init) {
+        const method = init?.method ?? 'GET';
+        calls.push(`${method} ${url}`);
+        if (url.endsWith('/api/sync/boards')) {
+          const boards = [...serverBoards.entries()].map(([id, text]) => {
+            const p = JSON.parse(text) as { name: string; changed: number };
+            return { id, name: p.name, changed: p.changed };
+          });
+          return new Response(JSON.stringify({ boards, tombstones: [] }), { status: 200 });
+        }
+        const picMatch = /\/api\/sync\/picture\/([0-9a-f]{32})$/.exec(url);
+        if (picMatch) {
+          const h = picMatch[1];
+          if (method === 'HEAD') {
+            return serverPics.has(h)
+              ? new Response(null, { status: 200 })
+              : new Response(null, { status: 404 });
+          }
+          if (method === 'PUT') {
+            const body = init?.body as Blob;
+            const buf = new Uint8Array(await body.arrayBuffer());
+            const ct = new Headers(init?.headers).get('Content-Type') ?? 'image/png';
+            serverPics.set(h, { type: ct, bytes: buf });
+            return new Response(JSON.stringify({ ok: true, hash: h }), { status: 200 });
+          }
+          if (method === 'GET') {
+            const kept = serverPics.get(h);
+            if (!kept) return new Response('missing', { status: 404 });
+            return new Response(kept.bytes.slice(0), {
+              status: 200,
+              headers: { 'Content-Type': kept.type }
+            });
+          }
+        }
+        const boardMatch = /\/api\/sync\/board\/([^/?]+)$/.exec(url);
+        if (boardMatch) {
+          const id = decodeURIComponent(boardMatch[1]);
+          if (method === 'PUT') {
+            serverBoards.set(id, String(init?.body ?? ''));
+            return new Response(JSON.stringify({ ok: true, id }), { status: 200 });
+          }
+          if (method === 'GET') {
+            const raw = serverBoards.get(id);
+            return raw
+              ? new Response(raw, { status: 200 })
+              : new Response('missing', { status: 404 });
+          }
+        }
+        return new Response('not found', { status: 404 });
+      }
+    });
+
+    configureSyncSessionForTest({ connected: true, token });
+    expect(await syncNow()).toBe(true);
+
+    // First push uploads the missing picture once and sends ref:<hash> in board JSON.
+    expect(calls.some((c) => c === `HEAD ./api/sync/picture/${hash}`)).toBe(true);
+    expect(calls.some((c) => c === `PUT ./api/sync/picture/${hash}`)).toBe(true);
+    const uploaded = JSON.parse(serverBoards.get('pic-board')!) as { pictures: Record<string, string> };
+    expect(uploaded.pictures[hash]).toBe(`ref:${hash}`);
+
+    // Second push when server already has the picture skips PUT via HEAD 200.
+    calls.length = 0;
+    await writeFile(
+      mockState.vault,
+      makeBoardFile({
+        id: 'pic-board',
+        name: 'Pictures v2',
+        changed: 6000,
+        objects: [
+          {
+            id: 'img1',
+            type: 'image',
+            idea: null,
+            born: 1,
+            x: 0,
+            y: 0,
+            w: 100,
+            h: 80,
+            picture: hash,
+            of: [100, 80]
+          } as unknown as BoardFile['objects'][number]
+        ]
+      }),
+      'Rename',
+      []
+    );
+    expect(await syncNow()).toBe(true);
+    expect(calls.some((c) => c === `HEAD ./api/sync/picture/${hash}`)).toBe(true);
+    expect(calls.some((c) => c === `PUT ./api/sync/picture/${hash}`)).toBe(false);
+
+    // Pull when local already has the picture skips GET /api/sync/picture/<hash>.
+    calls.length = 0;
+    serverBoards.set(
+      'pic-board',
+      JSON.stringify({
+        ...uploaded,
+        name: 'From Server',
+        changed: 9000
+      })
+    );
+    expect(await syncNow()).toBe(true);
+    expect(calls.some((c) => c === `GET ./api/sync/picture/${hash}`)).toBe(false);
+  });
 });

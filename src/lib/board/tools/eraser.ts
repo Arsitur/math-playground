@@ -1,16 +1,17 @@
-import { eraseInkSegment } from '../../objects/ink/erase';
+import { eraseInkSegment, eraseLineSegment, segmentTouchesSegment } from '../../objects/ink/erase';
 import { inkTouched } from '../../objects/ink/stroke';
 import { prefs } from '../../theme/prefs.svelte';
 import { ringCursor } from '../cursors';
 import type { Desk } from '../desk';
 import { boxBetween, grow } from '../geometry';
 import { paintPencilHoverRing } from '../hover-ring';
+import { endOf } from '../resize';
 import type { Gesture } from '../store.svelte';
 import type { Camera, Point } from '../types';
 import type { Colors } from '../../theme/theme.svelte';
 import type { Press, Tool } from './tool';
 
-/** Takes away ink strokes or partial segments. Nothing but ink can be erased. */
+/** Takes away ink strokes (or partial segments) and line/arrow shapes. */
 export class EraserTool implements Tool {
   readonly name = 'eraser';
   #gesture: Gesture | null = null;
@@ -80,11 +81,20 @@ export class EraserTool implements Tool {
       const gone = new Set<string>();
       for (const to of p.samples) {
         const from = this.#last ?? to;
-        const box = grow(boxBetween(from, to), reach);
+        const box = grow(boxBetween(from, to), reach + 20 * unit);
         for (const id of board.spatial.query(box)) {
           if (gone.has(id)) continue;
           const o = board.objects.get(id);
-          if (o && o.type === 'ink' && inkTouched(o, from, to, reach)) gone.add(id);
+          if (!o) continue;
+          if (o.type === 'ink' && inkTouched(o, from, to, reach)) {
+            gone.add(id);
+          } else if (
+            o.type === 'shape' &&
+            (o.kind === 'line' || o.kind === 'arrow') &&
+            segmentTouchesSegment(from, to, endOf(o, 'a'), endOf(o, 'b'), reach + o.size / 2)
+          ) {
+            gone.add(id);
+          }
         }
         this.#last = to;
       }
@@ -98,20 +108,41 @@ export class EraserTool implements Tool {
 
     for (const to of p.samples) {
       const from = this.#last ?? to;
-      const box = grow(boxBetween(from, to), reach);
+      const box = grow(boxBetween(from, to), reach + 20 * unit);
       // Snapshot candidates because splits immediately insert new pieces into `board.spatial`.
       const candidates = [...board.spatial.query(box)];
       for (const id of candidates) {
         const o = board.objects.get(id);
-        if (!o || o.type !== 'ink') continue;
-        const res = eraseInkSegment(o, from, to, reach, unit);
-        if (!res.changed) continue;
-        if (res.pieces.length === 0) {
-          gesture.remove([o.id]);
-        } else {
-          gesture.update(o.id, res.pieces[0]);
-          for (let k = 1; k < res.pieces.length; k++) {
-            gesture.add(res.pieces[k]);
+        if (!o) continue;
+        if (o.type === 'ink') {
+          const res = eraseInkSegment(o, from, to, reach, unit);
+          if (!res.changed) continue;
+          if (res.pieces.length === 0) {
+            gesture.remove([o.id]);
+          } else {
+            gesture.update(o.id, res.pieces[0]);
+            for (let k = 1; k < res.pieces.length; k++) {
+              gesture.add(res.pieces[k]);
+            }
+          }
+        } else if (o.type === 'shape' && (o.kind === 'line' || o.kind === 'arrow')) {
+          const res = eraseLineSegment(o, from, to, reach, unit);
+          if (!res.changed) continue;
+          if (res.pieces.length === 0) {
+            gesture.remove([o.id]);
+          } else {
+            gesture.update(o.id, res.pieces[0]);
+            for (let k = 1; k < res.pieces.length; k++) {
+              gesture.add({
+                type: 'shape',
+                kind: 'line',
+                color: o.color,
+                size: o.size,
+                fill: false,
+                dash: o.dash,
+                ...res.pieces[k]
+              });
+            }
           }
         }
       }

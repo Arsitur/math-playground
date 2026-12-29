@@ -27,6 +27,7 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 8: Official Brand Identity, Wacom Space-Pan & GoodNotes Import** - Deploy the `#4 Twin Filament` official icon across web/PWA/iPad/Tauri/GitHub banner, enable Wacom tablet pen Spacebar-hold panning, add `.goodnotes` & `.pdf` whiteboard import, and automate the Windows Desktop shortcut on every build.
 - [x] **Phase 9: Instant Real-Time Laptop ↔ iPad Live Sync** - Stream bidirectional deltas and live ink stroke previews over SSE + HTTP POST + Tauri IPC without interrupting camera, selection, active tool, or undo history.
 - [x] **Phase 10: Precision Eraser, Pen/Text Controls, Idea Header & Large-Board Performance** - Add partial stroke erasing (with Settings toggle), Up/Down pen thickness shortcuts, generous Idea header width with ellipsis, custom text font size controls, fast neighborhood graph placement, O(1) order/mountable tracking, and chunked zoom-out ink rendering.
+- [x] **Phase 11: Line/Arrow Eraser, Windows Firewall Helper, Binary Picture Sync & Chrome Polish** - Make Eraser (`E`) cut/remove lines drawn with `L` and arrows, add 1-click Windows Firewall rule setup in Settings → Connect, sync pictures out-of-band via `/api/sync/picture/<hash>` with HEAD dedup and `"ref:<hash>"` JSON, add smooth open/close/tab animations to Library, remove the Boards icon, and remove the Settings `X` button.
 
 ## Phase Details
 
@@ -140,3 +141,4 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 (Phase 7B
 | 8. Official Brand Identity, Wacom Space-Pan & GoodNotes Import | 1/1 | Complete | 2026-12-27 |
 | 9. Instant Real-Time Laptop ↔ iPad Live Sync | 2/2 | Complete | 2026-12-29 |
 | 10. Precision Eraser, Pen/Text Controls, Idea Header & Large-Board Performance | 3/3 | Complete | 2026-12-29 |
+| 11. Line/Arrow Eraser, Windows Firewall Helper, Binary Picture Sync & Chrome Polish | 1/1 | Complete | 2026-12-29 |

@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { board } from '../../../src/lib/board/current.svelte';
-import type { BoardFile, InkObject } from '../../../src/lib/board/types';
+import type { BoardFile, InkObject, ShapeObject } from '../../../src/lib/board/types';
 import { readObject } from '../../../src/lib/board/validate';
-import { eraseInkSegment } from '../../../src/lib/objects/ink/erase';
+import { eraseInkSegment, eraseLineSegment, segmentTouchesSegment } from '../../../src/lib/objects/ink/erase';
 import { prefs } from '../../../src/lib/theme/prefs.svelte';
 import {
   ERASER_THICKNESS_STEPS,
@@ -149,5 +149,72 @@ describe('pen thickness shortcuts & eraserMode pref', () => {
     expect(prefs.eraserMode).toBe('stroke');
     prefs.update({ eraserMode: 'partial' });
     expect(prefs.eraserMode).toBe('partial');
+  });
+});
+
+describe('line & arrow shape erasing', () => {
+  const makeShape = (
+    kind: 'line' | 'arrow' | 'rect' | 'ellipse',
+    x: number,
+    y: number,
+    w: number,
+    h: number,
+    flip: [boolean, boolean] = [false, false]
+  ): ShapeObject => ({
+    id: `shape-${kind}`,
+    type: 'shape',
+    idea: null,
+    born: 1,
+    kind,
+    color: 'ink',
+    size: 2,
+    fill: false,
+    dash: false,
+    x,
+    y,
+    w,
+    h,
+    flip
+  });
+
+  it('detects hits across horizontal, vertical, and diagonal L lines and arrows', () => {
+    const horiz = makeShape('line', 0, 50, 100, 0);
+    const vert = makeShape('line', 50, 0, 0, 100);
+    const diag = makeShape('line', 0, 0, 100, 100, [false, true]);
+    const arrow = makeShape('arrow', 0, 0, 100, 0);
+
+    expect(segmentTouchesSegment({ x: 50, y: 40 }, { x: 50, y: 60 }, { x: 0, y: 50 }, { x: 100, y: 50 }, 6)).toBe(true);
+    expect(eraseLineSegment(horiz, { x: 50, y: 40 }, { x: 50, y: 60 }, 6, 1).changed).toBe(true);
+    expect(eraseLineSegment(vert, { x: 40, y: 50 }, { x: 60, y: 50 }, 6, 1).changed).toBe(true);
+    expect(eraseLineSegment(diag, { x: 40, y: 40 }, { x: 60, y: 60 }, 6, 1).changed).toBe(true);
+    expect(eraseLineSegment(arrow, { x: 50, y: -5 }, { x: 50, y: 5 }, 6, 1)).toEqual({
+      changed: true,
+      pieces: []
+    });
+    expect(eraseLineSegment(makeShape('rect', 0, 0, 100, 100), { x: 50, y: -5 }, { x: 50, y: 5 }, 6, 1)).toEqual({
+      changed: false,
+      pieces: []
+    });
+  });
+
+  it('splits a line in two when erasing its middle, trims an end, or deletes fully covered lines', () => {
+    const horiz = makeShape('line', 0, 0, 100, 0);
+
+    const split = eraseLineSegment(horiz, { x: 50, y: -15 }, { x: 50, y: 15 }, 8, 1);
+    expect(split.changed).toBe(true);
+    expect(split.pieces).toHaveLength(2);
+    expect(split.pieces[0].x).toBeCloseTo(0, 2);
+    expect(split.pieces[0].x + split.pieces[0].w).toBeCloseTo(41, 2);
+    expect(split.pieces[1].x).toBeCloseTo(59, 2);
+    expect(split.pieces[1].x + split.pieces[1].w).toBeCloseTo(100, 2);
+
+    const trimmed = eraseLineSegment(horiz, { x: 95, y: -10 }, { x: 105, y: 10 }, 8, 1);
+    expect(trimmed.changed).toBe(true);
+    expect(trimmed.pieces).toHaveLength(1);
+    expect(trimmed.pieces[0].x).toBeCloseTo(0, 2);
+    expect(trimmed.pieces[0].w).toBeLessThan(90);
+
+    const removed = eraseLineSegment(makeShape('line', 0, 0, 10, 0), { x: -5, y: 0 }, { x: 15, y: 0 }, 8, 1);
+    expect(removed).toEqual({ changed: true, pieces: [] });
   });
 });

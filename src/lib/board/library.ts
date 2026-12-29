@@ -1,7 +1,7 @@
 import { board, keeper, newBoard, openBoard, vault } from './current.svelte';
 import { fileName, NOT_A_BOARD, readBoards, together, writeBoard, type Imported } from './exchange';
 import { ID_SHAPE, newId } from './ids';
-import { boardKey, cardKey, logPrefix, readWhole, writeFile, type Card, type Whole } from './persist';
+import { boardKey, cardKey, logPrefix, picturesOf, readWhole, writeFile, type Card, type Whole } from './persist';
 import { keepPicture, pictureBlob, pictureKey } from './pictures';
 import { getTombstone, removeTombstone, tombstoneKey, type Tombstone } from './tombstones';
 import { sanitizeTags as cleanTags } from './validate';
@@ -162,6 +162,7 @@ export interface UpsertOptions {
   baseChanged?: number;
   onConflict?: 'keep-both' | 'reject';
   origin?: string;
+  resolvePicture?: (hash: string) => Promise<Blob | null>;
 }
 
 export type UpsertOutcome =
@@ -243,6 +244,13 @@ export async function upsertSyncedBoard(
 
   const savedCamera = open && board.camera ? { ...board.camera.now } : null;
   for (const picture of one.pictures.values()) await keepPicture(picture);
+  if (one.pictureRefs.length > 0 && opts?.resolvePicture) {
+    for (const hash of one.pictureRefs) {
+      if (await pictureBlob(hash)) continue;
+      const fetched = await opts.resolvePicture(hash);
+      if (fetched) await keepPicture(fetched);
+    }
+  }
   if (open) keeper.drop();
   await writeFile(vault, { ...one.file, id }, 'Sync', one.steps ?? []);
   if (tombstone && remoteChanged > tombstone.deletedAt) {
@@ -327,6 +335,19 @@ export async function exportBoard(id: string): Promise<Exported> {
   if (!whole) throw new Error('This board is not there any more.');
   const text = await writeBoard(whole, pictureBlob);
   return { content: new Blob([text], { type: 'application/json' }), name: fileName(whole.file.name) };
+}
+
+/** Lightweight board JSON using `"ref:<hash>"` placeholders so binary pictures sync out-of-band. */
+export async function exportBoardForSync(
+  id: string
+): Promise<{ text: string; name: string; pictureIds: string[] }> {
+  const whole = await wholeOf(id);
+  if (!whole) throw new Error('This board is not there any more.');
+  const pictureIds = [...picturesOf(whole.file.objects, whole.steps)].filter((pid) =>
+    /^[0-9a-f]{32}$/.test(pid)
+  );
+  const text = await writeBoard(whole, pictureBlob, { pictureRefsOnly: true });
+  return { text, name: fileName(whole.file.name), pictureIds };
 }
 
 /** All boards as one file. */

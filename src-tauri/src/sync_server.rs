@@ -20,6 +20,9 @@ use tauri::{AppHandle, Emitter};
 
 pub const MAX_BODY_BYTES: usize = 50 * 1024 * 1024;
 pub const MAX_LIVE_BODY_BYTES: usize = 10 * 1024 * 1024;
+pub const MAX_PICTURE_BYTES: usize = 25 * 1024 * 1024;
+const PICTURES_DIR: &str = ".pictures";
+const FIREWALL_RULE_NAME: &str = "Math Playground LAN Sync";
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_WORKERS: usize = 32;
 const MAX_SSE_CLIENTS: usize = 16;
@@ -37,6 +40,13 @@ pub struct SyncServerInfo {
     pub port: u16,
     pub token: String,
     pub pair_code: String,
+}
+
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct FirewallStatus {
+    pub supported: bool,
+    pub allowed: bool,
+    pub rule_name: String,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -607,6 +617,165 @@ fn read_existing_board_meta(path: &Path) -> Option<(f64, String)> {
     Some((changed, name))
 }
 
+pub fn is_valid_picture_hash(s: &str) -> bool {
+    s.len() == 32 && s.bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+}
+
+fn picture_ext_for_mime(mime: &str) -> Option<&'static str> {
+    let base = mime.split(';').next().unwrap_or("").trim().to_ascii_lowercase();
+    match base.as_str() {
+        "image/png" => Some("png"),
+        "image/jpeg" | "image/jpg" => Some("jpg"),
+        "image/webp" => Some("webp"),
+        "image/gif" => Some("gif"),
+        "image/avif" => Some("avif"),
+        _ => None,
+    }
+}
+
+fn picture_mime_for_ext(ext: &str) -> Option<&'static str> {
+    match ext.to_ascii_lowercase().as_str() {
+        "png" => Some("image/png"),
+        "jpg" | "jpeg" => Some("image/jpeg"),
+        "webp" => Some("image/webp"),
+        "gif" => Some("image/gif"),
+        "avif" => Some("image/avif"),
+        _ => None,
+    }
+}
+
+fn find_picture_file(dir: &Path, hash: &str) -> Option<(PathBuf, &'static str)> {
+    if !is_valid_picture_hash(hash) {
+        return None;
+    }
+    let pic_dir = dir.join(PICTURES_DIR);
+    for ext in ["png", "jpg", "webp", "gif", "avif"] {
+        let candidate = pic_dir.join(format!("{hash}.{ext}"));
+        if let Ok(meta) = fs::metadata(&candidate) {
+            if meta.is_file() && meta.len() <= MAX_PICTURE_BYTES as u64 {
+                if let Some(mime) = picture_mime_for_ext(ext) {
+                    return Some((candidate, mime));
+                }
+            }
+        }
+    }
+    None
+}
+
+pub fn read_picture_bytes(dir: &Path, hash: &str) -> Option<(String, Vec<u8>)> {
+    let (path, mime) = find_picture_file(dir, hash)?;
+    let bytes = fs::read(path).ok()?;
+    Some((mime.to_string(), bytes))
+}
+
+pub fn write_picture_bytes(
+    dir: &Path,
+    hash: &str,
+    mime: &str,
+    bytes: &[u8],
+) -> Result<(), &'static str> {
+    if !is_valid_picture_hash(hash) {
+        return Err("bad picture hash");
+    }
+    if bytes.len() > MAX_PICTURE_BYTES {
+        return Err("picture too large");
+    }
+    let ext = picture_ext_for_mime(mime).ok_or("unsupported media type")?;
+    let pic_dir = dir.join(PICTURES_DIR);
+    let target = pic_dir.join(format!("{hash}.{ext}"));
+    write_file_atomic(&target, &format!("{hash}.{ext}"), bytes).map_err(|_| "write failed")
+}
+
+fn decode_base64_simple(input: &str) -> Option<Vec<u8>> {
+    fn val(b: u8) -> Option<u8> {
+        match b {
+            b'A'..=b'Z' => Some(b - b'A'),
+            b'a'..=b'z' => Some(b - b'a' + 26),
+            b'0'..=b'9' => Some(b - b'0' + 52),
+            b'+' => Some(62),
+            b'/' => Some(63),
+            _ => None,
+        }
+    }
+    let clean: Vec<u8> = input
+        .bytes()
+        .filter(|b| !b.is_ascii_whitespace())
+        .collect();
+    if clean.is_empty() || clean.len() % 4 != 0 {
+        return None;
+    }
+    let mut out = Vec::with_capacity((clean.len() / 4) * 3);
+    for chunk in clean.chunks_exact(4) {
+        let a = val(chunk[0])?;
+        let b = val(chunk[1])?;
+        out.push((a << 2) | (b >> 4));
+        if chunk[2] != b'=' {
+            let c = val(chunk[2])?;
+            out.push(((b & 0x0f) << 4) | (c >> 2));
+            if chunk[3] != b'=' {
+                let d = val(chunk[3])?;
+                out.push(((c & 0x03) << 6) | d);
+            }
+        } else if chunk[3] != b'=' {
+            return None;
+        }
+    }
+    Some(out)
+}
+
+fn strip_board_pictures_to_refs(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut json = serde_json::from_slice::<Value>(bytes).ok()?;
+    let pics = json.get_mut("pictures").and_then(|v| v.as_object_mut())?;
+    let mut changed = false;
+    for (id, val) in pics.iter_mut() {
+        if !is_valid_picture_hash(id) {
+            continue;
+        }
+        if let Some(s) = val.as_str() {
+            if s.starts_with("data:") {
+                *val = Value::String(format!("ref:{id}"));
+                changed = true;
+            }
+        }
+    }
+    if changed {
+        serde_json::to_vec(&json).ok()
+    } else {
+        None
+    }
+}
+
+fn extract_inline_data_pictures_to_store(dir: &Path, json: &mut Value) {
+    let Some(pics) = json.get_mut("pictures").and_then(|v| v.as_object_mut()) else {
+        return;
+    };
+    for (id, val) in pics.iter() {
+        if !is_valid_picture_hash(id) {
+            continue;
+        }
+        let Some(addr) = val.as_str() else {
+            continue;
+        };
+        let Some(rest) = addr.strip_prefix("data:") else {
+            continue;
+        };
+        let Some((meta, b64)) = rest.split_once(";base64,") else {
+            continue;
+        };
+        if picture_ext_for_mime(meta).is_none() {
+            continue;
+        }
+        if find_picture_file(dir, id).is_some() {
+            continue;
+        }
+        if let Some(raw) = decode_base64_simple(b64) {
+            if raw.len() <= MAX_PICTURE_BYTES {
+                let _ = write_picture_bytes(dir, id, meta, &raw);
+            }
+        }
+    }
+}
+
 pub fn handle_request_core(
     req: &RequestData,
     dir: &Path,
@@ -632,7 +801,8 @@ pub fn handle_request_core(
             "ok": true,
             "app": "math-playground",
             "version": env!("CARGO_PKG_VERSION"),
-            "authRequired": true
+            "authRequired": true,
+            "binaryPictures": true
         });
         return Some(json_response("200 OK", payload, None));
     }
@@ -665,6 +835,67 @@ pub fn handle_request_core(
         ));
     }
 
+    if let Some(hash_raw) = req.path.strip_prefix("/api/sync/picture/") {
+        let hash = hash_raw.trim().to_ascii_lowercase();
+        if !is_valid_picture_hash(&hash) || hash != hash_raw {
+            return Some(err_response("400 Bad Request", "bad picture hash"));
+        }
+        return match req.method.as_str() {
+            "HEAD" => {
+                if let Some((_path, mime)) = find_picture_file(dir, &hash) {
+                    Some(("200 OK".to_string(), mime, b"".to_vec(), None))
+                } else {
+                    Some(err_response("404 Not Found", "not found"))
+                }
+            }
+            "GET" => {
+                if let Some((path, mime)) = find_picture_file(dir, &hash) {
+                    if let Ok(bytes) = fs::read(path) {
+                        return Some(("200 OK".to_string(), mime, bytes, None));
+                    }
+                }
+                Some(err_response("404 Not Found", "not found"))
+            }
+            "PUT" => {
+                if req.body.len() > MAX_PICTURE_BYTES {
+                    return Some(err_response("413 Payload Too Large", "picture too large"));
+                }
+                let mime = req
+                    .headers
+                    .get("content-type")
+                    .map(|s| s.as_str())
+                    .unwrap_or("");
+                if picture_ext_for_mime(mime).is_none() {
+                    return Some(err_response(
+                        "415 Unsupported Media Type",
+                        "unsupported media type",
+                    ));
+                }
+                match write_picture_bytes(dir, &hash, mime, &req.body) {
+                    Ok(()) => Some(json_response(
+                        "200 OK",
+                        serde_json::json!({ "ok": true, "hash": hash }),
+                        None,
+                    )),
+                    Err("picture too large") => {
+                        Some(err_response("413 Payload Too Large", "picture too large"))
+                    }
+                    Err("unsupported media type") => Some(err_response(
+                        "415 Unsupported Media Type",
+                        "unsupported media type",
+                    )),
+                    Err(_) => Some(err_response("500 Internal Server Error", "write failed")),
+                }
+            }
+            _ => Some((
+                "405 Method Not Allowed".to_string(),
+                "text/plain",
+                b"".to_vec(),
+                None,
+            )),
+        };
+    }
+
     if let Some(id_raw) = req.path.strip_prefix("/api/sync/board/") {
         let id = filename::safe_id(id_raw);
         if id.is_empty() || id != id_raw {
@@ -677,6 +908,24 @@ pub fn handle_request_core(
                     if let Ok(meta) = fs::metadata(&file) {
                         if meta.is_file() && meta.len() <= MAX_BOARD_BYTES {
                             if let Ok(bytes) = fs::read(file) {
+                                let wants_refs = req
+                                    .headers
+                                    .get("x-sync-pictures")
+                                    .map(|v| v.trim().eq_ignore_ascii_case("refs"))
+                                    .unwrap_or(false);
+                                if wants_refs {
+                                    if let Ok(mut parsed) = serde_json::from_slice::<Value>(&bytes) {
+                                        extract_inline_data_pictures_to_store(dir, &mut parsed);
+                                    }
+                                    if let Some(slim) = strip_board_pictures_to_refs(&bytes) {
+                                        return Some((
+                                            "200 OK".to_string(),
+                                            "application/json",
+                                            slim,
+                                            None,
+                                        ));
+                                    }
+                                }
                                 return Some(("200 OK".to_string(), "application/json", bytes, None));
                             }
                         }
@@ -691,7 +940,7 @@ pub fn handle_request_core(
                 let Ok(text) = std::str::from_utf8(&req.body) else {
                     return Some(err_response("400 Bad Request", "invalid utf8"));
                 };
-                let Ok(json) = serde_json::from_str::<Value>(text) else {
+                let Ok(mut json) = serde_json::from_str::<Value>(text) else {
                     return Some(err_response("400 Bad Request", "invalid json"));
                 };
                 if json.get("format").and_then(|v| v.as_str()) != Some("math-playground/board") {
@@ -700,6 +949,7 @@ pub fn handle_request_core(
                 if !json.get("objects").map(|v| v.is_array()).unwrap_or(false) {
                     return Some(err_response("400 Bad Request", "missing objects array"));
                 }
+                extract_inline_data_pictures_to_store(dir, &mut json);
 
                 let incoming_changed = json
                     .get("changed")
@@ -1214,6 +1464,85 @@ pub fn stop(state: &SyncState) {
     };
 }
 
+pub fn check_firewall_status() -> FirewallStatus {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let script = r#"
+$allowed = $false
+$named = Get-NetFirewallRule -DisplayName 'Math Playground LAN Sync' -Direction Inbound -Action Allow -Enabled True -ErrorAction SilentlyContinue
+if ($named) { $allowed = $true }
+if (-not $allowed) {
+  $rules = Get-NetFirewallRule -Direction Inbound -Action Allow -Enabled True -ErrorAction SilentlyContinue
+  foreach ($r in $rules) {
+    $pf = $r | Get-NetFirewallPortFilter -ErrorAction SilentlyContinue
+    if ($pf -and $pf.Protocol -eq 'TCP') {
+      foreach ($p in @($pf.LocalPort)) {
+        if ($p -eq '5180' -or $p -eq '5180-5195') { $allowed = $true; break }
+        if ($p -match '^(\d+)-(\d+)$' -and [int]$matches[1] -le 5180 -and [int]$matches[2] -ge 5180) { $allowed = $true; break }
+      }
+    }
+    if ($allowed) { break }
+  }
+}
+if ($allowed) { Write-Output 'ALLOWED' } else { Write-Output 'BLOCKED' }
+"#;
+        let out = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .output();
+        let allowed = out
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim() == "ALLOWED")
+            .unwrap_or(false);
+        return FirewallStatus {
+            supported: true,
+            allowed,
+            rule_name: FIREWALL_RULE_NAME.to_string(),
+        };
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        FirewallStatus {
+            supported: false,
+            allowed: true,
+            rule_name: String::new(),
+        }
+    }
+}
+
+pub fn allow_firewall_access() -> Result<FirewallStatus, String> {
+    #[cfg(target_os = "windows")]
+    {
+        use std::os::windows::process::CommandExt;
+        use std::process::Command;
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let script = r#"Start-Process netsh -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList 'advfirewall firewall add rule name="Math Playground LAN Sync" dir=in action=allow protocol=TCP localport=5180-5195 profile=private'"#;
+        let res = Command::new("powershell.exe")
+            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+            .creation_flags(CREATE_NO_WINDOW)
+            .status()
+            .map_err(|e| format!("Failed to launch firewall prompt: {e}"))?;
+        let status = check_firewall_status();
+        if status.allowed {
+            Ok(status)
+        } else if !res.success() {
+            Err("Windows Firewall prompt was cancelled or denied.".to_string())
+        } else {
+            Err("Windows Firewall rule was not detected after applying.".to_string())
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        Ok(FirewallStatus {
+            supported: false,
+            allowed: true,
+            rule_name: String::new(),
+        })
+    }
+}
+
 pub fn status(state: &SyncState) -> SyncServerInfo {
     lock_or_recover(&state.info).clone()
 }
@@ -1557,6 +1886,138 @@ mod tests {
             "200 OK"
         );
         assert!(read_tombstones(&dir).is_empty());
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn picture_routes_validate_store_and_strip_board_refs() {
+        let dir = make_temp_dir("pictures");
+        let token = generate_token().unwrap();
+        let valid_hash = "0123456789abcdef0123456789abcdef";
+
+        // Reject bad hash / path traversal
+        let bad_hash = req_with_headers(
+            "PUT",
+            "/api/sync/picture/../evil",
+            &[("X-Sync-Token", &token), ("Content-Type", "image/png")],
+            b"png",
+        );
+        assert_eq!(
+            handle_request_core(&bad_hash, &dir, &token).unwrap().0,
+            "400 Bad Request"
+        );
+
+        // Reject unsupported media type (SVG)
+        let bad_mime = req_with_headers(
+            "PUT",
+            &format!("/api/sync/picture/{valid_hash}"),
+            &[("X-Sync-Token", &token), ("Content-Type", "image/svg+xml")],
+            b"<svg/>",
+        );
+        assert_eq!(
+            handle_request_core(&bad_mime, &dir, &token).unwrap().0,
+            "415 Unsupported Media Type"
+        );
+
+        // Reject cross-origin PUT
+        let bad_origin = req_with_headers(
+            "PUT",
+            &format!("/api/sync/picture/{valid_hash}"),
+            &[
+                ("Host", "192.168.1.10:5180"),
+                ("Origin", "http://evil.example"),
+                ("X-Sync-Token", &token),
+                ("Content-Type", "image/png"),
+            ],
+            b"bytes",
+        );
+        assert_eq!(
+            handle_request_core(&bad_origin, &dir, &token).unwrap().0,
+            "403 Forbidden"
+        );
+
+        // HEAD before upload returns 404
+        let head_miss = req_with_headers(
+            "HEAD",
+            &format!("/api/sync/picture/{valid_hash}"),
+            &[("X-Sync-Token", &token)],
+            &[],
+        );
+        assert_eq!(
+            handle_request_core(&head_miss, &dir, &token).unwrap().0,
+            "404 Not Found"
+        );
+
+        // PUT valid PNG succeeds, HEAD & GET return 200 with exact bytes & MIME
+        let payload = b"\x89PNG\r\n\x1a\nhello";
+        let put_ok = req_with_headers(
+            "PUT",
+            &format!("/api/sync/picture/{valid_hash}"),
+            &[("X-Sync-Token", &token), ("Content-Type", "image/png")],
+            payload,
+        );
+        assert_eq!(
+            handle_request_core(&put_ok, &dir, &token).unwrap().0,
+            "200 OK"
+        );
+
+        let head_hit = req_with_headers(
+            "HEAD",
+            &format!("/api/sync/picture/{valid_hash}"),
+            &[("X-Sync-Token", &token)],
+            &[],
+        );
+        let (st_h, ct_h, _, _) = handle_request_core(&head_hit, &dir, &token).unwrap();
+        assert_eq!(st_h, "200 OK");
+        assert_eq!(ct_h, "image/png");
+
+        let get_hit = req_with_headers(
+            "GET",
+            &format!("/api/sync/picture/{valid_hash}"),
+            &[("X-Sync-Token", &token)],
+            &[],
+        );
+        let (st_g, ct_g, body_g, _) = handle_request_core(&get_hit, &dir, &token).unwrap();
+        assert_eq!(st_g, "200 OK");
+        assert_eq!(ct_g, "image/png");
+        assert_eq!(body_g, payload);
+
+        // GET board with X-Sync-Pictures: refs strips data: URLs to ref:<hash>
+        let inline_board = serde_json::json!({
+            "format": "math-playground/board",
+            "v": 1,
+            "id": "bp1",
+            "name": "Pic Board",
+            "changed": 1000.0,
+            "pictures": {
+                (valid_hash): "data:image/png;base64,iVBORw0KGgo="
+            },
+            "objects": []
+        })
+        .to_string()
+        .into_bytes();
+        let put_b = req_with_headers(
+            "PUT",
+            "/api/sync/board/bp1",
+            &[("X-Sync-Token", &token)],
+            &inline_board,
+        );
+        assert_eq!(
+            handle_request_core(&put_b, &dir, &token).unwrap().0,
+            "200 OK"
+        );
+
+        let get_refs = req_with_headers(
+            "GET",
+            "/api/sync/board/bp1",
+            &[("X-Sync-Token", &token), ("X-Sync-Pictures", "refs")],
+            &[],
+        );
+        let (st_r, _, body_r, _) = handle_request_core(&get_refs, &dir, &token).unwrap();
+        assert_eq!(st_r, "200 OK");
+        let parsed: Value = serde_json::from_slice(&body_r).unwrap();
+        assert_eq!(parsed["pictures"][valid_hash], format!("ref:{valid_hash}"));
 
         let _ = fs::remove_dir_all(&dir);
     }
