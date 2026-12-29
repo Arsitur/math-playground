@@ -213,6 +213,22 @@
   />
 </div>
 
+<div class="row">
+  <div class="row-copy">
+    <div class="row-label">Follow synced edits</div>
+    <div class="row-desc">Automatically pan and zoom to follow where you are writing or editing on your paired device.</div>
+  </div>
+  <Segmented
+    label="Follow synced edits"
+    options={[
+      { value: 'on', label: 'On' },
+      { value: 'off', label: 'Off' }
+    ]}
+    value={prefs.syncFollowCamera ? 'on' : 'off'}
+    onchange={(v) => prefs.update({ syncFollowCamera: v === 'on' })}
+  />
+</div>
+
 <div class="block qr-card">
   <div class="qr-left">
     <div class="row-label">iPad / tablet pairing & Wi-Fi sync</div>

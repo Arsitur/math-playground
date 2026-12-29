@@ -138,6 +138,7 @@ export interface PrefsState {
   snapGuides: boolean;
   toolbarIdleMs: number;
   diskSyncDelayMs: number;
+  syncFollowCamera: boolean;
   eraserMode: EraserMode;
   holdToShape: boolean;
   holdShapes: Record<HoldShapeKind, boolean>;
@@ -166,6 +167,7 @@ export const DEFAULT_PREFS: PrefsState = {
   snapGuides: true,
   toolbarIdleMs: 1500,
   diskSyncDelayMs: 3000,
+  syncFollowCamera: true,
   eraserMode: 'partial',
   holdToShape: true,
   holdShapes: { ...DEFAULT_HOLD_SHAPES },
@@ -250,6 +252,10 @@ export function parsePrefs(raw: string | null | undefined): PrefsState {
     }
     const accent = typeof parsed.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(parsed.accent) ? parsed.accent : null;
     const paper = typeof parsed.paper === 'string' && /^#[0-9a-fA-F]{6}$/.test(parsed.paper) ? parsed.paper : null;
+    const syncFollowCamera =
+      typeof parsed.syncFollowCamera === 'boolean'
+        ? parsed.syncFollowCamera
+        : DEFAULT_PREFS.syncFollowCamera;
     const eraserMode: EraserMode =
       parsed.eraserMode === 'stroke' || parsed.eraserMode === 'partial'
         ? parsed.eraserMode
@@ -321,6 +327,7 @@ export function parsePrefs(raw: string | null | undefined): PrefsState {
       snapGuides: typeof parsed.snapGuides === 'boolean' ? parsed.snapGuides : DEFAULT_PREFS.snapGuides,
       toolbarIdleMs,
       diskSyncDelayMs,
+      syncFollowCamera,
       eraserMode,
       holdToShape: typeof parsed.holdToShape === 'boolean' ? parsed.holdToShape : DEFAULT_PREFS.holdToShape,
       holdShapes,
@@ -377,6 +384,7 @@ class Prefs {
   snapGuides = $state<boolean>(true);
   toolbarIdleMs = $state<number>(1500);
   diskSyncDelayMs = $state<number>(3000);
+  syncFollowCamera = $state<boolean>(true);
   eraserMode = $state<EraserMode>('partial');
   holdToShape = $state<boolean>(true);
   holdShapes = $state<Record<HoldShapeKind, boolean>>({ ...DEFAULT_HOLD_SHAPES });
@@ -417,6 +425,7 @@ class Prefs {
     this.snapGuides = next.snapGuides;
     this.toolbarIdleMs = next.toolbarIdleMs;
     this.diskSyncDelayMs = next.diskSyncDelayMs;
+    this.syncFollowCamera = next.syncFollowCamera;
     this.eraserMode = next.eraserMode;
     this.holdToShape = next.holdToShape;
     this.holdShapes = { ...next.holdShapes };
@@ -445,6 +454,7 @@ class Prefs {
         snapGuides: this.snapGuides,
         toolbarIdleMs: this.toolbarIdleMs,
         diskSyncDelayMs: this.diskSyncDelayMs,
+        syncFollowCamera: this.syncFollowCamera,
         eraserMode: this.eraserMode,
         holdToShape: this.holdToShape,
         holdShapes: { ...this.holdShapes },
@@ -620,6 +630,7 @@ class Prefs {
         | 'snapGuides'
         | 'toolbarIdleMs'
         | 'diskSyncDelayMs'
+        | 'syncFollowCamera'
         | 'eraserMode'
         | 'holdToShape'
         | 'aiProvider'

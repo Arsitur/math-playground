@@ -8,6 +8,7 @@ import {
 } from '../../../src/lib/board/live-sync';
 import type { BoardFile, InkObject, NoteObject } from '../../../src/lib/board/types';
 import { emptyDoc } from '../../../src/lib/objects/note/doc';
+import { prefs } from '../../../src/lib/theme/prefs.svelte';
 
 const makeFile = (objects: BoardFile['objects'] = []): BoardFile => ({
   v: 1,
@@ -142,5 +143,51 @@ describe('live sync', () => {
       upsert: [makeInk('wrong-board-ink')]
     });
     expect(board.objects.has('wrong-board-ink')).toBe(false);
+  });
+
+  it('follows remote viewport smoothly when syncFollowCamera is enabled (default)', () => {
+    const prevFollow = prefs.syncFollowCamera;
+    expect(prevFollow).toBe(true);
+    board.camera.screen = { w: 1200, h: 800 };
+    board.camera.place({ x: 0, y: 0, z: 1 });
+
+    const remoteView = { x: 800, y: 600, w: 600, h: 400 };
+    handleIncomingLiveDelta({
+      op: 'patch',
+      boardId: 'live-board-1',
+      sender: 'ipad-sender',
+      seq: 21,
+      changed: 4000,
+      upsert: [makeInk('follow-ink', 1000)],
+      view: remoteView
+    });
+
+    const v = board.camera.view;
+    expect(v.x + v.w / 2).toBeCloseTo(remoteView.x + remoteView.w / 2, 1);
+    expect(v.y + v.h / 2).toBeCloseTo(remoteView.y + remoteView.h / 2, 1);
+    expect(board.camera.z).toBeCloseTo(2, 1);
+  });
+
+  it('keeps camera untouched when syncFollowCamera is turned off', () => {
+    const prevFollow = prefs.syncFollowCamera;
+    prefs.update({ syncFollowCamera: false });
+    try {
+      board.camera.screen = { w: 1200, h: 800 };
+      board.camera.place({ x: 0, y: 0, z: 1 });
+
+      handleIncomingLiveDelta({
+        op: 'patch',
+        boardId: 'live-board-1',
+        sender: 'ipad-sender',
+        seq: 22,
+        changed: 5000,
+        upsert: [makeInk('stay-ink', 1400)],
+        view: { x: 1000, y: 900, w: 400, h: 300 }
+      });
+
+      expect(board.camera.now).toEqual({ x: 0, y: 0, z: 1 });
+    } finally {
+      prefs.update({ syncFollowCamera: prevFollow });
+    }
   });
 });

@@ -1,16 +1,22 @@
+import { prefs } from '../theme/prefs.svelte';
 import { isTauriApp } from './autosave';
+import { ZOOM_MAX } from './camera.svelte';
 import { Cell } from './cell';
 import { board, keeper } from './current.svelte';
+import { boundsOf } from './geometry';
 import { newId } from './ids';
 import type { News } from './store.svelte';
 import { surface } from './surface';
-import type { BoardObject, InkObject } from './types';
+import type { BoardObject, Box, InkObject } from './types';
 import { readObject } from './validate';
 
 const COALESCE_MS = 40;
 const PREVIEW_THROTTLE_MS = 60;
 const PREVIEW_EXPIRE_MS = 1500;
 const SSE_RECONNECT_MS = 2000;
+const FOLLOW_THROTTLE_MS = 220;
+const FOLLOW_FLIGHT_MS = 280;
+const FOLLOW_FALLBACK_PAD = 120;
 
 export interface LiveDeltaPayload {
   op: 'patch' | 'name' | 'preview';
@@ -22,6 +28,7 @@ export interface LiveDeltaPayload {
   remove?: string[];
   name?: string;
   ink?: InkObject | null;
+  view?: Box;
 }
 
 export interface LiveSyncHooks {
@@ -71,6 +78,7 @@ let pendingName: string | undefined;
 
 // Preview throttling & expiry
 let lastPreviewSentAt = 0;
+let lastFollowAt = 0;
 let queuedPreview: InkObject | null | undefined;
 let previewTimer: ReturnType<typeof setTimeout> | undefined;
 const previewExpiryTimers = new Map<string, ReturnType<typeof setTimeout>>();
@@ -124,6 +132,87 @@ function clearPending(): void {
   pendingName = undefined;
 }
 
+function currentView(): Box | undefined {
+  if (board.camera.screen.w <= 1 || board.camera.screen.h <= 1) return undefined;
+  const v = board.camera.view;
+  if (
+    !Number.isFinite(v.x) ||
+    !Number.isFinite(v.y) ||
+    !Number.isFinite(v.w) ||
+    !Number.isFinite(v.h) ||
+    v.w <= 0 ||
+    v.h <= 0
+  ) {
+    return undefined;
+  }
+  return { x: v.x, y: v.y, w: v.w, h: v.h };
+}
+
+function validBox(raw: unknown): Box | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const b = raw as Partial<Box>;
+  if (
+    typeof b.x !== 'number' ||
+    typeof b.y !== 'number' ||
+    typeof b.w !== 'number' ||
+    typeof b.h !== 'number' ||
+    !Number.isFinite(b.x) ||
+    !Number.isFinite(b.y) ||
+    !Number.isFinite(b.w) ||
+    !Number.isFinite(b.h) ||
+    b.w <= 0 ||
+    b.h <= 0
+  ) {
+    return null;
+  }
+  return { x: b.x, y: b.y, w: b.w, h: b.h };
+}
+
+function followRemoteView(
+  view: unknown,
+  fallbackObjects: readonly BoardObject[] | undefined,
+  force: boolean
+): void {
+  if (!prefs.syncFollowCamera || board.busy) return;
+  if (board.camera.screen.w <= 1 || board.camera.screen.h <= 1) return;
+
+  const sentView = validBox(view);
+  let targetBox: Box | null = sentView;
+  if (!targetBox && fallbackObjects && fallbackObjects.length > 0) {
+    const raw = boundsOf(fallbackObjects.filter((o) => o && o.type !== 'thread'));
+    if (raw) {
+      targetBox = {
+        x: raw.x - FOLLOW_FALLBACK_PAD,
+        y: raw.y - FOLLOW_FALLBACK_PAD,
+        w: raw.w + FOLLOW_FALLBACK_PAD * 2,
+        h: raw.h + FOLLOW_FALLBACK_PAD * 2
+      };
+    }
+  }
+  if (!targetBox) return;
+
+  const target = board.camera.framing(
+    targetBox,
+    sentView ? ZOOM_MAX : 1.5,
+    sentView ? { top: 0, right: 0, bottom: 0, left: 0 } : board.camera.room
+  );
+  const cur = board.camera.now;
+  const curView = board.camera.view;
+  const dx = Math.abs(
+    curView.x + curView.w / 2 - (targetBox.x + targetBox.w / 2)
+  ) * target.z;
+  const dy = Math.abs(
+    curView.y + curView.h / 2 - (targetBox.y + targetBox.h / 2)
+  ) * target.z;
+  const zr = Math.abs(target.z / cur.z - 1);
+  if (dx < 18 && dy < 18 && zr < 0.04) return;
+
+  const now = performance.now();
+  if (!force && now - lastFollowAt < FOLLOW_THROTTLE_MS) return;
+  lastFollowAt = now;
+  board.camera.fly(target, FOLLOW_FLIGHT_MS);
+}
+
 function flushOutgoing(): void {
   clearTimeout(coalesceTimer);
   coalesceTimer = undefined;
@@ -139,6 +228,7 @@ function flushOutgoing(): void {
   pendingName = undefined;
 
   const changed = (board.id === boardId ? board.file().changed : 0) || Date.now();
+  const view = currentView();
   if (upsert.length > 0 || remove.length > 0) {
     sendJson(boardId, {
       op: 'patch',
@@ -147,7 +237,8 @@ function flushOutgoing(): void {
       changed,
       ...(upsert.length > 0 ? { upsert } : {}),
       ...(remove.length > 0 ? { remove } : {}),
-      ...(name !== undefined ? { name } : {})
+      ...(name !== undefined ? { name } : {}),
+      ...(view ? { view } : {})
     });
     return;
   }
@@ -249,11 +340,13 @@ export function emitLivePreview(ink: InkObject | null): void {
   if (now - lastPreviewSentAt >= PREVIEW_THROTTLE_MS) {
     lastPreviewSentAt = now;
     queuedPreview = undefined;
+    const view = currentView();
     sendJson(board.id, {
       op: 'preview',
       boardId: board.id,
       sender: CLIENT_ID,
-      ink
+      ink,
+      ...(view ? { view } : {})
     });
     return;
   }
@@ -290,6 +383,7 @@ export function handleIncomingLiveDelta(raw: unknown): void {
     const valid = readObject({ ...(delta.ink as unknown as Record<string, unknown>), id: 'preview1', idea: null, born: 0 });
     if (valid && valid.type === 'ink') {
       setRemotePreview(delta.sender, { ...valid, id: '' });
+      followRemoteView(delta.view, [valid], false);
     }
     return;
   }
@@ -308,6 +402,9 @@ export function handleIncomingLiveDelta(raw: unknown): void {
           ? delta.changed
           : Date.now();
       hooks?.onRemoteBoardChanged(delta.boardId, changed);
+      if (delta.op === 'patch') {
+        followRemoteView(delta.view, delta.upsert, true);
+      }
     }
   }
 }
@@ -436,6 +533,7 @@ export function resetLiveSyncForTest(): void {
   previewTimer = undefined;
   queuedPreview = undefined;
   lastPreviewSentAt = 0;
+  lastFollowAt = 0;
   lastSeq = 0;
   lastEventAtCell.set(null);
   hooks = null;
