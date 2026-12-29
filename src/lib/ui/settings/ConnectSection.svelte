@@ -8,6 +8,7 @@
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
   import Wifi from '@lucide/svelte/icons/wifi';
   import { chooseSaveFolder, diskSync, isTauriApp, openSaveFolder } from '../../board/autosave';
+  import { liveSync } from '../../board/live-sync';
   import {
     lanSync,
     regenerateSyncToken,
@@ -170,9 +171,13 @@
     <div class="row-label">iPad / tablet pairing & Wi-Fi sync</div>
     <div class="row-desc">
       {#if isTauriApp()}
-        Turn on local Wi-Fi sync to pair any iPad on the same network. Windows may ask once to allow LAN access.
+        {lanSync.serverRunning
+          ? 'Live instant sync active — strokes & edits stream between PC and iPad in real time.'
+          : 'Turn on local Wi-Fi sync to pair any iPad on the same network. Windows may ask once to allow LAN access.'}
       {:else if lanSync.authExpired}
         {lanSync.error ?? 'Pairing token expired or invalid — rescan the QR code on your PC.'}
+      {:else if lanSync.connected && liveSync.connected}
+        Live instant sync active — strokes & edits stream with your computer in real time.
       {:else if lanSync.connected}
         Connected to your computer over Wi-Fi. Boards sync automatically while visible.
       {:else}

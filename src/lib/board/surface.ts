@@ -127,6 +127,17 @@ export class Surface implements Desk {
     this.#askInk();
   }
 
+  /** Shows or clears an in-progress stroke streamed live from a paired device. */
+  setRemoteLive(sender: string, ink: InkObject | null): void {
+    this.#ink.remoteLive.delete(sender);
+    this.#marker.remoteLive.delete(sender);
+    if (ink) {
+      if (ink.pen === 'marker') this.#marker.remoteLive.set(sender, ink);
+      else this.#ink.remoteLive.set(sender, ink);
+    }
+    this.#askInk();
+  }
+
   now(work: () => void): void {
     flushSync(work);
   }

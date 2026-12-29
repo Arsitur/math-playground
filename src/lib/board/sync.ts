@@ -8,6 +8,13 @@ import {
   listBoards,
   upsertSyncedBoard
 } from './library';
+import {
+  configureLiveSync,
+  startDesktopLiveListener,
+  startLiveEventStream,
+  stopDesktopLiveListener,
+  stopLiveEventStream
+} from './live-sync';
 import { listTombstones, pruneTombstones, type Tombstone } from './tombstones';
 
 /** Clock-skew tolerance shared between TS sync diff, library upsert, and Rust sync server. */
@@ -388,6 +395,26 @@ function handleAuthExpired(): void {
   authExpiredCell.set(true);
   errorCell.set(AUTH_EXPIRED_MESSAGE);
   stopPollTimer();
+  stopLiveEventStream();
+}
+
+function wireLiveSync(): void {
+  configureLiveSync({
+    isConnected: () => connectedCell.get(),
+    isServerRunning: () => serverRunningCell.get(),
+    isAuthExpired: () => authExpiredCell.get(),
+    getToken: readSessionToken,
+    onAuthExpired: handleAuthExpired,
+    onRemoteBoardChanged: (boardId, changed) => {
+      const prev = lastSyncedMap.get(boardId) ?? 0;
+      if (changed > prev) {
+        lastSyncedMap.set(boardId, changed);
+        saveLastSyncedMap();
+      }
+      lastSyncCell.set(Date.now());
+    },
+    fetch: (input, init) => doFetch(input, init)
+  });
 }
 
 function notifyConflict(conflict: SyncConflict): void {
@@ -426,6 +453,8 @@ export function resetLanSyncForTest(): void {
   activeTeardown?.();
   activeTeardown = null;
   stopPollTimer();
+  stopLiveEventStream();
+  stopDesktopLiveListener();
   unlistenTauri?.();
   unlistenTauri = null;
   backoffIndex = 0;
@@ -505,6 +534,8 @@ export async function startSyncServer(): Promise<SyncServerInfo | null> {
       localStorage.setItem(SYNC_KEY, '1');
     } catch {}
     await ensureSyncUpdatedListener();
+    wireLiveSync();
+    await startDesktopLiveListener();
     return mapServerInfo(info);
   } catch (problem) {
     errorCell.set(problem instanceof Error ? problem.message : String(problem));
@@ -520,6 +551,7 @@ export async function stopSyncServer(): Promise<void> {
   } finally {
     serverRunningCell.set(false);
     serverUrlCell.set(null);
+    stopDesktopLiveListener();
     if (unlistenTauri) {
       unlistenTauri();
       unlistenTauri = null;
@@ -822,6 +854,8 @@ export async function initLanSync(): Promise<() => void> {
     if (disposed) return;
     disposed = true;
     stopPollTimer();
+    stopLiveEventStream();
+    stopDesktopLiveListener();
     if (typeof document !== 'undefined') {
       document.removeEventListener('visibilitychange', onVisibilityChange);
     }
@@ -858,6 +892,8 @@ export async function initLanSync(): Promise<() => void> {
       serverUrlCell.set(status.running ? status.url : null);
       if (status.running) {
         await ensureSyncUpdatedListener();
+        wireLiveSync();
+        await startDesktopLiveListener();
       } else if (localStorage.getItem(SYNC_KEY) === '1') {
         await startSyncServer();
       }
@@ -904,6 +940,8 @@ export async function initLanSync(): Promise<() => void> {
     const data = (await res.json()) as { ok?: boolean; app?: string };
     if (data?.ok && data.app === 'math-playground' && !disposed) {
       connectedCell.set(true);
+      wireLiveSync();
+      startLiveEventStream();
       if (typeof document !== 'undefined') {
         document.addEventListener('visibilitychange', onVisibilityChange);
       }

@@ -4,6 +4,7 @@ import { dotCursor, tipCursor } from '../cursors';
 import type { Desk } from '../desk';
 import { boxBetween, distance } from '../geometry';
 import { paintPencilHoverRing } from '../hover-ring';
+import { emitLivePreview } from '../live-sync';
 import { recognize, type Clean } from '../recognize';
 import type { Camera, InkObject, Point } from '../types';
 import type { Colors } from '../../theme/theme.svelte';
@@ -83,12 +84,14 @@ export class PenTool implements Tool {
     // on the board first, then off the canvas it was drawn on: both in the same frame
     this.desk.board.add(fresh, { label: this.name === 'pen' ? 'Draw' : 'Highlight' });
     this.desk.draw(null);
+    emitLivePreview(null);
   }
 
   cancel(): void {
     this.#missed = null;
     this.#stop();
     this.desk.draw(null);
+    emitLivePreview(null);
   }
 
   leave(): void {
@@ -112,7 +115,9 @@ export class PenTool implements Tool {
   }
 
   #show(ink: FreshInk): void {
-    this.desk.draw({ ...ink, id: '', idea: null, born: 0 } satisfies InkObject);
+    const obj: InkObject = { ...ink, id: '', idea: null, born: 0 };
+    this.desk.draw(obj);
+    emitLivePreview(obj);
   }
 
   #stop(): void {

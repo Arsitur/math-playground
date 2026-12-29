@@ -4,12 +4,13 @@ use crate::{
 };
 use serde::Serialize;
 use serde_json::Value;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::{IpAddr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -17,8 +18,13 @@ use subtle::ConstantTimeEq;
 use tauri::{AppHandle, Emitter};
 
 pub const MAX_BODY_BYTES: usize = 50 * 1024 * 1024;
+pub const MAX_LIVE_BODY_BYTES: usize = 10 * 1024 * 1024;
 const MAX_HEADER_BYTES: usize = 64 * 1024;
 const MAX_WORKERS: usize = 32;
+const MAX_SSE_CLIENTS: usize = 16;
+const MAX_LIVE_HISTORY: usize = 512;
+const SSE_CHANNEL_CAPACITY: usize = 128;
+const SSE_KEEPALIVE: Duration = Duration::from_secs(15);
 const IO_TIMEOUT: Duration = Duration::from_secs(15);
 const CONFLICT_SKEW_MS: f64 = 100.0;
 
@@ -49,6 +55,7 @@ pub enum ReadError {
 pub struct RequestData {
     pub method: String,
     pub path: String,
+    pub query: Option<String>,
     pub headers: HashMap<String, String>,
     pub body: Vec<u8>,
 }
@@ -56,11 +63,97 @@ pub struct RequestData {
 pub type RouteResponse = (String, &'static str, Vec<u8>, Option<SyncUpdatedEvent>);
 
 #[derive(Default)]
+pub struct LiveHub {
+    next_seq: AtomicU64,
+    history: Mutex<VecDeque<(u64, String)>>,
+    clients: Mutex<Vec<SyncSender<(u64, String)>>>,
+    active_sse: AtomicUsize,
+}
+
+impl LiveHub {
+    pub fn new() -> Self {
+        Self {
+            next_seq: AtomicU64::new(1),
+            history: Mutex::new(VecDeque::new()),
+            clients: Mutex::new(Vec::new()),
+            active_sse: AtomicUsize::new(0),
+        }
+    }
+
+    pub fn publish(&self, mut json: Value) -> (u64, String, Value) {
+        let seq = self.next_seq.fetch_add(1, Ordering::Relaxed);
+        let is_preview = json.get("op").and_then(|v| v.as_str()) == Some("preview");
+        if let Some(obj) = json.as_object_mut() {
+            obj.insert("seq".to_string(), Value::from(seq));
+        }
+        let text = json.to_string();
+        if !is_preview {
+            let mut history = lock_or_recover(&self.history);
+            history.push_back((seq, text.clone()));
+            while history.len() > MAX_LIVE_HISTORY {
+                history.pop_front();
+            }
+        }
+        let mut clients = lock_or_recover(&self.clients);
+        clients.retain(|tx| match tx.try_send((seq, text.clone())) {
+            Ok(()) => true,
+            Err(mpsc::TrySendError::Full(_)) => false,
+            Err(mpsc::TrySendError::Disconnected(_)) => false,
+        });
+        (seq, text, json)
+    }
+
+    pub fn subscribe(&self, since: u64) -> (Vec<(u64, String)>, mpsc::Receiver<(u64, String)>) {
+        let (tx, rx) = mpsc::sync_channel(SSE_CHANNEL_CAPACITY);
+        let replay: Vec<(u64, String)> = {
+            let history = lock_or_recover(&self.history);
+            let mut clients = lock_or_recover(&self.clients);
+            clients.push(tx);
+            history
+                .iter()
+                .filter(|(seq, _)| *seq > since)
+                .cloned()
+                .collect()
+        };
+        (replay, rx)
+    }
+
+    pub fn close_all(&self) {
+        lock_or_recover(&self.clients).clear();
+    }
+
+    #[cfg(test)]
+    pub fn history_len(&self) -> usize {
+        lock_or_recover(&self.history).len()
+    }
+}
+
+struct CounterGuard(Arc<LiveHub>);
+
+impl Drop for CounterGuard {
+    fn drop(&mut self) {
+        self.0.active_sse.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
 pub struct SyncState {
     stop: Mutex<Option<Arc<AtomicBool>>>,
     info: Mutex<SyncServerInfo>,
     token: Arc<Mutex<String>>,
     dir: Mutex<Option<Arc<Mutex<PathBuf>>>>,
+    live: Arc<LiveHub>,
+}
+
+impl Default for SyncState {
+    fn default() -> Self {
+        Self {
+            stop: Mutex::new(None),
+            info: Mutex::new(SyncServerInfo::default()),
+            token: Arc::new(Mutex::new(String::new())),
+            dir: Mutex::new(None),
+            live: Arc::new(LiveHub::new()),
+        }
+    }
 }
 
 struct WorkerGuard(Arc<AtomicUsize>);
@@ -232,7 +325,10 @@ pub fn read_request<R: Read>(reader: &mut R) -> Result<RequestData, ReadError> {
     let mut parts = request_line.split_whitespace();
     let method = parts.next().ok_or(ReadError::BadRequest)?.to_ascii_uppercase();
     let raw_target = parts.next().ok_or(ReadError::BadRequest)?;
-    let path = raw_target.split('?').next().unwrap_or("/").to_string();
+    let (path, query) = match raw_target.split_once('?') {
+        Some((p, q)) => (p.to_string(), Some(q.to_string())),
+        None => (raw_target.to_string(), None),
+    };
 
     let mut headers = HashMap::new();
     for line in lines {
@@ -284,6 +380,7 @@ pub fn read_request<R: Read>(reader: &mut R) -> Result<RequestData, ReadError> {
     Ok(RequestData {
         method,
         path,
+        query,
         headers,
         body,
     })
@@ -545,11 +642,215 @@ pub fn handle_request_core(
     Some(err_response("404 Not Found", "not found"))
 }
 
+fn query_param(query: Option<&str>, key: &str) -> Option<String> {
+    let q = query?;
+    for pair in q.split('&') {
+        if pair.is_empty() {
+            continue;
+        }
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        if k == key {
+            return Some(percent_decode(v));
+        }
+    }
+    None
+}
+
+fn percent_decode(input: &str) -> String {
+    let bytes = input.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' && i + 2 < bytes.len() {
+            if let (Some(hi), Some(lo)) = (hex_val(bytes[i + 1]), hex_val(bytes[i + 2])) {
+                out.push((hi << 4) | lo);
+                i += 3;
+                continue;
+            }
+        } else if bytes[i] == b'+' {
+            out.push(b' ');
+            i += 1;
+            continue;
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+fn hex_val(b: u8) -> Option<u8> {
+    match b {
+        b'0'..=b'9' => Some(b - b'0'),
+        b'a'..=b'f' => Some(b - b'a' + 10),
+        b'A'..=b'F' => Some(b - b'A' + 10),
+        _ => None,
+    }
+}
+
+fn validate_live_payload(text: &str) -> Result<Value, &'static str> {
+    let mut json = serde_json::from_str::<Value>(text).map_err(|_| "invalid json")?;
+    let Some(obj) = json.as_object_mut() else {
+        return Err("expected json object");
+    };
+    let op = obj.get("op").and_then(|v| v.as_str()).unwrap_or("");
+    if !matches!(op, "patch" | "name" | "preview") {
+        return Err("invalid live op");
+    }
+    Ok(json)
+}
+
+pub fn handle_live_post(
+    req: &RequestData,
+    live: &LiveHub,
+    expected_token: &str,
+) -> Option<(String, &'static str, Vec<u8>, Option<Value>)> {
+    if req.method != "POST" {
+        return None;
+    }
+    let id_raw = req.path.strip_prefix("/api/sync/live/")?;
+    if !check_origin_for_mutation(&req.headers) {
+        let (s, c, b, _) = err_response("403 Forbidden", "origin mismatch");
+        return Some((s, c, b, None));
+    }
+    let provided_token = req
+        .headers
+        .get("x-sync-token")
+        .map(|s| s.as_str())
+        .unwrap_or("");
+    if !verify_token(provided_token, expected_token) {
+        let (s, c, b, _) = err_response("401 Unauthorized", "unauthorized");
+        return Some((s, c, b, None));
+    }
+    let id = filename::safe_id(id_raw);
+    if id.is_empty() || id != id_raw {
+        let (s, c, b, _) = err_response("400 Bad Request", "bad id");
+        return Some((s, c, b, None));
+    }
+    if req.body.len() > MAX_LIVE_BODY_BYTES {
+        let (s, c, b, _) = err_response("413 Payload Too Large", "payload too large");
+        return Some((s, c, b, None));
+    }
+    let Ok(text) = std::str::from_utf8(&req.body) else {
+        let (s, c, b, _) = err_response("400 Bad Request", "invalid utf8");
+        return Some((s, c, b, None));
+    };
+    let mut json = match validate_live_payload(text) {
+        Ok(v) => v,
+        Err(msg) => {
+            let (s, c, b, _) = err_response("400 Bad Request", msg);
+            return Some((s, c, b, None));
+        }
+    };
+    if let Some(obj) = json.as_object_mut() {
+        obj.insert("boardId".to_string(), Value::String(id));
+    }
+    let (seq, _, published) = live.publish(json);
+    let (s, c, b, _) = json_response(
+        "200 OK",
+        serde_json::json!({ "ok": true, "seq": seq }),
+        None,
+    );
+    Some((s, c, b, Some(published)))
+}
+
+fn check_sse_auth(req: &RequestData, expected_token: &str) -> bool {
+    let header_token = req.headers.get("x-sync-token").map(|s| s.as_str());
+    let query_tok = query_param(req.query.as_deref(), "token");
+    let provided = header_token
+        .filter(|s| !s.is_empty())
+        .or(query_tok.as_deref())
+        .unwrap_or("");
+    verify_token(provided, expected_token)
+}
+
+fn handle_sse(
+    stream: &mut TcpStream,
+    req: &RequestData,
+    live: &Arc<LiveHub>,
+    expected_token: &str,
+    stop: &Arc<AtomicBool>,
+) {
+    if !check_sse_auth(req, expected_token) {
+        return respond(
+            stream,
+            "401 Unauthorized",
+            "application/json",
+            br#"{"error":"unauthorized"}"#,
+        );
+    }
+    let prev = live.active_sse.fetch_add(1, Ordering::Relaxed);
+    if prev >= MAX_SSE_CLIENTS {
+        live.active_sse.fetch_sub(1, Ordering::Relaxed);
+        return respond(
+            stream,
+            "503 Service Unavailable",
+            "application/json",
+            br#"{"error":"too many live clients"}"#,
+        );
+    }
+    let _guard = CounterGuard(live.clone());
+
+    let since = query_param(req.query.as_deref(), "since")
+        .and_then(|s| s.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+
+    let _ = stream.set_nodelay(true);
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+
+    let header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nX-Accel-Buffering: no\r\nX-Content-Type-Options: nosniff\r\n\r\n: connected\n\n";
+    if stream.write_all(header.as_bytes()).is_err() || stream.flush().is_err() {
+        return;
+    }
+
+    let (replay, rx) = live.subscribe(since);
+    let mut last_sent = since;
+    for (seq, data) in replay {
+        if stop.load(Ordering::Relaxed) {
+            return;
+        }
+        let frame = format!("id: {seq}\nevent: delta\ndata: {data}\n\n");
+        if stream.write_all(frame.as_bytes()).is_err() || stream.flush().is_err() {
+            return;
+        }
+        last_sent = seq;
+    }
+
+    while !stop.load(Ordering::Relaxed) {
+        match rx.recv_timeout(SSE_KEEPALIVE) {
+            Ok((seq, data)) => {
+                if seq <= last_sent {
+                    continue;
+                }
+                let frame = format!("id: {seq}\nevent: delta\ndata: {data}\n\n");
+                if stream.write_all(frame.as_bytes()).is_err() || stream.flush().is_err() {
+                    break;
+                }
+                last_sent = seq;
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => {
+                if stream.write_all(b": ping\n\n").is_err() || stream.flush().is_err() {
+                    break;
+                }
+            }
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+}
+
+pub fn broadcast_live(state: &SyncState, payload: &str) -> Result<u64, String> {
+    let json = validate_live_payload(payload).map_err(|e| e.to_string())?;
+    let (seq, _, _) = state.live.publish(json);
+    Ok(seq)
+}
+
 fn handle(
     stream: &mut TcpStream,
     app: &AppHandle,
     dir: &Arc<Mutex<PathBuf>>,
     token: &Arc<Mutex<String>>,
+    live: &Arc<LiveHub>,
+    stop: &Arc<AtomicBool>,
+    worker_guard: WorkerGuard,
 ) {
     let req = match read_request(stream) {
         Ok(r) => r,
@@ -572,8 +873,23 @@ fn handle(
         Err(ReadError::Io) => return,
     };
 
-    let dir_snapshot = lock_or_recover(dir).clone();
     let token_snapshot = lock_or_recover(token).clone();
+
+    if req.path == "/api/sync/events" && req.method == "GET" {
+        // Release the short-lived HTTP worker slot before holding an SSE stream open.
+        drop(worker_guard);
+        handle_sse(stream, &req, live, &token_snapshot, stop);
+        return;
+    }
+
+    if let Some((status, ctype, body, published)) = handle_live_post(&req, live, &token_snapshot) {
+        if let Some(val) = published {
+            let _ = app.emit("sync-live-delta", &val);
+        }
+        return respond(stream, &status, ctype, &body);
+    }
+
+    let dir_snapshot = lock_or_recover(dir).clone();
 
     if let Some((status, ctype, body, event)) =
         handle_request_core(&req, &dir_snapshot, &token_snapshot)
@@ -646,6 +962,7 @@ pub fn start(app: AppHandle, state: &SyncState, dir_path: PathBuf) -> Result<Syn
     let _ = fs::create_dir_all(&dir_path);
     let shared_dir = Arc::new(Mutex::new(dir_path));
     let shared_token = state.token.clone();
+    let shared_live = state.live.clone();
     let active_workers = Arc::new(AtomicUsize::new(0));
 
     let url = format_sync_url(&lan_ip, port, &token);
@@ -683,10 +1000,11 @@ pub fn start(app: AppHandle, state: &SyncState, dir_path: PathBuf) -> Result<Syn
                     let app_c = app.clone();
                     let dir_c = shared_dir.clone();
                     let token_c = shared_token.clone();
+                    let live_c = shared_live.clone();
+                    let stop_c = stop_thread.clone();
                     let guard = WorkerGuard(active_workers.clone());
                     thread::spawn(move || {
-                        let _guard = guard;
-                        handle(&mut stream, &app_c, &dir_c, &token_c);
+                        handle(&mut stream, &app_c, &dir_c, &token_c, &live_c, &stop_c, guard);
                     });
                 }
                 Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -704,6 +1022,7 @@ pub fn stop(state: &SyncState) {
     if let Some(flag) = lock_or_recover(&state.stop).take() {
         flag.store(true, Ordering::Relaxed);
     }
+    state.live.close_all();
     *lock_or_recover(&state.dir) = None;
     let existing_token = lock_or_recover(&state.token).clone();
     *lock_or_recover(&state.info) = SyncServerInfo {
@@ -757,6 +1076,7 @@ mod tests {
         RequestData {
             method: method.to_string(),
             path: path.to_string(),
+            query: None,
             headers: map,
             body: body.to_vec(),
         }
@@ -1096,5 +1416,113 @@ mod tests {
             "400 Bad Request"
         );
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn live_post_validates_publishes_and_skips_preview_history() {
+        let live = LiveHub::new();
+        let token = generate_token().unwrap();
+        let (_replay, rx) = live.subscribe(0);
+
+        let missing_tok = req_with_headers("POST", "/api/sync/live/b1", &[], br#"{"op":"patch"}"#);
+        assert_eq!(
+            handle_live_post(&missing_tok, &live, &token).unwrap().0,
+            "401 Unauthorized"
+        );
+
+        let bad_origin = req_with_headers(
+            "POST",
+            "/api/sync/live/b1",
+            &[
+                ("Host", "192.168.1.10:5180"),
+                ("Origin", "http://evil.example"),
+                ("X-Sync-Token", &token),
+            ],
+            br#"{"op":"patch"}"#,
+        );
+        assert_eq!(
+            handle_live_post(&bad_origin, &live, &token).unwrap().0,
+            "403 Forbidden"
+        );
+
+        let bad_id = req_with_headers(
+            "POST",
+            "/api/sync/live/../bad",
+            &[("X-Sync-Token", &token)],
+            br#"{"op":"patch"}"#,
+        );
+        assert_eq!(
+            handle_live_post(&bad_id, &live, &token).unwrap().0,
+            "400 Bad Request"
+        );
+
+        let bad_op = req_with_headers(
+            "POST",
+            "/api/sync/live/b1",
+            &[("X-Sync-Token", &token)],
+            br#"{"op":"drop"}"#,
+        );
+        assert_eq!(
+            handle_live_post(&bad_op, &live, &token).unwrap().0,
+            "400 Bad Request"
+        );
+
+        let patch_req = req_with_headers(
+            "POST",
+            "/api/sync/live/b1",
+            &[("X-Sync-Token", &token)],
+            br#"{"op":"patch","sender":"ipad","upsert":[]}"#,
+        );
+        let (st1, _, body1, pub1) = handle_live_post(&patch_req, &live, &token).unwrap();
+        assert_eq!(st1, "200 OK");
+        let j1: Value = serde_json::from_slice(&body1).unwrap();
+        assert_eq!(j1["seq"], 1);
+        assert_eq!(pub1.unwrap()["boardId"], "b1");
+        assert_eq!(live.history_len(), 1);
+        let (rseq1, _) = rx.recv_timeout(Duration::from_millis(200)).unwrap();
+        assert_eq!(rseq1, 1);
+
+        let preview_req = req_with_headers(
+            "POST",
+            "/api/sync/live/b1",
+            &[("X-Sync-Token", &token)],
+            br#"{"op":"preview","sender":"ipad","ink":null}"#,
+        );
+        let (st2, _, body2, _) = handle_live_post(&preview_req, &live, &token).unwrap();
+        assert_eq!(st2, "200 OK");
+        let j2: Value = serde_json::from_slice(&body2).unwrap();
+        assert_eq!(j2["seq"], 2);
+        // Ephemeral preview frames must NOT bloat the replay history ring buffer.
+        assert_eq!(live.history_len(), 1);
+        let (rseq2, _) = rx.recv_timeout(Duration::from_millis(200)).unwrap();
+        assert_eq!(rseq2, 2);
+
+        let (replayed, _) = live.subscribe(0);
+        assert_eq!(replayed.len(), 1);
+        assert_eq!(replayed[0].0, 1);
+        let (replayed_after, _) = live.subscribe(1);
+        assert!(replayed_after.is_empty());
+    }
+
+    #[test]
+    fn sse_query_auth_and_percent_decode() {
+        let token = generate_token().unwrap();
+        let req = RequestData {
+            method: "GET".to_string(),
+            path: "/api/sync/events".to_string(),
+            query: Some(format!("token={token}&since=12")),
+            headers: HashMap::new(),
+            body: Vec::new(),
+        };
+        assert!(check_sse_auth(&req, &token));
+        assert_eq!(query_param(req.query.as_deref(), "since").as_deref(), Some("12"));
+
+        let bad = RequestData {
+            query: Some("token=wrong".to_string()),
+            ..req.clone()
+        };
+        assert!(!check_sse_auth(&bad, &token));
+
+        assert_eq!(percent_decode("abc%20123+x"), "abc 123 x");
     }
 }

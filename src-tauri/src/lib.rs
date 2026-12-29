@@ -538,6 +538,15 @@ fn sync_server_regenerate_token(
     sync_server::regenerate_token(&sync_state)
 }
 
+#[cfg(desktop)]
+#[tauri::command]
+fn sync_live_broadcast(
+    sync_state: State<'_, sync_server::SyncState>,
+    payload: String,
+) -> Result<u64, String> {
+    sync_server::broadcast_live(&sync_state, &payload)
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default()
@@ -565,6 +574,7 @@ pub fn run() {
             sync_server_stop,
             sync_server_status,
             sync_server_regenerate_token,
+            sync_live_broadcast,
             secrets::secret_set,
             secrets::secret_get,
             secrets::secret_delete,
@@ -652,7 +662,7 @@ mod tests {
     #[test]
     fn tombstones_record_dedup_remove_if_older_and_prune() {
         let dir = make_temp_dir("tombstones");
-        let now = now_epoch_ms();
+        let now = now_epoch_ms().round();
 
         // Record older and newer tombstones for b1
         record_tombstone(&dir, "b1", now - 5000.0, Some("desktop".into())).unwrap();

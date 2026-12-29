@@ -241,13 +241,17 @@ export async function upsertSyncedBoard(
     }
   }
 
+  const savedCamera = open && board.camera ? { ...board.camera.now } : null;
   for (const picture of one.pictures.values()) await keepPicture(picture);
   if (open) keeper.drop();
   await writeFile(vault, { ...one.file, id }, 'Sync', one.steps ?? []);
   if (tombstone && remoteChanged > tombstone.deletedAt) {
     await removeTombstone(vault, id);
   }
-  if (open) await openBoard(id);
+  if (open) {
+    await openBoard(id);
+    if (savedCamera) board.camera.place(savedCamera);
+  }
   keeper.tell({ k: 'listed' });
 
   return {
