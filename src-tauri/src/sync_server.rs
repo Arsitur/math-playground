@@ -280,24 +280,56 @@ fn origin_host_matches(origin: &str, host: &str) -> bool {
     !authority.is_empty() && authority.eq_ignore_ascii_case(host.trim())
 }
 
+fn is_tauri_origin(origin: &str) -> bool {
+    let lower = origin.trim().to_ascii_lowercase();
+    matches!(
+        lower.as_str(),
+        "tauri://localhost" | "http://tauri.localhost" | "https://tauri.localhost"
+    )
+}
+
 fn check_origin_for_mutation(headers: &HashMap<String, String>) -> bool {
     let Some(origin) = headers.get("origin") else {
         return true;
     };
+    if is_tauri_origin(origin) {
+        return true;
+    }
     let Some(host) = headers.get("host") else {
         return false;
     };
     origin_host_matches(origin, host)
 }
 
-fn respond(stream: &mut TcpStream, status: &str, ctype: &str, body: &[u8]) {
+fn tauri_cors_origin(headers: &HashMap<String, String>) -> Option<&str> {
+    let origin = headers.get("origin")?.trim();
+    is_tauri_origin(origin).then_some(origin)
+}
+
+fn respond_with_cors(
+    stream: &mut TcpStream,
+    status: &str,
+    ctype: &str,
+    body: &[u8],
+    cors_origin: Option<&str>,
+) {
+    let cors_headers = match cors_origin {
+        Some(origin) => format!(
+            "Access-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Headers: Content-Type, X-Sync-Token, X-Base-Changed, X-Deleted-At\r\nAccess-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\nVary: Origin\r\n"
+        ),
+        None => String::new(),
+    };
     let header = format!(
-        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\nX-Content-Type-Options: nosniff\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {}\r\n{cors_headers}X-Content-Type-Options: nosniff\r\nCache-Control: no-cache\r\nConnection: close\r\n\r\n",
         body.len()
     );
     let _ = stream.write_all(header.as_bytes());
     let _ = stream.write_all(body);
     let _ = stream.flush();
+}
+
+fn respond(stream: &mut TcpStream, status: &str, ctype: &str, body: &[u8]) {
+    respond_with_cors(stream, status, ctype, body, None);
 }
 
 pub fn read_request<R: Read>(reader: &mut R) -> Result<RequestData, ReadError> {
@@ -467,6 +499,8 @@ pub fn handle_request_core(
     if req.method == "OPTIONS" {
         return if !check_origin_for_mutation(&req.headers) {
             Some(err_response("403 Forbidden", "origin mismatch"))
+        } else if tauri_cors_origin(&req.headers).is_some() {
+            Some(("204 No Content".to_string(), "text/plain", b"".to_vec(), None))
         } else {
             Some(("405 Method Not Allowed".to_string(), "text/plain", b"".to_vec(), None))
         };
@@ -874,6 +908,7 @@ fn handle(
     };
 
     let token_snapshot = lock_or_recover(token).clone();
+    let cors_origin = tauri_cors_origin(&req.headers);
 
     if req.path == "/api/sync/events" && req.method == "GET" {
         // Release the short-lived HTTP worker slot before holding an SSE stream open.
@@ -886,7 +921,7 @@ fn handle(
         if let Some(val) = published {
             let _ = app.emit("sync-live-delta", &val);
         }
-        return respond(stream, &status, ctype, &body);
+        return respond_with_cors(stream, &status, ctype, &body, cors_origin);
     }
 
     let dir_snapshot = lock_or_recover(dir).clone();
@@ -897,7 +932,7 @@ fn handle(
         if let Some(ev) = event {
             let _ = app.emit("sync-updated", ev);
         }
-        return respond(stream, &status, ctype, &body);
+        return respond_with_cors(stream, &status, ctype, &body, cors_origin);
     }
 
     // Serve bundled frontend assets so iPad needs zero external server.

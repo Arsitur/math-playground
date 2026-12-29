@@ -1,6 +1,6 @@
 import { isTauriApp, syncDiskToLocal } from './autosave';
 import { Cell } from './cell';
-import { vault } from './current.svelte';
+import { board, vault } from './current.svelte';
 import {
   applyRemoteTombstone,
   deleteBoard,
@@ -10,6 +10,7 @@ import {
 } from './library';
 import {
   configureLiveSync,
+  liveSync,
   startDesktopLiveListener,
   startLiveEventStream,
   stopDesktopLiveListener,
@@ -21,6 +22,7 @@ import { listTombstones, pruneTombstones, type Tombstone } from './tombstones';
 export const SKEW_MS = 100;
 
 export const SYNC_TOKEN_STORAGE_KEY = 'math-playground:sync-token';
+export const SYNC_ORIGIN_STORAGE_KEY = 'math-playground:sync-origin';
 export const SYNC_LAST_SYNCED_KEY = 'math-playground:sync-last-synced';
 const SYNC_KEY = 'math-playground:lan-sync';
 
@@ -292,10 +294,51 @@ let pollTimer: ReturnType<typeof setTimeout> | undefined;
 let backoffIndex = 0;
 let unlistenTauri: (() => void) | null = null;
 let activeToken: string | null = null;
+let remoteOrigin: string | null = null;
+let initialSyncDone = false;
+const liveActivityAt = new Map<string, number>();
 let lastSyncedMap = new Map<string, number>();
 let customTransport: SyncTransport | null = null;
 let conflictHandler: ((conflict: SyncConflict) => void) | null = null;
 let activeTeardown: (() => void) | null = null;
+
+const LIVE_QUIET_MS = 8_000;
+
+function apiUrl(path: string): string {
+  return remoteOrigin ? `${remoteOrigin}${path}` : `.${path}`;
+}
+
+function readRemoteOrigin(): string | null {
+  if (remoteOrigin) return remoteOrigin;
+  try {
+    if (customTransport?.readStorage) {
+      return customTransport.readStorage(SYNC_ORIGIN_STORAGE_KEY);
+    }
+    if (typeof localStorage !== 'undefined') {
+      const saved = localStorage.getItem(SYNC_ORIGIN_STORAGE_KEY);
+      if (saved && /^https?:\/\//i.test(saved)) return saved.replace(/\/+$/, '');
+    }
+  } catch {}
+  return null;
+}
+
+function writeRemoteOrigin(origin: string | null): void {
+  const clean = origin ? origin.replace(/\/+$/, '') : null;
+  remoteOrigin = clean;
+  try {
+    if (clean) {
+      if (customTransport?.writeStorage) {
+        customTransport.writeStorage(SYNC_ORIGIN_STORAGE_KEY, clean);
+      } else if (typeof localStorage !== 'undefined') {
+        localStorage.setItem(SYNC_ORIGIN_STORAGE_KEY, clean);
+      }
+    } else if (customTransport?.removeStorage) {
+      customTransport.removeStorage(SYNC_ORIGIN_STORAGE_KEY);
+    } else if (typeof localStorage !== 'undefined') {
+      localStorage.removeItem(SYNC_ORIGIN_STORAGE_KEY);
+    }
+  } catch {}
+}
 
 function doFetch(input: string, init?: RequestInit): Promise<Response> {
   if (customTransport) return customTransport.fetch(input, init);
@@ -309,7 +352,13 @@ function readSessionToken(): string | null {
       return customTransport.readStorage(SYNC_TOKEN_STORAGE_KEY);
     }
     if (typeof sessionStorage !== 'undefined') {
-      return sessionStorage.getItem(SYNC_TOKEN_STORAGE_KEY);
+      const sessionVal = sessionStorage.getItem(SYNC_TOKEN_STORAGE_KEY);
+      if (sessionVal) return sessionVal;
+    }
+    // Persist across launches for iPad "Add to Home Screen" standalone PWA mode.
+    if (typeof localStorage !== 'undefined') {
+      const localVal = localStorage.getItem(SYNC_TOKEN_STORAGE_KEY);
+      if (localVal) return localVal;
     }
   } catch {}
   return null;
@@ -321,13 +370,23 @@ function writeSessionToken(token: string | null): void {
     if (token) {
       if (customTransport?.writeStorage) {
         customTransport.writeStorage(SYNC_TOKEN_STORAGE_KEY, token);
-      } else if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.setItem(SYNC_TOKEN_STORAGE_KEY, token);
+      } else {
+        if (typeof sessionStorage !== 'undefined') {
+          sessionStorage.setItem(SYNC_TOKEN_STORAGE_KEY, token);
+        }
+        if (typeof localStorage !== 'undefined') {
+          localStorage.setItem(SYNC_TOKEN_STORAGE_KEY, token);
+        }
       }
     } else if (customTransport?.removeStorage) {
       customTransport.removeStorage(SYNC_TOKEN_STORAGE_KEY);
-    } else if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.removeItem(SYNC_TOKEN_STORAGE_KEY);
+    } else {
+      if (typeof sessionStorage !== 'undefined') {
+        sessionStorage.removeItem(SYNC_TOKEN_STORAGE_KEY);
+      }
+      if (typeof localStorage !== 'undefined') {
+        localStorage.removeItem(SYNC_TOKEN_STORAGE_KEY);
+      }
     }
   } catch {}
 }
@@ -394,8 +453,17 @@ function scheduleNextPoll(): void {
 function handleAuthExpired(): void {
   authExpiredCell.set(true);
   errorCell.set(AUTH_EXPIRED_MESSAGE);
+  writeSessionToken(null);
   stopPollTimer();
   stopLiveEventStream();
+}
+
+function advanceLastSynced(boardId: string, changed: number): void {
+  const prev = lastSyncedMap.get(boardId) ?? 0;
+  if (changed > prev) {
+    lastSyncedMap.set(boardId, changed);
+    saveLastSyncedMap();
+  }
 }
 
 function wireLiveSync(): void {
@@ -406,13 +474,16 @@ function wireLiveSync(): void {
     getToken: readSessionToken,
     onAuthExpired: handleAuthExpired,
     onRemoteBoardChanged: (boardId, changed) => {
-      const prev = lastSyncedMap.get(boardId) ?? 0;
-      if (changed > prev) {
-        lastSyncedMap.set(boardId, changed);
-        saveLastSyncedMap();
-      }
+      liveActivityAt.set(boardId, Date.now());
+      advanceLastSynced(boardId, changed);
       lastSyncCell.set(Date.now());
     },
+    onLiveSyncSent: (boardId, changed) => {
+      liveActivityAt.set(boardId, Date.now());
+      advanceLastSynced(boardId, changed);
+      lastSyncCell.set(Date.now());
+    },
+    apiUrl,
     fetch: (input, init) => doFetch(input, init)
   });
 }
@@ -436,10 +507,12 @@ export function setSyncTransport(transport: SyncTransport | null): void {
 export function configureSyncSessionForTest(opts: {
   connected?: boolean;
   token?: string | null;
+  initialSyncDone?: boolean;
   lastSynced?: ReadonlyMap<string, number> | Record<string, number>;
 }): void {
   if (opts.connected !== undefined) connectedCell.set(opts.connected);
   if (opts.token !== undefined) writeSessionToken(opts.token);
+  if (opts.initialSyncDone !== undefined) initialSyncDone = opts.initialSyncDone;
   if (opts.lastSynced !== undefined) {
     lastSyncedMap =
       opts.lastSynced instanceof Map
@@ -461,6 +534,9 @@ export function resetLanSyncForTest(): void {
   customTransport = null;
   conflictHandler = null;
   activeToken = null;
+  remoteOrigin = null;
+  initialSyncDone = false;
+  liveActivityAt.clear();
   lastSyncedMap = new Map();
   connectedCell.set(false);
   serverRunningCell.set(false);
@@ -613,7 +689,7 @@ async function recordConflictFromServer(
   localCard: SyncBoardMeta,
   remoteChangedHint?: number
 ): Promise<boolean> {
-  const res = await doFetch(`./api/sync/board/${encodeURIComponent(id)}`, {
+  const res = await doFetch(apiUrl(`/api/sync/board/${encodeURIComponent(id)}`), {
     cache: 'no-store',
     headers: authHeaders()
   });
@@ -683,7 +759,7 @@ export async function resolveConflict(
 
     await upsertSyncedBoard(updatedJson, { expectedId: entry.id });
     if (connectedCell.get() && !authExpiredCell.get()) {
-      const res = await doFetch(`./api/sync/board/${encodeURIComponent(entry.id)}`, {
+      const res = await doFetch(apiUrl(`/api/sync/board/${encodeURIComponent(entry.id)}`), {
         method: 'PUT',
         headers: authHeaders({
           'Content-Type': 'application/json',
@@ -707,7 +783,7 @@ export async function resolveConflict(
 /** Bidirectional Sync v2 round-trip over HTTP when connected to a desktop LAN server. */
 export async function syncNow(): Promise<boolean> {
   if (syncingCell.get()) return false;
-  if (isTauriApp() && !customTransport) return false;
+  if (isTauriApp() && !remoteOrigin && !customTransport) return false;
   if (!connectedCell.get()) return false;
   if (authExpiredCell.get()) return false;
 
@@ -715,7 +791,7 @@ export async function syncNow(): Promise<boolean> {
   errorCell.set(null);
 
   try {
-    const listRes = await doFetch('./api/sync/boards', {
+    const listRes = await doFetch(apiUrl('/api/sync/boards'), {
       cache: 'no-store',
       headers: authHeaders()
     });
@@ -742,6 +818,8 @@ export async function syncNow(): Promise<boolean> {
 
     const diff = planSyncDiff(local, remote, localTombstones, remoteTombstones, lastSyncedMap);
     const unresolvedCopyIds = new Set(conflictsCell.get().map((c) => c.conflictCopyId));
+    const liveOpenBoardId =
+      initialSyncDone && liveSync.connected && board.loaded ? board.id : null;
 
     // Apply remote deletions first.
     for (const del of diff.deleteLocal) {
@@ -751,7 +829,7 @@ export async function syncNow(): Promise<boolean> {
 
     // Propagate local deletions to server.
     for (const del of diff.deleteRemote) {
-      const res = await doFetch(`./api/sync/board/${encodeURIComponent(del.id)}`, {
+      const res = await doFetch(apiUrl(`/api/sync/board/${encodeURIComponent(del.id)}`), {
         method: 'DELETE',
         headers: authHeaders({ 'X-Deleted-At': String(del.deletedAt) })
       });
@@ -766,6 +844,15 @@ export async function syncNow(): Promise<boolean> {
 
     // Handle 3-way conflicts detected from lastSyncedMap.
     for (const id of diff.conflicts) {
+      if (id === liveOpenBoardId) {
+        // Live SSE + POST is authoritative for the open board; never fork false conflict copies while writing.
+        const maxChanged = Math.max(
+          localMap.get(id)?.changed ?? 0,
+          remoteMap.get(id)?.changed ?? 0
+        );
+        if (maxChanged > 0) lastSyncedMap.set(id, maxChanged);
+        continue;
+      }
       const localCard = localMap.get(id);
       if (!localCard) continue;
       const ok = await recordConflictFromServer(id, localCard, remoteMap.get(id)?.changed);
@@ -774,7 +861,11 @@ export async function syncNow(): Promise<boolean> {
 
     // Pull missing or newer remote boards in place (zero duplicates).
     for (const id of diff.pull) {
-      const res = await doFetch(`./api/sync/board/${encodeURIComponent(id)}`, {
+      if (id === liveOpenBoardId) {
+        // SSE already delivers deltas for the open board without interrupting writing.
+        continue;
+      }
+      const res = await doFetch(apiUrl(`/api/sync/board/${encodeURIComponent(id)}`), {
         cache: 'no-store',
         headers: authHeaders()
       });
@@ -796,11 +887,27 @@ export async function syncNow(): Promise<boolean> {
       if (unresolvedCopyIds.has(id)) continue;
       const localCard = localMap.get(id);
       if (!localCard) continue;
+
+      const remoteMeta = remoteMap.get(id);
+      if (id === liveOpenBoardId) {
+        const recentLive = Date.now() - (liveActivityAt.get(id) ?? 0) < LIVE_QUIET_MS;
+        const remoteCaughtUp = Boolean(
+          remoteMeta && remoteMeta.changed >= localCard.changed - SKEW_MS
+        );
+        if (recentLive || remoteCaughtUp) {
+          lastSyncedMap.set(id, Math.max(localCard.changed, remoteMeta?.changed ?? 0));
+          continue;
+        }
+      }
+
       const exported = await exportBoard(id);
       const text = await exported.content.text();
-      const baseChanged = lastSyncedMap.get(id) ?? remoteMap.get(id)?.changed;
+      const baseChanged =
+        id === liveOpenBoardId
+          ? (remoteMeta?.changed ?? lastSyncedMap.get(id))
+          : (lastSyncedMap.get(id) ?? remoteMeta?.changed);
 
-      const res = await doFetch(`./api/sync/board/${encodeURIComponent(id)}`, {
+      const res = await doFetch(apiUrl(`/api/sync/board/${encodeURIComponent(id)}`), {
         method: 'PUT',
         headers: authHeaders({
           'Content-Type': 'application/json',
@@ -813,6 +920,10 @@ export async function syncNow(): Promise<boolean> {
         return false;
       }
       if (res.status === 409) {
+        if (id === liveOpenBoardId) {
+          lastSyncedMap.set(id, Math.max(localCard.changed, remoteMeta?.changed ?? 0));
+          continue;
+        }
         let remoteChangedHint: number | undefined;
         try {
           const body = (await res.json()) as { remoteChanged?: unknown };
@@ -828,6 +939,7 @@ export async function syncNow(): Promise<boolean> {
     }
 
     saveLastSyncedMap();
+    initialSyncDone = true;
     lastSyncCell.set(Date.now());
     backoffIndex = 0;
     return true;
@@ -841,8 +953,59 @@ export async function syncNow(): Promise<boolean> {
 }
 
 /**
+ * Connects a native iPadOS app or browser to a PC desktop sync server using the full pairing URL
+ * (`http://<ip>:<port>/#sync=<token>`).
+ */
+export async function connectToLanUrl(rawUrl: string): Promise<boolean> {
+  try {
+    const parsed = new URL(rawUrl.trim());
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      errorCell.set('Enter a valid http:// sync link from your PC.');
+      return false;
+    }
+    const { token } = extractSyncTokenFromHash(parsed.hash);
+    if (!token) {
+      errorCell.set('Pairing link is missing its #sync= token.');
+      return false;
+    }
+    const origin = parsed.origin;
+    writeRemoteOrigin(origin);
+    writeSessionToken(token);
+    authExpiredCell.set(false);
+    errorCell.set(null);
+    initialSyncDone = false;
+
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 3000);
+    const res = await doFetch(apiUrl('/api/sync/info'), {
+      cache: 'no-store',
+      signal: controller.signal
+    });
+    clearTimeout(timer);
+    if (!res.ok) {
+      errorCell.set('Could not reach PC sync server at that address.');
+      return false;
+    }
+    const data = (await res.json()) as { ok?: boolean; app?: string };
+    if (!data?.ok || data.app !== 'math-playground') {
+      errorCell.set('That address is not running Math Playground sync.');
+      return false;
+    }
+    connectedCell.set(true);
+    wireLiveSync();
+    startLiveEventStream();
+    await syncNow();
+    scheduleNextPoll();
+    return true;
+  } catch (problem) {
+    errorCell.set(problem instanceof Error ? problem.message : String(problem));
+    return false;
+  }
+}
+
+/**
  * Probes for a PC LAN sync server on startup (silent no-op on static web hosts),
- * strips any `#sync=<token>` fragment into `sessionStorage`, or auto-starts the
+ * strips any `#sync=<token>` fragment into storage, or auto-starts the
  * desktop server if the user previously turned it on.
  * Returns a teardown function that stops polling and removes listeners.
  */
@@ -920,9 +1083,11 @@ export async function initLanSync(): Promise<() => void> {
   }
 
   loadLastSyncedMap();
+  remoteOrigin = readRemoteOrigin();
 
   if (
     !customTransport &&
+    !remoteOrigin &&
     (typeof window === 'undefined' || !/^https?:/i.test(window.location.href))
   ) {
     return teardown;
@@ -931,7 +1096,7 @@ export async function initLanSync(): Promise<() => void> {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 1200);
-    const res = await doFetch('./api/sync/info', {
+    const res = await doFetch(apiUrl('/api/sync/info'), {
       cache: 'no-store',
       signal: controller.signal
     });

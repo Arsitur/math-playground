@@ -47,6 +47,7 @@ vi.mock('../../../src/lib/board/autosave', () => ({
 }));
 
 import { listBoards } from '../../../src/lib/board/library';
+import { setLiveConnectedForTest } from '../../../src/lib/board/live-sync';
 import {
   configureSyncSessionForTest,
   extractSyncTokenFromHash,
@@ -519,6 +520,101 @@ describe('Sync v2 round-trip integration', () => {
       Object.defineProperty(globalThis, 'window', {
         configurable: true,
         value: originalWindow
+      });
+    }
+  });
+
+  it('skips false conflicts on the open board while live sync is connected after initial sync', async () => {
+    const server = new MockSyncServer();
+    const storage = new Map<string, string>();
+    const onConflict = vi.fn();
+
+    await writeFile(
+      mockState.vault,
+      makeBoardFile({ id: 'live-open', name: 'Notes', changed: 3000 }),
+      'Local edit',
+      []
+    );
+    server.putBoard('live-open', 'Notes', 4000);
+
+    const prevId = mockState.board.id;
+    const prevLoaded = mockState.board.loaded;
+    mockState.board.id = 'live-open';
+    mockState.board.loaded = true;
+    try {
+      setSyncTransport(server.createTransport(storage, onConflict));
+      configureSyncSessionForTest({
+        connected: true,
+        token: server.token,
+        initialSyncDone: true,
+        lastSynced: { 'live-open': 1000 }
+      });
+      setLiveConnectedForTest(true);
+
+      const ok = await syncNow();
+      expect(ok).toBe(true);
+      expect(onConflict).not.toHaveBeenCalled();
+      expect(lanSync.conflicts).toHaveLength(0);
+      const cards = await listBoards();
+      expect(cards).toHaveLength(1);
+    } finally {
+      setLiveConnectedForTest(false);
+      mockState.board.id = prevId;
+      mockState.board.loaded = prevLoaded;
+    }
+  });
+
+  it('persists pairing token in localStorage fallback for standalone iPad PWA reloads', async () => {
+    const server = new MockSyncServer();
+    const localMap = new Map<string, string>();
+    const sessionMap = new Map<string, string>();
+    const origLocal = globalThis.localStorage;
+    const origSession = globalThis.sessionStorage;
+
+    const makeStorage = (m: Map<string, string>): Storage => ({
+      get length() {
+        return m.size;
+      },
+      clear: () => m.clear(),
+      getItem: (k: string) => m.get(k) ?? null,
+      key: (i: number) => [...m.keys()][i] ?? null,
+      removeItem: (k: string) => {
+        m.delete(k);
+      },
+      setItem: (k: string, v: string) => {
+        m.set(k, v);
+      }
+    });
+
+    Object.defineProperty(globalThis, 'localStorage', {
+      configurable: true,
+      value: makeStorage(localMap)
+    });
+    Object.defineProperty(globalThis, 'sessionStorage', {
+      configurable: true,
+      value: makeStorage(sessionMap)
+    });
+
+    try {
+      setSyncTransport({ fetch: server.createTransport().fetch });
+      configureSyncSessionForTest({ connected: true, token: server.token });
+      expect(sessionMap.get(SYNC_TOKEN_STORAGE_KEY)).toBe(server.token);
+      expect(localMap.get(SYNC_TOKEN_STORAGE_KEY)).toBe(server.token);
+
+      // Simulate fresh standalone PWA launch (sessionStorage wiped, localStorage kept).
+      sessionMap.clear();
+      resetLanSyncForTest();
+      setSyncTransport({ fetch: server.createTransport().fetch });
+      configureSyncSessionForTest({ connected: true });
+      expect(await syncNow()).toBe(true);
+    } finally {
+      Object.defineProperty(globalThis, 'localStorage', {
+        configurable: true,
+        value: origLocal
+      });
+      Object.defineProperty(globalThis, 'sessionStorage', {
+        configurable: true,
+        value: origSession
       });
     }
   });

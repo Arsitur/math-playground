@@ -31,6 +31,8 @@ export interface LiveSyncHooks {
   getToken: () => string | null;
   onAuthExpired: () => void;
   onRemoteBoardChanged: (boardId: string, changed: number) => void;
+  onLiveSyncSent?: (boardId: string, changed: number) => void;
+  apiUrl?: (path: string) => string;
   fetch?: (input: string, init?: RequestInit) => Promise<Response>;
   invoke?: <T>(cmd: string, args?: Record<string, unknown>) => Promise<T>;
 }
@@ -91,7 +93,9 @@ function sendJson(boardId: string, payload: LiveDeltaPayload): void {
   if (!hooks.isConnected() || hooks.isAuthExpired()) return;
   const token = hooks.getToken();
   const fetchFn = hooks.fetch ?? fetch;
-  void fetchFn(`./api/sync/live/${encodeURIComponent(boardId)}`, {
+  const path = `/api/sync/live/${encodeURIComponent(boardId)}`;
+  const url = hooks.apiUrl ? hooks.apiUrl(path) : `.${path}`;
+  void fetchFn(url, {
     method: 'POST',
     headers: {
       'Content-Type': 'application/json',
@@ -100,7 +104,11 @@ function sendJson(boardId: string, payload: LiveDeltaPayload): void {
     body
   })
     .then((res) => {
-      if (res.status === 401) hooks?.onAuthExpired();
+      if (res.status === 401) {
+        hooks?.onAuthExpired();
+      } else if (res.ok && payload.op !== 'preview') {
+        hooks?.onLiveSyncSent?.(boardId, payload.changed ?? Date.now());
+      }
     })
     .catch(() => {
       // Transient LAN hiccup — Sync v2 catches up automatically.
@@ -130,7 +138,7 @@ function flushOutgoing(): void {
   pendingRemove.clear();
   pendingName = undefined;
 
-  const changed = Date.now();
+  const changed = (board.id === boardId ? board.file().changed : 0) || Date.now();
   if (upsert.length > 0 || remove.length > 0) {
     sendJson(boardId, {
       op: 'patch',
@@ -354,7 +362,8 @@ function openEventStream(): void {
     eventSource = null;
   }
 
-  const url = `./api/sync/events?token=${encodeURIComponent(token)}&since=${lastSeq}`;
+  const path = `/api/sync/events?token=${encodeURIComponent(token)}&since=${lastSeq}`;
+  const url = hooks.apiUrl ? hooks.apiUrl(path) : `.${path}`;
   const es = new EventSource(url);
   eventSource = es;
 
@@ -410,6 +419,11 @@ export function stopLiveEventStream(): void {
 /** Flushes pending outgoing live deltas immediately (for tests). */
 export function flushLiveSyncForTest(): void {
   flushOutgoing();
+}
+
+/** Forces liveSync.connected state directly (for unit tests). */
+export function setLiveConnectedForTest(value: boolean): void {
+  connectedCell.set(value);
 }
 
 /** Resets live sync state (for tests). */

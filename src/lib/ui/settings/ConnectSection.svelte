@@ -10,6 +10,7 @@
   import { chooseSaveFolder, diskSync, isTauriApp, openSaveFolder } from '../../board/autosave';
   import { liveSync } from '../../board/live-sync';
   import {
+    connectToLanUrl,
     lanSync,
     regenerateSyncToken,
     startSyncServer,
@@ -45,9 +46,31 @@
       ? lanSync.serverUrl
       : dynamicWebUrl
   );
+  const isTouchDevice =
+    typeof navigator !== 'undefined' &&
+    (/iPad|iPhone|iPod/i.test(navigator.userAgent) ||
+      (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1));
   let qrSvg = $state('');
   let copiedUrl = $state(false);
+  let pairInput = $state('');
+  let pairing = $state(false);
   let copyTimer: ReturnType<typeof setTimeout> | undefined;
+
+  async function pairWithPc() {
+    if (!pairInput.trim() || pairing) return;
+    pairing = true;
+    try {
+      const ok = await connectToLanUrl(pairInput);
+      if (ok) {
+        pairInput = '';
+        toast('Paired with your PC — live sync is active.');
+      } else if (lanSync.error) {
+        toast({ text: lanSync.error, tone: 'problem' });
+      }
+    } finally {
+      pairing = false;
+    }
+  }
 
   $effect(() => {
     return () => clearTimeout(copyTimer);
@@ -243,6 +266,30 @@
         {/if}
       </button>
     </div>
+
+    {#if isTouchDevice && !lanSync.serverRunning}
+      <form
+        class="pair-row"
+        onsubmit={(e) => {
+          e.preventDefault();
+          void pairWithPc();
+        }}
+      >
+        <input
+          class="pair-input"
+          type="url"
+          bind:value={pairInput}
+          placeholder="Paste PC sync link (http://192.168.x.x:5180/#sync=...)"
+          aria-label="PC sync pairing link"
+          autocomplete="off"
+          autocapitalize="off"
+          spellcheck="false"
+        />
+        <button type="submit" class="btn" disabled={pairing || !pairInput.trim()}>
+          {pairing ? 'Pairing…' : 'Connect'}
+        </button>
+      </form>
+    {/if}
   </div>
   <div class="qr-frame" aria-label="QR code to open on iPad">
     {#if qrSvg}
@@ -250,3 +297,28 @@
     {/if}
   </div>
 </div>
+
+<style>
+  .pair-row {
+    display: flex;
+    gap: 6px;
+    margin-top: 8px;
+  }
+
+  .pair-input {
+    flex: 1;
+    min-width: 0;
+    height: 36px;
+    padding: 0 10px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-s);
+    background: var(--raised);
+    color: var(--ink);
+    font-size: 13px;
+  }
+
+  .pair-input:focus {
+    outline: 1.5px solid var(--accent);
+    outline-offset: 0;
+  }
+</style>

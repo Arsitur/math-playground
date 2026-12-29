@@ -55,3 +55,12 @@ npx tauri ios build --export-method debugging
 ```
 
 Select your Apple Developer Team under **Signing & Capabilities** in Xcode and deploy to an iPad running iPadOS 17.5+ to test Apple Pencil Pro Squeeze alongside double-tap.
+
+## Option B: Build Unsigned `.ipa` on GitHub Actions (No Mac Required)
+
+If you don't have a Mac, run the manual **`Build iPadOS Unsigned IPA`** workflow in the GitHub repository's **Actions** tab (`.github/workflows/ios-build.yml`):
+
+1. Trigger **Run workflow** on `main` (runs on `macos-latest`).
+2. Download the **`MathPlayground-iPadOS-unsigned`** artifact containing `MathPlayground-iPadOS-unsigned.ipa`.
+3. Sideload it onto your iPad using **SideStore**, **AltStore**, or **Sideloadly** (with your free Apple ID).
+4. In the installed iPad app, open **Settings → Connect**, paste your PC's Wi-Fi pairing link (`http://<pc-ip>:5180/#sync=<token>`), and tap **Connect** for full-screen native live sync.

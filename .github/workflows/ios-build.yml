@@ -1,0 +1,94 @@
+name: Build iPadOS Unsigned IPA
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: 'npm'
+
+      - name: Setup Rust (iOS targets)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: 'src-tauri -> target'
+
+      - name: Install dependencies & build web bundle
+        run: |
+          npm ci
+          npm run build
+
+      - name: Initialize Tauri iOS project
+        run: npx tauri ios init --ci
+
+      - name: Merge iOS Info.plist permissions
+        run: |
+          python3 - <<'PY'
+          import pathlib, plistlib
+
+          plist_path = next(pathlib.Path("src-tauri/gen/apple").glob("*_iOS/Info.plist"))
+          tmpl_path = pathlib.Path("src-tauri/ios/Info.plist.template")
+
+          with plist_path.open("rb") as f:
+              plist = plistlib.load(f)
+          with tmpl_path.open("rb") as f:
+              tmpl = plistlib.load(f)
+
+          for k, v in tmpl.items():
+              plist[k] = v
+
+          # Allow local LAN HTTP sync with Math Playground Desktop on Wi-Fi.
+          plist["NSAppTransportSecurity"] = {"NSAllowsLocalNetworking": True}
+
+          with plist_path.open("wb") as f:
+              plistlib.dump(plist, f)
+          print(f"Updated {plist_path}")
+          PY
+
+      - name: Build Rust iOS release library via Tauri
+        run: npx tauri ios build --ci --target aarch64 --export-method debugging || true
+
+      - name: Build unsigned iOS app & package .ipa
+        run: |
+          PROJ=$(find src-tauri/gen/apple -maxdepth 2 -name '*.xcodeproj' | head -n 1)
+          SCHEME=$(xcodebuild -list -project "$PROJ" | awk '/Schemes:/{flag=1; next} flag && NF {print $1; exit}')
+          echo "Building project=$PROJ scheme=$SCHEME"
+          xcodebuild \
+            -project "$PROJ" \
+            -scheme "$SCHEME" \
+            -sdk iphoneos \
+            -configuration Release \
+            -derivedDataPath ios-derived \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            build
+          APP_PATH=$(find ios-derived/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)
+          mkdir -p ipa-staging/Payload
+          cp -R "$APP_PATH" ipa-staging/Payload/
+          (cd ipa-staging && zip -r ../MathPlayground-iPadOS-unsigned.ipa Payload)
+
+      - name: Upload unsigned .ipa artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: MathPlayground-iPadOS-unsigned
+          path: MathPlayground-iPadOS-unsigned.ipa
+          if-no-files-found: error
