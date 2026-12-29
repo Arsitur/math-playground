@@ -34,15 +34,11 @@
   const reach = $derived(board.tool === 'select' && !board.still && !onScreen()?.input.pans);
 
   /** Ideas lie at the bottom, then threads, then everything else in its order. */
-  const places = $derived.by(() => {
-    const map = new Map<string, number>();
-    const { order } = board;
-    order.forEach((id, i) => {
-      const idea = board.objects.get(id)?.type === 'idea';
-      map.set(id, idea ? i : i + order.length + 1);
-    });
-    return map;
-  });
+  const placeOf = (id: string): number => {
+    const i = board.orderIndex(id);
+    if (i < 0) return 0;
+    return board.objects.get(id)?.type === 'idea' ? i : i + board.order.length + 1;
+  };
 
   $effect(() => {
     surface = new Surface(board, { root, paper, world, marker, ink, over }, mounter, {
@@ -92,7 +88,7 @@
     {#each mounter.shelves as shelf (shelf)}
       <div class="shelf">
         {#each shelf.ids as id (id)}
-          <Host {id} place={places.get(id) ?? 0} lift={board.order.length} />
+          <Host {id} place={placeOf(id)} lift={board.order.length} />
         {/each}
       </div>
     {/each}

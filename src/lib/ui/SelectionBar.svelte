@@ -14,7 +14,16 @@ while something moves. On a narrow screen what its kind brings along can be push
   import { isTyping } from '../board/typing';
   import { findKind } from '../objects/registry';
   import { prefs } from '../theme/prefs.svelte';
-  import { currentColor, NOTE_SIZES, pickColor, removeSelection, SIZES } from './actions';
+  import {
+    clampNoteSize,
+    currentColor,
+    NOTE_SIZE_MAX,
+    NOTE_SIZE_MIN,
+    NOTE_SIZES,
+    pickColor,
+    removeSelection,
+    SIZES
+  } from './actions';
   import ColorDots from './ColorDots.svelte';
   import { duplicate } from './clipboard';
   import { keysOf } from './commands';
@@ -24,6 +33,7 @@ while something moves. On a narrow screen what its kind brings along can be push
   import { selectionItems } from './selection-items';
   import Segmented from './Segmented.svelte';
   import SizeDots from './SizeDots.svelte';
+  import Slider from './Slider.svelte';
   import { tip } from './tip.svelte';
 
   /** Free space between the bar and what it belongs to. */
@@ -67,9 +77,10 @@ while something moves. On a narrow screen what its kind brings along can be push
     return all.size === 1 ? [...all][0] : null;
   });
 
-  function setSize(size: number) {
-    const gesture = board.gesture('Change size');
-    for (const o of objects) if ('size' in o) gesture.update(o.id, { size });
+  function setSize(size: number, joins = false) {
+    const next = sizes === 'note' ? clampNoteSize(size) : size;
+    const gesture = board.gesture('Change size', joins ? { joins: 'size' } : undefined);
+    for (const o of objects) if ('size' in o) gesture.update(o.id, { size: next });
     gesture.commit();
   }
 
@@ -238,8 +249,36 @@ while something moves. On a narrow screen what its kind brings along can be push
             label="Size"
             value={size}
             options={NOTE_SIZES.map(({ size, label }) => ({ value: size, label }))}
-            onchange={setSize}
+            onchange={(v) => setSize(v)}
           />
+          <div class="note-custom-size">
+            <Slider
+              label="Custom"
+              value={Math.min(160, Math.max(NOTE_SIZE_MIN, size ?? 22))}
+              min={NOTE_SIZE_MIN}
+              max={160}
+              step={1}
+              show={() => ''}
+              onchange={(v, done) => setSize(v, !done)}
+            />
+            <input
+              class="custom-num"
+              type="text"
+              inputmode="numeric"
+              aria-label="Custom text size ({NOTE_SIZE_MIN}–{NOTE_SIZE_MAX})"
+              value={size === null ? '' : Math.round(size)}
+              placeholder="—"
+              onchange={(e) => {
+                const n = Number(e.currentTarget.value.trim());
+                if (Number.isFinite(n) && n > 0) setSize(n);
+                e.currentTarget.value = size === null ? '' : String(Math.round(clampNoteSize(n)));
+              }}
+              onkeydown={(e) => {
+                e.stopPropagation();
+                if (e.key === 'Enter') e.currentTarget.blur();
+              }}
+            />
+          </div>
         {:else if sizes}
           <SizeDots sizes={SIZES[sizes]} value={size} onpick={setSize} />
         {/if}
@@ -333,6 +372,40 @@ while something moves. On a narrow screen what its kind brings along can be push
     gap: 6px;
     justify-items: center;
     padding: 2px 4px;
+  }
+
+  .note-custom-size {
+    display: flex;
+    width: 100%;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .note-custom-size :global(label) {
+    flex: 1;
+    min-width: 0;
+  }
+
+  .note-custom-size :global(output) {
+    display: none;
+  }
+
+  .custom-num {
+    width: 44px;
+    height: 26px;
+    padding: 0 4px;
+    border: 1px solid var(--line-strong);
+    border-radius: var(--r-s);
+    background: var(--raised);
+    color: var(--ink);
+    font: 500 12px/1 var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  .custom-num:focus {
+    outline: 1.5px solid var(--accent);
+    outline-offset: 0;
   }
 
   :focus-visible {

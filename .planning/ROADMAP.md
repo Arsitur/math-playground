@@ -25,6 +25,8 @@ Decimal phases appear between their surrounding integers in numeric order.
 - [x] **Phase 6: Handwriting Lasso → AI Diagram Pipeline** - Add freehand Lasso cropper with zero-key copy-prompt preview handoff (default) and optional opt-in BYO-key / local Ollama vision adapters routing into Undo-safe board placement.
 - [x] **Phase 7: Study Intuition Lenses & Native iPadOS Groundwork** - Ship GLSL3 complex domain coloring, Web Audio Fourier listening, and Pencil hover ring (7A), plus `#[cfg(desktop)]` gating and Tauri 2 iOS / `UIPencilInteraction` scaffolding (7B).
 - [x] **Phase 8: Official Brand Identity, Wacom Space-Pan & GoodNotes Import** - Deploy the `#4 Twin Filament` official icon across web/PWA/iPad/Tauri/GitHub banner, enable Wacom tablet pen Spacebar-hold panning, add `.goodnotes` & `.pdf` whiteboard import, and automate the Windows Desktop shortcut on every build.
+- [x] **Phase 9: Instant Real-Time Laptop ↔ iPad Live Sync** - Stream bidirectional deltas and live ink stroke previews over SSE + HTTP POST + Tauri IPC without interrupting camera, selection, active tool, or undo history.
+- [x] **Phase 10: Precision Eraser, Pen/Text Controls, Idea Header & Large-Board Performance** - Add partial stroke erasing (with Settings toggle), Up/Down pen thickness shortcuts, generous Idea header width with ellipsis, custom text font size controls, fast neighborhood graph placement, O(1) order/mountable tracking, and chunked zoom-out ink rendering.
 
 ## Phase Details
 
@@ -136,3 +138,5 @@ Phases execute in numeric order: 1 → 2 → 3 → 4 → 5 → 6 → 7 (Phase 7B
 | 6. Handwriting Lasso → AI Diagram Pipeline | 3/3 | Complete | 2026-12-27 |
 | 7. Study Intuition Lenses & Native iPadOS Groundwork | 3/3 | Complete | 2026-12-27 |
 | 8. Official Brand Identity, Wacom Space-Pan & GoodNotes Import | 1/1 | Complete | 2026-12-27 |
+| 9. Instant Real-Time Laptop ↔ iPad Live Sync | 2/2 | Complete | 2026-12-29 |
+| 10. Precision Eraser, Pen/Text Controls, Idea Header & Large-Board Performance | 3/3 | Complete | 2026-12-29 |

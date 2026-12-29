@@ -161,6 +161,31 @@ export const SIZES: Readonly<Record<'pen' | 'marker' | 'shape', readonly number[
   marker: [12, 22, 36],
   shape: [1.5, 2, 4, 7]
 };
+export const PEN_THICKNESS_STEPS: readonly number[] = [
+  1, 1.5, 1.75, 2.25, 3, 4, 5, 6.5, 9, 12, 16, 22
+];
+export const MARKER_THICKNESS_STEPS: readonly number[] = [8, 12, 16, 22, 28, 36, 48];
+
+/** Moves the active pen or marker thickness one step up or down its smooth ladder. */
+export function stepInkSize(direction: 1 | -1): number | null {
+  const tool = board.tool;
+  if (tool !== 'pen' && tool !== 'marker') return null;
+  const inkKey: 'pen' | 'marker' = tool === 'marker' ? 'marker' : 'pen';
+  const steps = inkKey === 'marker' ? MARKER_THICKNESS_STEPS : PEN_THICKNESS_STEPS;
+  const current = board.inks[inkKey].size;
+  const next =
+    direction > 0
+      ? (steps.find((s) => s > current + 0.01) ?? steps[steps.length - 1])
+      : ([...steps].reverse().find((s) => s < current - 0.01) ?? steps[0]);
+  board.inks[inkKey].size = next;
+  return next;
+}
+
+export const NOTE_SIZE_MIN = 8;
+export const NOTE_SIZE_MAX = 400;
+export const clampNoteSize = (value: number): number =>
+  Math.min(NOTE_SIZE_MAX, Math.max(NOTE_SIZE_MIN, Math.round(value)));
+
 export const NOTE_SIZES: readonly { size: number; label: string }[] = [
   { size: 16, label: 'Small' },
   { size: 22, label: 'Normal' },
@@ -184,6 +209,24 @@ const tools: Command[] = [
   { id: 'tool.pen', label: 'Pen', keys: ['q', 'p'], icon: Pen, run: choose('pen') },
   { id: 'tool.marker', label: 'Marker', keys: 'y', icon: Marker, run: choose('marker') },
   { id: 'tool.eraser', label: 'Eraser', keys: 'e', icon: Eraser, run: choose('eraser') },
+  {
+    id: 'pen.thicker',
+    label: 'Thicker pen',
+    hint: 'increase brush thickness while drawing',
+    keys: 'up',
+    quiet: true,
+    when: () => present() && (board.tool === 'pen' || board.tool === 'marker') && board.selection.length === 0,
+    run: () => void stepInkSize(1)
+  },
+  {
+    id: 'pen.thinner',
+    label: 'Thinner pen',
+    hint: 'decrease brush thickness while drawing',
+    keys: 'down',
+    quiet: true,
+    when: () => present() && (board.tool === 'pen' || board.tool === 'marker') && board.selection.length === 0,
+    run: () => void stepInkSize(-1)
+  },
   { id: 'tool.lasso', label: 'Lasso sketch', keys: 'w', icon: Lasso, run: choose('lasso') },
   {
     id: 'sketch.convert',

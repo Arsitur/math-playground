@@ -6,9 +6,13 @@ import type { Box, Camera, Color, InkObject, Point } from './types';
 /** Side of a tile, in canvas pixels. */
 const TILE = 512;
 /** Time spent on filling tiles in one frame (ms). Tiles that are not ready show up a frame later. */
-const BUDGET = 5;
+const BUDGET = 6;
 /** The same when there is nothing to see yet: then one longer frame is better than many holes. */
 const FIRST_BUDGET = 60;
+/** Strokes painted between frame-budget checks during progressive zoom-out builds. */
+const CHUNK = 200;
+/** Switch from spatial grid cell loops to direct sorted-order scan when zoomed far out. */
+const LARGE_QUERY_CELLS = 256;
 /** Strokes that change often are kept out of the tiles until they have been left alone this long. */
 const COOL = 350;
 /** Tiles further away than this from the screen are given back, in tiles. */
@@ -21,6 +25,11 @@ interface Tile {
   row: number;
   /** Needs painting: something in it changed. */
   stale: boolean;
+  /** Remaining strokes to paint when building progressively across frames. */
+  strokes?: InkObject[];
+  cursor: number;
+  /** True only when all overlapping strokes have been painted onto `ctx`. */
+  ready: boolean;
 }
 
 /** All tiles made for one zoom. */
@@ -50,6 +59,8 @@ export class InkLayer {
   #timer: ReturnType<typeof setTimeout> | undefined;
   /** A stroke that is not on the board yet. */
   live: InkObject | null = null;
+  /** In-progress strokes streamed live from paired devices, keyed by sender id. */
+  readonly remoteLive = new Map<string, InkObject>();
 
   /** True when the canvas has nothing on it, so that it can be left out altogether. */
   get empty(): boolean {
@@ -137,6 +148,9 @@ export class InkLayer {
       if (ink && overlaps(inkBounds(ink), view)) this.#paintNow(ink, scale, origin);
     }
     if (this.live) this.#paintNow(this.live, scale, origin);
+    for (const remote of this.remoteLive.values()) {
+      if (overlaps(inkBounds(remote), view)) this.#paintNow(remote, scale, origin);
+    }
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     this.#lastScale = scale;
   }
@@ -174,11 +188,11 @@ export class InkLayer {
     }
 
     const missing = (ring: number): [col: number, row: number][] => {
-      const found: [number, number][] = [];
+      const found: [col: number, row: number][] = [];
       for (let r = r0 - ring; r <= r1 + ring; r++) {
         for (let c = c0 - ring; c <= c1 + ring; c++) {
           const tile = tiles.get(`${c},${r}`);
-          if (!tile || tile.stale) found.push([c, r]);
+          if (!tile || tile.stale || !tile.ready) found.push([c, r]);
         }
       }
       return found;
@@ -188,34 +202,101 @@ export class InkLayer {
       // nothing to do for what is on screen: get ready for where the person may go next
       const next = missing(1)[0];
       if (next && (still || this.#sheet.scale === this.#lastScale)) {
-        this.#paintTile(...next, this.#strokesIn(tileBox(next[0], next[1], side)));
-        this.again();
+        const [nc, nr] = next;
+        const box = tileBox(nc, nr, side);
+        const list = this.#strokesIn(box);
+        const tile = this.#seedTile(nc, nr, list);
+        this.#paintChunk(tile, side, Infinity);
+        if (!tile.ready) this.again();
+        else this.again();
       }
       return false;
     }
-    const budget = tiles.size === 0 && !this.#under ? FIRST_BUDGET : BUDGET;
-    const corner = tileBox(c0, r0, side);
-    const strokes = this.#strokesIn({
-      ...corner,
-      w: (c1 - c0 + 1) * side,
-      h: (r1 - r0 + 1) * side
+
+    // Seed any new/stale tiles in a single union-region pass so strokes are bucketed once.
+    const unseeded = wanted.filter(([c, r]) => {
+      const tile = tiles.get(`${c},${r}`);
+      return !tile || tile.stale;
     });
+    if (unseeded.length > 0) {
+      let uc0 = Infinity;
+      let uc1 = -Infinity;
+      let ur0 = Infinity;
+      let ur1 = -Infinity;
+      const wantedKeys = new Set<string>();
+      for (const [c, r] of unseeded) {
+        if (c < uc0) uc0 = c;
+        if (c > uc1) uc1 = c;
+        if (r < ur0) ur0 = r;
+        if (r > ur1) ur1 = r;
+        wantedKeys.add(`${c},${r}`);
+      }
+      const buckets = new Map<string, InkObject[]>();
+      const unionBox = {
+        x: uc0 * side,
+        y: ur0 * side,
+        w: (uc1 - uc0 + 1) * side,
+        h: (ur1 - ur0 + 1) * side
+      };
+      for (const ink of this.#strokesIn(unionBox)) {
+        const b = inkBounds(ink);
+        const bc0 = Math.max(uc0, Math.floor(b.x / side));
+        const bc1 = Math.min(uc1, Math.floor((b.x + b.w) / side));
+        const br0 = Math.max(ur0, Math.floor(b.y / side));
+        const br1 = Math.min(ur1, Math.floor((b.y + b.h) / side));
+        for (let r = br0; r <= br1; r++) {
+          for (let c = bc0; c <= bc1; c++) {
+            const key = `${c},${r}`;
+            if (!wantedKeys.has(key)) continue;
+            let list = buckets.get(key);
+            if (!list) {
+              list = [];
+              buckets.set(key, list);
+            }
+            list.push(ink);
+          }
+        }
+      }
+      for (const [c, r] of unseeded) {
+        this.#seedTile(c, r, buckets.get(`${c},${r}`) ?? []);
+      }
+    }
+
+    const readyCount = [...tiles.values()].filter((t) => t.ready).length;
+    const budget = readyCount === 0 && !this.#under ? FIRST_BUDGET : BUDGET;
     // from the middle outwards: that is where the person is looking
     const mc = (c0 + c1) / 2;
     const mr = (r0 + r1) / 2;
     wanted.sort((a, b) => Math.hypot(a[0] - mc, a[1] - mr) - Math.hypot(b[0] - mc, b[1] - mr));
     const start = performance.now();
-    let done = 0;
+    let madeProgress = false;
     for (const [c, r] of wanted) {
-      if (done > 0 && performance.now() - start > budget) return true;
-      this.#paintTile(c, r, strokes);
-      done++;
+      const tile = tiles.get(`${c},${r}`);
+      if (!tile || tile.ready) continue;
+      while (!tile.ready) {
+        if (madeProgress && performance.now() - start > budget) return true;
+        this.#paintChunk(tile, side, CHUNK);
+        madeProgress = true;
+      }
     }
     return false;
   }
 
   #strokesIn(region: Box): InkObject[] {
     const found: InkObject[] = [];
+    const cell = this.board.spatial.cellSize;
+    const cols = Math.floor((region.x + region.w) / cell) - Math.floor(region.x / cell) + 1;
+    const rows = Math.floor((region.y + region.h) / cell) - Math.floor(region.y / cell) + 1;
+    if (!Number.isFinite(cols * rows) || cols * rows > LARGE_QUERY_CELLS) {
+      // Already in z-order: avoids spatial cell loops and sorting on giant zoom-out views.
+      for (const id of this.board.order) {
+        if (this.#hot.has(id)) continue;
+        const object = this.board.objects.get(id);
+        if (!object || object.type !== 'ink' || object.pen !== this.pen) continue;
+        if (overlaps(inkBounds(object), region)) found.push(object);
+      }
+      return found;
+    }
     for (const id of this.board.spatial.query(region)) {
       const object = this.board.objects.get(id);
       if (!object || object.type !== 'ink' || object.pen !== this.pen || this.#hot.has(id)) continue;
@@ -225,22 +306,50 @@ export class InkLayer {
     return found;
   }
 
-  #paintTile(col: number, row: number, strokes: readonly InkObject[]): void {
-    const { scale, tiles } = this.#sheet;
+  #seedTile(col: number, row: number, mine: InkObject[]): Tile {
+    const { tiles } = this.#sheet;
     const key = `${col},${row}`;
-    const box = tileBox(col, row, TILE / scale);
-    const mine = strokes.filter((s) => overlaps(inkBounds(s), box));
     let tile = tiles.get(key);
     if (!tile) {
-      tile = { ctx: null, col, row, stale: false };
+      tile = { ctx: null, col, row, stale: false, cursor: 0, ready: false };
       tiles.set(key, tile);
-    } else if (mine.length === 0) this.#clean(tile);
-    else if (tile.ctx) wipe(tile.ctx);
-    if (mine.length > 0) {
-      const ctx = (tile.ctx ??= this.#fresh());
-      for (const ink of mine) paintInk(ctx, ink, this.#colors![ink.color], scale, box);
     }
     tile.stale = false;
+    tile.cursor = 0;
+    if (mine.length === 0) {
+      this.#clean(tile);
+      tile.strokes = undefined;
+      tile.ready = true;
+      return tile;
+    }
+    if (tile.ctx) wipe(tile.ctx);
+    tile.strokes = mine;
+    tile.ready = false;
+    return tile;
+  }
+
+  #paintChunk(tile: Tile, side: number, count: number): void {
+    const strokes = tile.strokes;
+    if (!strokes || tile.cursor >= strokes.length) {
+      tile.strokes = undefined;
+      tile.cursor = 0;
+      tile.ready = true;
+      return;
+    }
+    const ctx = (tile.ctx ??= this.#fresh());
+    const box = tileBox(tile.col, tile.row, side);
+    const scale = this.#sheet.scale;
+    const end = Math.min(strokes.length, tile.cursor + count);
+    for (let i = tile.cursor; i < end; i++) {
+      const ink = strokes[i];
+      paintInk(ctx, ink, this.#colors![ink.color], scale, box);
+    }
+    tile.cursor = end;
+    if (tile.cursor >= strokes.length) {
+      tile.strokes = undefined;
+      tile.cursor = 0;
+      tile.ready = true;
+    }
   }
 
   /** An empty canvas for a tile. */
@@ -271,6 +380,10 @@ export class InkLayer {
       for (const tile of sheet.tiles.values()) {
         const box = tileBox(tile.col, tile.row, side);
         if (tile.stale || !overlaps(bounds, box)) continue;
+        if (!tile.ready) {
+          tile.strokes?.push(ink);
+          continue;
+        }
         paintInk((tile.ctx ??= this.#fresh()), ink, this.#colors[ink.color], sheet.scale, box);
       }
     }
@@ -319,6 +432,7 @@ export class InkLayer {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.imageSmoothingEnabled = k !== 1;
     for (const tile of sheet.tiles.values()) {
+      if (!tile.ready) continue;
       // whole pixels on every side, or fine lines would show between tiles while zooming
       const x = Math.round(x0 + tile.col * size);
       const y = Math.round(y0 + tile.row * size);

@@ -10,6 +10,7 @@ import { newId } from './ids';
 import { join, Log, type Joins, type Step } from './log';
 import { SpatialGrid } from './spatial-grid';
 import type { BoardFile, BoardObject, Color, IdeaObject, ObjectType, Point } from './types';
+import { readObject } from './validate';
 
 export type { Change, Snapshot } from './changes';
 export type { Log, Step } from './log';
@@ -137,11 +138,14 @@ export class BoardStore {
 
   /** The objects themselves, for reading without following. */
   readonly #objects = new Map<string, BoardObject>();
+  /** Non-ink, non-thread objects tracked separately so `Mounter` never scans 16k ink strokes. */
+  readonly #mountableIds = new Set<string>();
   /** The same for components: whoever reads one object reruns only when that object changes. */
   readonly #shown = new SvelteMap<string, BoardObject>();
   readonly #order = new Cell<readonly string[]>([]);
   #orderIndex = new Map<string, number>();
   #orderIndexDirty = true;
+  #applyingRemote = false;
 
   readonly #open = new Set<Gesture>();
   readonly #writers = new Set<Writer>();
@@ -220,6 +224,14 @@ export class BoardStore {
   /** All objects by id, without following them. For tools, painting and saving. */
   get objects(): ReadonlyMap<string, BoardObject> {
     return this.#objects;
+  }
+  /** Ids of objects that mount DOM components (everything except `ink` and `thread`). */
+  get mountableIds(): ReadonlySet<string> {
+    return this.#mountableIds;
+  }
+  /** True while applying a live delta received from another paired device. */
+  get applyingRemote(): boolean {
+    return this.#applyingRemote;
   }
 
   /**
@@ -517,6 +529,86 @@ export class BoardStore {
     );
   }
 
+  /**
+   * Applies a live sync delta from another paired device without pushing onto the local undo stack,
+   * and without disturbing camera, selection, active tool, or focused editor.
+   */
+  applyRemoteDelta(delta: {
+    upsert?: readonly unknown[];
+    remove?: readonly string[];
+    name?: string;
+    changed?: number;
+  }): boolean {
+    if (this.#frozen() || !this.#loaded.get()) return false;
+    const validUpserts: BoardObject[] = [];
+    if (Array.isArray(delta.upsert)) {
+      for (const raw of delta.upsert) {
+        const obj = readObject(raw);
+        if (obj) validUpserts.push(obj);
+      }
+    }
+    const removeSet = new Set(
+      Array.isArray(delta.remove) ? delta.remove.filter((id): id is string => typeof id === 'string') : []
+    );
+    const hasNameChange = typeof delta.name === 'string' && delta.name !== this.#name.get();
+    if (validUpserts.length === 0 && removeSet.size === 0 && !hasNameChange) return false;
+
+    this.#applyingRemote = true;
+    try {
+      let touched = false;
+      this.batch(() => {
+        const after = new Map<string, BoardObject | null>();
+        const prevOrder = this.#order.get();
+        const added: string[] = [];
+        for (const id of removeSet) {
+          if (!this.#objects.has(id)) continue;
+          this.#put(id, null);
+          after.set(id, null);
+          touched = true;
+        }
+        for (const obj of validUpserts) {
+          const isNew = !this.#objects.has(obj.id);
+          this.#put(obj.id, obj);
+          after.set(obj.id, obj);
+          if (isNew) added.push(obj.id);
+          touched = true;
+        }
+        if (removeSet.size > 0 || added.length > 0) {
+          const nextOrder =
+            removeSet.size > 0 ? prevOrder.filter((id) => !removeSet.has(id)) : [...prevOrder];
+          if (added.length > 0) nextOrder.push(...added);
+          if (removeSet.size === 0 && !this.#orderIndexDirty && added.length > 0) {
+            for (let i = 0; i < added.length; i++) {
+              this.#orderIndex.set(added[i], prevOrder.length + i);
+            }
+            this.#order.set(nextOrder);
+          } else {
+            this.#setOrder(nextOrder);
+          }
+        }
+        if (touched) {
+          const changes = this.log.diff(after, this.#order.get());
+          if (changes.length > 0) this.log.record('Live sync', changes, 'always');
+        }
+        if (hasNameChange && typeof delta.name === 'string') {
+          this.#name.set(delta.name);
+          this.#say({ k: 'name' });
+          touched = true;
+        }
+        if (touched) {
+          const nextChanged =
+            typeof delta.changed === 'number' && Number.isFinite(delta.changed)
+              ? Math.max(this.#changed, delta.changed)
+              : Date.now();
+          this.#touch(nextChanged);
+        }
+      });
+      return touched;
+    } finally {
+      this.#applyingRemote = false;
+    }
+  }
+
   /** Turns the board into exactly these objects, back to front, in one step. */
   become(objects: readonly BoardObject[], label: string, undoable = true): void {
     if (this.#frozen()) return;
@@ -629,11 +721,13 @@ export class BoardStore {
     this.#made = file.made;
     this.#changed = file.changed;
     this.#objects.clear();
+    this.#mountableIds.clear();
     this.spatial.clear();
     for (const [id, object] of this.log.now.objects) {
       this.#objects.set(id, object);
       if (object.type !== 'thread') {
         this.spatial.insert(id, object.type === 'ink' ? inkBounds(object) : object);
+        if (object.type !== 'ink') this.#mountableIds.add(id);
       }
     }
     for (const id of [...this.#shown.keys()]) if (!this.#objects.has(id)) this.#shown.delete(id);
@@ -694,7 +788,14 @@ export class BoardStore {
       if (keep && object.idea !== null) writer.kept.add(object.id);
       if (keep && object.type === 'idea') writer.shy.add(object.id);
     }
-    this.#setOrder([...this.#order.get(), ...ids]);
+    const prevOrder = this.#order.get();
+    const nextOrder = [...prevOrder, ...ids];
+    if (!this.#orderIndexDirty) {
+      for (let i = 0; i < ids.length; i++) this.#orderIndex.set(ids[i], prevOrder.length + i);
+      this.#order.set(nextOrder);
+    } else {
+      this.#setOrder(nextOrder);
+    }
     return ids;
   }
 
@@ -738,11 +839,18 @@ export class BoardStore {
     if (object) {
       this.#objects.set(id, object);
       this.#shown.set(id, object);
-      if (object.type === 'thread') this.spatial.remove(id);
-      else this.spatial.update(id, object.type === 'ink' ? inkBounds(object) : object);
+      if (object.type === 'thread') {
+        this.spatial.remove(id);
+        this.#mountableIds.delete(id);
+      } else {
+        this.spatial.update(id, object.type === 'ink' ? inkBounds(object) : object);
+        if (object.type === 'ink') this.#mountableIds.delete(id);
+        else this.#mountableIds.add(id);
+      }
     } else {
       this.#objects.delete(id);
       this.#shown.delete(id);
+      this.#mountableIds.delete(id);
       this.spatial.remove(id);
       if (this.#inside.get() === id) this.leave();
       const selection = this.#selection.get();

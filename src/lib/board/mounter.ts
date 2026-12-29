@@ -134,7 +134,7 @@ export class Mounter {
     const missing: BoardObject[] = [];
     const far: BoardObject[] = [];
     this.#share = shown.size === 0 ? OPENING : camera.moving ? 1 : STILL;
-    const candidates = board.spatial.query(wide);
+    const candidates = new Set(board.mountableIds);
     if (board.inside !== null) candidates.add(board.inside);
     for (const id of candidates) {
       const o = board.objects.get(id);

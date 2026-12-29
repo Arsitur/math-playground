@@ -19,8 +19,11 @@
   const size = $derived(
     object.idea !== null && width < 120 ? 21 : Math.max(21, 14 / board.camera.rest)
   );
-  // it may be longer than the idea, but not when others are likely to be right next to it
-  const longest = $derived(width < 64 ? object.w : Math.max(object.w, size * 8));
+  const titleSize = $derived(isHeader ? Math.max(24, 16 / board.camera.rest) : size);
+  // Generous room for titles before truncating cleanly with ellipsis.
+  const longest = $derived(
+    width < 48 ? object.w : Math.max(object.w, titleSize * (isHeader ? 24 : 20))
+  );
   // the same for its frame: a hairline that is thinner than a pixel disappears
   const line = $derived(Math.max(1.5, 1 / board.camera.rest));
 
@@ -31,7 +34,8 @@
   $effect(() => {
     if (!editing || !field) return;
     // the object is a new one after every letter, which is no reason to start over
-    const { id, title } = untrack(() => object);
+    const { id, title, style } = untrack(() => object);
+    const fontPx = untrack(() => titleSize);
     const gesture = untrack(() => board.gesture('Name idea'));
     naming = gesture;
     field.value = title;
@@ -39,8 +43,16 @@
     field.select();
     return () => {
       const now = board.objects.get(id) as IdeaObject | undefined;
-      const title = now?.title.trim();
-      if (gesture.open && title !== undefined && title !== now?.title) gesture.update(id, { title });
+      const trimmed = now?.title.trim();
+      const patch: Partial<IdeaObject> = {};
+      if (trimmed !== undefined && trimmed !== now?.title) patch.title = trimmed;
+      if (style === 'header' && now && trimmed) {
+        const estimated = trimmed.length * fontPx * 0.58 + 18;
+        const measured = (field?.scrollWidth ?? 0) + 18;
+        const needed = Math.min(1200, Math.ceil(Math.max(estimated, measured)));
+        if (needed > now.w) patch.w = needed;
+      }
+      if (gesture.open && Object.keys(patch).length > 0) gesture.update(id, patch);
       gesture.commit();
       naming = null;
     };
@@ -65,8 +77,8 @@
 <div
   class={['title', { headerTitle: isHeader }]}
   data-idea-title={object.id}
-  style:font-size="{isHeader ? Math.max(24, 16 / board.camera.rest) : size}px"
-  style:max-width="{longest}px"
+  style:font-size="{titleSize}px"
+  style:max-width={editing ? undefined : `${longest}px`}
 >
   {#if mood}
     {const Icon = $derived(mood.icon)}
@@ -126,6 +138,7 @@
     position: absolute;
     bottom: 100%;
     left: 0;
+    box-sizing: border-box;
     display: flex;
     gap: 0.35em;
     align-items: center;
@@ -151,8 +164,11 @@
   }
 
   .name {
+    min-width: 0;
+    flex: 0 1 auto;
     overflow: hidden;
     text-overflow: ellipsis;
+    white-space: nowrap;
   }
 
   .empty {

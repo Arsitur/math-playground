@@ -1,4 +1,6 @@
+import { eraseInkSegment } from '../../objects/ink/erase';
 import { inkTouched } from '../../objects/ink/stroke';
+import { prefs } from '../../theme/prefs.svelte';
 import { ringCursor } from '../cursors';
 import type { Desk } from '../desk';
 import { boxBetween, grow } from '../geometry';
@@ -70,21 +72,49 @@ export class EraserTool implements Tool {
     const gesture = this.#gesture;
     if (!gesture) return;
     const { board } = this.desk;
-    const reach = RADIUS / board.camera.z;
-    const gone = new Set<string>();
+    const unit = 1 / board.camera.z;
+    const reach = RADIUS * unit;
+
+    if (prefs.eraserMode === 'stroke') {
+      const gone = new Set<string>();
+      for (const to of p.samples) {
+        const from = this.#last ?? to;
+        const box = grow(boxBetween(from, to), reach);
+        for (const id of board.spatial.query(box)) {
+          if (gone.has(id)) continue;
+          const o = board.objects.get(id);
+          if (o && o.type === 'ink' && inkTouched(o, from, to, reach)) gone.add(id);
+        }
+        this.#last = to;
+      }
+      if (gone.size > 0) {
+        const ids = [...gone].sort((a, b) => board.orderIndex(a) - board.orderIndex(b));
+        gesture.remove(ids);
+      }
+      this.desk.ask();
+      return;
+    }
+
     for (const to of p.samples) {
       const from = this.#last ?? to;
       const box = grow(boxBetween(from, to), reach);
-      for (const id of board.spatial.query(box)) {
-        if (gone.has(id)) continue;
+      // Snapshot candidates because splits immediately insert new pieces into `board.spatial`.
+      const candidates = [...board.spatial.query(box)];
+      for (const id of candidates) {
         const o = board.objects.get(id);
-        if (o && o.type === 'ink' && inkTouched(o, from, to, reach)) gone.add(id);
+        if (!o || o.type !== 'ink') continue;
+        const res = eraseInkSegment(o, from, to, reach, unit);
+        if (!res.changed) continue;
+        if (res.pieces.length === 0) {
+          gesture.remove([o.id]);
+        } else {
+          gesture.update(o.id, res.pieces[0]);
+          for (let k = 1; k < res.pieces.length; k++) {
+            gesture.add(res.pieces[k]);
+          }
+        }
       }
       this.#last = to;
-    }
-    if (gone.size > 0) {
-      const ids = [...gone].sort((a, b) => board.orderIndex(a) - board.orderIndex(b));
-      gesture.remove(ids);
     }
     this.desk.ask();
   }

@@ -5,6 +5,7 @@
     HOLD_SHAPE_KINDS,
     prefs,
     type CanvasGrid,
+    type EraserMode,
     type HoldShapeKind,
     type NoteFont
   } from '../../theme/prefs.svelte';
@@ -35,6 +36,11 @@
     { value: 1500, label: '1.5s' },
     { value: 2500, label: '2.5s' }
   ] as const;
+
+  const ERASER_MODES: readonly { value: EraserMode; label: string }[] = [
+    { value: 'partial', label: 'Partial' },
+    { value: 'stroke', label: 'Whole stroke' }
+  ];
 
   const TOGGLEABLE_TOOLS = [
     { id: 'tool.select', label: 'Select' },
@@ -68,6 +74,19 @@
     options={GRIDS}
     value={prefs.canvasGrid}
     onchange={(canvasGrid) => prefs.update({ canvasGrid })}
+  />
+</div>
+
+<div class="row">
+  <div class="row-copy">
+    <div class="row-label">Eraser mode</div>
+    <div class="row-desc">Erase a small part of a stroke like a real eraser, or delete the entire stroke on touch.</div>
+  </div>
+  <Segmented
+    label="Eraser mode"
+    options={ERASER_MODES}
+    value={prefs.eraserMode}
+    onchange={(eraserMode) => prefs.update({ eraserMode })}
   />
 </div>
 

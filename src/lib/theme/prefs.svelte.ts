@@ -4,6 +4,7 @@ import { theme, type ThemeName } from './theme.svelte';
 export type ThemeMode = 'night' | 'paper' | 'system';
 export type CanvasGrid = 'dots' | 'grid' | 'none';
 export type NoteFont = 'serif' | 'sans' | 'hand';
+export type EraserMode = 'partial' | 'stroke';
 export type HoldShapeKind = 'line' | 'rectangle' | 'circle' | 'ellipse' | 'triangle' | 'wave';
 export type AiProviderPref = 'none' | 'local' | 'openai' | 'gemini' | 'anthropic';
 
@@ -137,6 +138,7 @@ export interface PrefsState {
   snapGuides: boolean;
   toolbarIdleMs: number;
   diskSyncDelayMs: number;
+  eraserMode: EraserMode;
   holdToShape: boolean;
   holdShapes: Record<HoldShapeKind, boolean>;
   shortcuts: Record<string, string>;
@@ -164,6 +166,7 @@ export const DEFAULT_PREFS: PrefsState = {
   snapGuides: true,
   toolbarIdleMs: 1500,
   diskSyncDelayMs: 3000,
+  eraserMode: 'partial',
   holdToShape: true,
   holdShapes: { ...DEFAULT_HOLD_SHAPES },
   shortcuts: {},
@@ -247,6 +250,10 @@ export function parsePrefs(raw: string | null | undefined): PrefsState {
     }
     const accent = typeof parsed.accent === 'string' && /^#[0-9a-fA-F]{6}$/.test(parsed.accent) ? parsed.accent : null;
     const paper = typeof parsed.paper === 'string' && /^#[0-9a-fA-F]{6}$/.test(parsed.paper) ? parsed.paper : null;
+    const eraserMode: EraserMode =
+      parsed.eraserMode === 'stroke' || parsed.eraserMode === 'partial'
+        ? parsed.eraserMode
+        : DEFAULT_PREFS.eraserMode;
     const holdShapes: Record<HoldShapeKind, boolean> = { ...DEFAULT_HOLD_SHAPES };
     if (parsed.holdShapes && typeof parsed.holdShapes === 'object' && !Array.isArray(parsed.holdShapes)) {
       for (const kind of HOLD_SHAPE_KINDS) {
@@ -314,6 +321,7 @@ export function parsePrefs(raw: string | null | undefined): PrefsState {
       snapGuides: typeof parsed.snapGuides === 'boolean' ? parsed.snapGuides : DEFAULT_PREFS.snapGuides,
       toolbarIdleMs,
       diskSyncDelayMs,
+      eraserMode,
       holdToShape: typeof parsed.holdToShape === 'boolean' ? parsed.holdToShape : DEFAULT_PREFS.holdToShape,
       holdShapes,
       shortcuts,
@@ -369,6 +377,7 @@ class Prefs {
   snapGuides = $state<boolean>(true);
   toolbarIdleMs = $state<number>(1500);
   diskSyncDelayMs = $state<number>(3000);
+  eraserMode = $state<EraserMode>('partial');
   holdToShape = $state<boolean>(true);
   holdShapes = $state<Record<HoldShapeKind, boolean>>({ ...DEFAULT_HOLD_SHAPES });
   shortcuts = $state<Record<string, string>>({});
@@ -408,6 +417,7 @@ class Prefs {
     this.snapGuides = next.snapGuides;
     this.toolbarIdleMs = next.toolbarIdleMs;
     this.diskSyncDelayMs = next.diskSyncDelayMs;
+    this.eraserMode = next.eraserMode;
     this.holdToShape = next.holdToShape;
     this.holdShapes = { ...next.holdShapes };
     this.shortcuts = { ...next.shortcuts };
@@ -435,6 +445,7 @@ class Prefs {
         snapGuides: this.snapGuides,
         toolbarIdleMs: this.toolbarIdleMs,
         diskSyncDelayMs: this.diskSyncDelayMs,
+        eraserMode: this.eraserMode,
         holdToShape: this.holdToShape,
         holdShapes: { ...this.holdShapes },
         shortcuts: { ...this.shortcuts },
@@ -609,6 +620,7 @@ class Prefs {
         | 'snapGuides'
         | 'toolbarIdleMs'
         | 'diskSyncDelayMs'
+        | 'eraserMode'
         | 'holdToShape'
         | 'aiProvider'
         | 'aiLocalUrl'

@@ -14,6 +14,7 @@ const THINNING = 0.55;
 const penPaths = new WeakMap<Points, { size: number; path: Path2D }>();
 const spines = new WeakMap<Points, Path2D>();
 const roughSpines = new WeakMap<Points, Path2D>();
+const overviewSpines = new WeakMap<Points, Path2D>();
 
 /** The outline of a pen stroke, to be filled. */
 export function penOutline(pts: Points, size: number, done = true): number[][] {
@@ -89,6 +90,37 @@ function spineOf(ink: InkObject, rough: boolean): Path2D {
   return path;
 }
 
+function overviewSpineOf(ink: InkObject): Path2D {
+  let path = overviewSpines.get(ink.pts);
+  if (!path) {
+    const { pts } = ink;
+    const count = pts.length / 3;
+    if (count <= 12) {
+      path = spineOf(ink, false);
+    } else {
+      path = new Path2D();
+      let lx = pts[0];
+      let ly = pts[1];
+      path.moveTo(lx, ly);
+      const minStepSq = 2.5 * 2.5;
+      for (let i = 1; i < count - 1; i++) {
+        const nx = pts[i * 3];
+        const ny = pts[i * 3 + 1];
+        const dx = nx - lx;
+        const dy = ny - ly;
+        if (dx * dx + dy * dy >= minStepSq) {
+          path.lineTo(nx, ny);
+          lx = nx;
+          ly = ny;
+        }
+      }
+      path.lineTo(pts[(count - 1) * 3], pts[(count - 1) * 3 + 1]);
+    }
+    overviewSpines.set(ink.pts, path);
+  }
+  return path;
+}
+
 /** How much larger than drawn the stroke is now, in each direction. */
 function stretchOf(ink: InkObject): [x: number, y: number] {
   const x = ink.of[0] > 0 ? ink.w / ink.of[0] : null;
@@ -127,12 +159,17 @@ export function paintInk(
   }
   const width = ink.size * Math.min(sx, sy);
   if (width < 0.9) {
-    // Only drop to the full-fidelity centerline when the stroke is genuinely sub-pixel.
+    // At extreme zoom-out where the whole stroke is sub-pixel, a single pixel rect beats Path2D.
+    if (Math.max(ink.w * sx, ink.h * sy) < 1.25) {
+      ctx.fillStyle = color;
+      ctx.fillRect(0, 0, Math.max(1 / sx, ink.w), Math.max(1 / sy, ink.h));
+      return;
+    }
     ctx.strokeStyle = color;
     ctx.lineWidth = Math.max(ink.size * 0.85, 0.7 / Math.min(sx, sy));
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
-    ctx.stroke(spineOf(ink, false));
+    ctx.stroke(overviewSpineOf(ink));
     return;
   }
   ctx.fillStyle = color;

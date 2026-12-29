@@ -9,6 +9,7 @@ import { NOTHING, type Press } from '../../../src/lib/board/tools/tool';
 import type { Box, InkObject } from '../../../src/lib/board/types';
 import { inkFrom } from '../../../src/lib/objects/ink/builder';
 import { inkBounds } from '../../../src/lib/objects/ink/stroke';
+import { prefs } from '../../../src/lib/theme/prefs.svelte';
 import { file, knowKinds, rect, thread } from './make';
 
 knowKinds();
@@ -221,13 +222,19 @@ describe('BoardStore spatial and orderIndex synchronization', () => {
     select.up(pressAt(board, 120, 120));
     expect(board.selection).toEqual([below, above, ink1]);
 
-    // Eraser removes only touched ink
-    const eraser = new EraserTool(desk);
-    eraser.down(pressAt(board, 55, 50, [{ x: 55, y: 50, pressure: 0.5 }, { x: 80, y: 50, pressure: 0.5 }]));
-    eraser.up(pressAt(board, 80, 50, [{ x: 80, y: 50, pressure: 0.5 }]));
-    expect(board.get(ink1)).toBeUndefined();
-    expect(board.get(ink2)).toBeDefined();
-    expect(board.get(below)).toBeDefined();
-    expect(board.get(above)).toBeDefined();
+    // Eraser in whole-stroke mode removes only touched ink
+    const prevMode = prefs.eraserMode;
+    prefs.update({ eraserMode: 'stroke' });
+    try {
+      const eraser = new EraserTool(desk);
+      eraser.down(pressAt(board, 55, 50, [{ x: 55, y: 50, pressure: 0.5 }, { x: 80, y: 50, pressure: 0.5 }]));
+      eraser.up(pressAt(board, 80, 50, [{ x: 80, y: 50, pressure: 0.5 }]));
+      expect(board.get(ink1)).toBeUndefined();
+      expect(board.get(ink2)).toBeDefined();
+      expect(board.get(below)).toBeDefined();
+      expect(board.get(above)).toBeDefined();
+    } finally {
+      prefs.update({ eraserMode: prevMode });
+    }
   });
 });

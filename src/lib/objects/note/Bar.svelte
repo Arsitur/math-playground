@@ -9,6 +9,7 @@
   import Underline from '@lucide/svelte/icons/underline';
   import { board } from '../../board/current.svelte';
   import type { Color, NoteObject } from '../../board/types';
+  import { clampNoteSize, NOTE_SIZE_MAX, NOTE_SIZE_MIN } from '../../ui/actions';
   import ColorDots from '../../ui/ColorDots.svelte';
   import IconButton from '../../ui/IconButton.svelte';
   import { written } from '../../ui/keys';
@@ -47,6 +48,18 @@
     apply(object, 'Highlight', highlight(format.highlight === color ? null : color));
     open = null;
   }
+
+  const sizeStep = (s: number) => (s < 24 ? 2 : s < 64 ? 4 : 8);
+  function setNoteSize(next: number) {
+    const size = clampNoteSize(next);
+    if (size === object.size) return;
+    board.update<NoteObject>(object.id, { size }, 'Change size');
+  }
+  function commitSizeInput(el: HTMLInputElement) {
+    const parsed = Number(el.value.trim());
+    if (Number.isFinite(parsed) && parsed > 0) setNoteSize(parsed);
+    el.value = String(Math.round(object.size));
+  }
 </script>
 
 <span bind:this={style}>
@@ -57,6 +70,46 @@
     onclick={() => flip('style')}
   />
 </span>
+<div class="sizer" role="group" aria-label="Text size">
+  <button
+    type="button"
+    class="step"
+    aria-label="Smaller text"
+    onmousedown={(e) => e.preventDefault()}
+    onclick={() => setNoteSize(object.size - sizeStep(object.size))}
+  >−</button>
+  <input
+    class="size-input"
+    type="text"
+    inputmode="numeric"
+    aria-label="Text size ({NOTE_SIZE_MIN}–{NOTE_SIZE_MAX})"
+    value={Math.round(object.size)}
+    onchange={(e) => commitSizeInput(e.currentTarget)}
+    onkeydown={(e) => {
+      e.stopPropagation();
+      if (e.key === 'Enter') {
+        commitSizeInput(e.currentTarget);
+        e.currentTarget.blur();
+      } else if (e.key === 'Escape') {
+        e.currentTarget.value = String(Math.round(object.size));
+        e.currentTarget.blur();
+      } else if (e.key === 'ArrowUp') {
+        e.preventDefault();
+        setNoteSize(object.size + (e.shiftKey ? 8 : sizeStep(object.size)));
+      } else if (e.key === 'ArrowDown') {
+        e.preventDefault();
+        setNoteSize(object.size - (e.shiftKey ? 8 : sizeStep(object.size)));
+      }
+    }}
+  />
+  <button
+    type="button"
+    class="step"
+    aria-label="Larger text"
+    onmousedown={(e) => e.preventDefault()}
+    onclick={() => setNoteSize(object.size + sizeStep(object.size))}
+  >+</button>
+</div>
 <IconButton
   icon={Bold}
   label="Bold"
@@ -128,5 +181,69 @@
     display: grid;
     gap: 8px;
     padding: 8px;
+  }
+
+  .sizer {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    margin: 0 2px;
+    border-radius: var(--r-s);
+  }
+
+  .step {
+    display: grid;
+    width: 24px;
+    height: 28px;
+    padding: 0;
+    place-items: center;
+    border: 0;
+    border-radius: var(--r-s);
+    background: none;
+    color: var(--muted);
+    font-size: 15px;
+    line-height: 1;
+  }
+
+  @media (hover: hover) {
+    .step:hover {
+      background: var(--raised);
+      color: var(--ink);
+    }
+  }
+
+  .size-input {
+    width: 34px;
+    height: 24px;
+    padding: 0 2px;
+    border: 1px solid transparent;
+    border-radius: var(--r-s);
+    background: none;
+    color: var(--ink);
+    font: 500 12px/1 var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    text-align: center;
+  }
+
+  .size-input:hover,
+  .size-input:focus {
+    border-color: var(--line-strong);
+    outline: none;
+    background: var(--raised);
+  }
+
+  @media (pointer: coarse) {
+    .sizer {
+      height: 40px;
+    }
+    .step {
+      width: 32px;
+      height: 40px;
+    }
+    .size-input {
+      width: 38px;
+      height: 32px;
+      font-size: 14px;
+    }
   }
 </style>

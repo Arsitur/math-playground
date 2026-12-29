@@ -2,10 +2,10 @@
 gsd_state_version: '1.0'
 status: complete
 progress:
-  total_phases: 8
-  completed_phases: 8
-  total_plans: 22
-  completed_plans: 22
+  total_phases: 10
+  completed_phases: 10
+  total_plans: 27
+  completed_plans: 27
   percent: 100
 ---
 
@@ -17,15 +17,15 @@ See: [.planning/PROJECT.md](PROJECT.md) (updated 2026-12-27)
 
 **Core value:** Write math naturally on an infinite canvas — by hand, keyboard, or `Ctrl+V` from AI agents — and watch every connected idea stay live, honest, and reliably saved across PC and iPad without mandatory accounts or cloud servers.
 **Baseline:** `v0.1.0-beta.3` (commit `9234572`, 2026-12-27)
-**Current focus:** All 8 Phases Complete (v1.0 + Phase 8 brand icon, Wacom Space-pan, GoodNotes/PDF import, Desktop shortcut)
+**Current focus:** All 10 Phases Complete (v1.0 + Phase 8 brand/GoodNotes + Phase 9 instant live sync + Phase 10 partial eraser/controls/large-board perf)
 **Mode:** `mvp`
 
 ## Current Position
 
-Phase: 8 of 8 complete (Official `#4 Twin Filament` icon, Wacom Spacebar pen-pan, GoodNotes/PDF import, Desktop shortcut)
-Plan: 1 of 1 complete in Phase 8
-Status: All 8 phases complete (22/22 plans); ready to push & cut release
-Last activity: 2026-12-27 — Completed Phase 8 (Brand Identity, Wacom Space-Pan, GoodNotes/PDF Import & Desktop Shortcut)
+Phase: 10 of 10 complete (Precision Eraser, Pen/Text Controls, Idea Header & Large-Board Performance)
+Plan: 3 of 3 complete in Phase 10
+Status: All 10 phases complete (27/27 plans); ready to push & cut release
+Last activity: 2026-12-29 — Completed Phases 9 & 10 (Live Sync SSE/IPC, Partial Eraser, Up/Down Pen Size, Idea Header Ellipsis, Custom Text Size & Large-Board Perf)
 
 Progress: [██████████] 100%
 

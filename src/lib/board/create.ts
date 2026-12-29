@@ -29,7 +29,7 @@ export function draftOf(
   } else if (type === 'idea') {
     // Clicking once drops a clean header with a divider line; dragging draws a full frame.
     init.style = 'header';
-    init.w = 420;
+    init.w = 520;
     init.h = 44;
   }
   const draft = kind.create(box ? { x: box.x, y: box.y } : at, init as Partial<BoardObject>, how);
