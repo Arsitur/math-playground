@@ -51,6 +51,7 @@ test('what has been opened once opens without the program behind it', async ({ p
   await expect(page.getByText('8.9955', { exact: false })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
+  await page.waitForTimeout(800);
 
   await stop();
   await page.goto('about:blank');

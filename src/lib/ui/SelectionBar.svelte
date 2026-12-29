@@ -269,9 +269,14 @@ while something moves. On a narrow screen what its kind brings along can be push
               value={size === null ? '' : Math.round(size)}
               placeholder="—"
               onchange={(e) => {
-                const n = Number(e.currentTarget.value.trim());
-                if (Number.isFinite(n) && n > 0) setSize(n);
-                e.currentTarget.value = size === null ? '' : String(Math.round(clampNoteSize(n)));
+                const raw = e.currentTarget.value.trim();
+                const n = Number(raw);
+                if (raw && Number.isFinite(n) && n > 0) {
+                  setSize(n);
+                  e.currentTarget.value = String(Math.round(clampNoteSize(n)));
+                } else {
+                  e.currentTarget.value = size === null ? '' : String(Math.round(size));
+                }
               }}
               onkeydown={(e) => {
                 e.stopPropagation();
@@ -406,6 +411,14 @@ while something moves. On a narrow screen what its kind brings along can be push
   .custom-num:focus {
     outline: 1.5px solid var(--accent);
     outline-offset: 0;
+  }
+
+  @media (pointer: coarse) {
+    .custom-num {
+      min-width: 52px;
+      min-height: 40px;
+      font-size: 16px;
+    }
   }
 
   :focus-visible {

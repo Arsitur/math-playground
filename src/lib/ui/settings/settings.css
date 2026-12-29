@@ -89,7 +89,7 @@
   padding: 2px 8px;
   border-radius: 99px;
   background: color-mix(in srgb, var(--c-green) 16%, var(--raised));
-  color: var(--c-green);
+  color: color-mix(in srgb, var(--c-green) 72%, var(--ink));
   font-size: 12px;
   font-weight: 500;
   opacity: 0;
@@ -320,7 +320,7 @@
   padding: 1px 7px;
   border-radius: 99px;
   background: color-mix(in srgb, var(--accent) 16%, var(--raised));
-  color: var(--accent);
+  color: color-mix(in srgb, var(--accent) 72%, var(--ink));
   font-size: 11px;
   font-weight: 500;
 }

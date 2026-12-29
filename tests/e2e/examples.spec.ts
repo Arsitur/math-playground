@@ -3,8 +3,8 @@ import { expect, test, type Desk } from './desk';
 
 const address = (page: Page) => page.evaluate(() => location.hash);
 const cards = (page: Page) => page.locator('.card');
-/** What stands beside the name of an example that nobody has changed. */
-const label = (page: Page) => page.getByText('Example', { exact: true });
+/** What stands beside the name of an example in sandbox mode. */
+const label = (page: Page) => page.getByRole('button', { name: 'Save copy' });
 
 /** Waits until a board can be seen and used. */
 async function shows(page: Page, name: string): Promise<void> {
@@ -12,8 +12,8 @@ async function shows(page: Page, name: string): Promise<void> {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 }
 
-test('an example becomes a board of one’s own as soon as something changes', async ({ page, desk }) => {
-  await page.getByRole('link', { name: 'or take an example apart' }).click();
+test('an example stays in sandbox until Save copy turns it into a board', async ({ page, desk }) => {
+  await page.getByRole('link', { name: 'browse examples' }).click();
   await page.getByRole('link', { name: 'Speed in a single moment' }).click();
   await shows(page, 'Speed in a single moment');
   expect(await address(page)).toBe('#example/speed');
@@ -40,11 +40,16 @@ test('an example becomes a board of one’s own as soon as something changes', a
   await expect(page.getByText('No boards yet.')).toBeVisible();
   await page.keyboard.press('Escape');
 
-  // `dt` is dragged to something smaller
+  // `dt` is dragged in sandbox mode — still does not clutter Boards
   const dt = page.locator('.math').filter({ hasText: /^dt=0.5/ }).locator('[data-mark]').last();
   const at = (await dt.boundingBox())!;
   const [x, y] = [at.x + at.width / 2, at.y + at.height / 2];
   await desk.drag([x, y], [x - 30, y]);
+  await expect(label(page)).toBeVisible();
+  expect(await address(page)).toBe('#example/speed');
+
+  // Explicitly clicking Save copy promotes it into Boards
+  await label(page).click();
   await expect(label(page)).toHaveCount(0);
   const id = await page.evaluate(() => window.playground.board.id);
   expect(await address(page)).toBe(`#${id}`);
@@ -53,7 +58,6 @@ test('an example becomes a board of one’s own as soon as something changes', a
 
   await page.reload();
   await desk.ready();
-  // a note knows its height for good when the letters are there
   await expect.poll(() => desk.objects()).toEqual(before);
   await expect(label(page)).toHaveCount(0);
 
@@ -91,13 +95,13 @@ test('going back leads from an example to the others, and to the board before', 
 
 test('whoever changes their mind while something opens stays where they are', async ({ page, desk }) => {
   expect(await desk.objects()).toEqual([]);
-  await page.getByRole('link', { name: 'or take an example apart' }).click();
+  await page.getByRole('link', { name: 'browse examples' }).click();
   const link = page.getByRole('link', { name: 'A network learns' });
   await link.waitFor();
   // the click and the way back, before anything can have been opened
   await page.evaluate(async () => {
     const links = [...document.querySelectorAll('a')];
-    links.find((a) => a.textContent?.includes('A network learns'))!.click();
+    links.find((a) => (a.getAttribute('aria-label') ?? a.textContent)?.includes('A network learns'))!.click();
     await new Promise((then) => setTimeout(then, 10));
     history.back();
   });

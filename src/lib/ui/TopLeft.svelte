@@ -312,7 +312,7 @@
     border: 0;
     border-radius: 12px;
     background: color-mix(in srgb, var(--c-red) 18%, var(--surface));
-    color: var(--c-red);
+    color: color-mix(in srgb, var(--c-red) 72%, var(--ink));
     font-size: 12.5px;
     font-weight: 500;
   }
@@ -342,7 +342,7 @@
   .sync-pill.conflict {
     border-color: transparent;
     background: color-mix(in srgb, var(--c-orange) 18%, var(--surface));
-    color: var(--c-orange);
+    color: color-mix(in srgb, var(--c-orange) 72%, var(--ink));
   }
 
   .sync-dot {

@@ -333,6 +333,11 @@ export function flushDiskSync(): void {
 
 /** Deletes a board's mirrored `.board.json` file from disk. */
 export async function removeBoardFromDisk(id: string, deletedAt?: number): Promise<void> {
+  const pending = pendingTimers.get(id);
+  if (pending) {
+    clearTimeout(pending);
+    pendingTimers.delete(id);
+  }
   if (!activeBackend) return;
   try {
     await activeBackend.remove(id, deletedAt);

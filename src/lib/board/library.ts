@@ -166,8 +166,8 @@ export interface UpsertOptions {
 }
 
 export type UpsertOutcome =
-  | { status: 'created'; id: string; conflictCopyId?: string }
-  | { status: 'updated'; id: string; conflictCopyId?: string }
+  | { status: 'created'; id: string; conflictCopyId?: string; missingPictures?: number }
+  | { status: 'updated'; id: string; conflictCopyId?: string; missingPictures?: number }
   | { status: 'skipped-tombstone'; id: string }
   | { status: 'conflict'; id: string };
 
@@ -244,11 +244,13 @@ export async function upsertSyncedBoard(
 
   const savedCamera = open && board.camera ? { ...board.camera.now } : null;
   for (const picture of one.pictures.values()) await keepPicture(picture);
+  let missingPictures = 0;
   if (one.pictureRefs.length > 0 && opts?.resolvePicture) {
     for (const hash of one.pictureRefs) {
       if (await pictureBlob(hash)) continue;
       const fetched = await opts.resolvePicture(hash);
       if (fetched) await keepPicture(fetched);
+      else missingPictures++;
     }
   }
   if (open) keeper.drop();
@@ -265,7 +267,8 @@ export async function upsertSyncedBoard(
   return {
     status: existing ? 'updated' : 'created',
     id,
-    ...(conflictCopyId ? { conflictCopyId } : {})
+    ...(conflictCopyId ? { conflictCopyId } : {}),
+    ...(missingPictures > 0 ? { missingPictures } : {})
   };
 }
 

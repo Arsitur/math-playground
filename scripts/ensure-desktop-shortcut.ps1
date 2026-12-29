@@ -1,6 +1,6 @@
 ﻿$ErrorActionPreference = 'Stop'
 
-$repoDir = 'D:\All (F)\Projects\math-playground'
+$repoDir = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
 $exePath = Join-Path $repoDir 'src-tauri\target\release\math-playground.exe'
 $iconPath = Join-Path $repoDir 'src-tauri\icons\icon.ico'
 $desktopDir = [Environment]::GetFolderPath('Desktop')

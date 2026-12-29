@@ -67,6 +67,7 @@ let unlistenTauriLive: (() => void) | null = null;
 let eventSource: EventSource | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | undefined;
 let lastSeq = 0;
+let lastEpoch: string | null = null;
 let sseStopped = true;
 
 // Outgoing batching state
@@ -467,6 +468,19 @@ function openEventStream(): void {
   es.onopen = () => {
     connectedCell.set(true);
   };
+  es.addEventListener('hello', (ev) => {
+    try {
+      const data = JSON.parse((ev as MessageEvent<string>).data) as { epoch?: unknown; seq?: unknown };
+      if (typeof data.epoch === 'string') {
+        if (lastEpoch !== null && data.epoch !== lastEpoch) {
+          lastSeq = typeof data.seq === 'number' && Number.isFinite(data.seq) ? data.seq : 0;
+        }
+        lastEpoch = data.epoch;
+      }
+    } catch {
+      // Ignore malformed hello frame.
+    }
+  });
   es.addEventListener('delta', (ev) => {
     const msg = ev as MessageEvent<string>;
     if (msg.lastEventId) {
@@ -535,6 +549,7 @@ export function resetLiveSyncForTest(): void {
   lastPreviewSentAt = 0;
   lastFollowAt = 0;
   lastSeq = 0;
+  lastEpoch = null;
   lastEventAtCell.set(null);
   hooks = null;
 }

@@ -77,6 +77,13 @@ test('selects a region, and moves and scales everything in it together', async (
 });
 
 test('erases whole strokes, and only strokes', async ({ page, desk }) => {
+  await page.evaluate(() => {
+    const raw = localStorage.getItem('math-playground:prefs:v1');
+    const saved = raw ? JSON.parse(raw) : {};
+    localStorage.setItem('math-playground:prefs:v1', JSON.stringify({ ...saved, eraserMode: 'stroke' }));
+  });
+  await page.reload();
+  await desk.ready();
   await page.keyboard.press('r');
   await desk.drag([300, 200], [500, 300]);
   await page.keyboard.press('p');
@@ -266,10 +273,11 @@ test('all boards fit in one file, and come back with their past', async ({ page,
     board.remove(board.list().map((o) => o.id));
     board.name = 'Emptied';
   });
-  await page.getByRole('button', { name: 'All boards' }).click();
+  await page.getByRole('button', { name: 'All boards', exact: true }).click();
+  await expect(all).toBeVisible();
   const [chooser] = await Promise.all([
     page.waitForEvent('filechooser'),
-    all.getByRole('button', { name: 'Import' }).click()
+    all.getByRole('button', { name: 'Import', exact: true }).click()
   ]);
   await chooser.setFiles({ name: 'x.boards.json', mimeType: 'application/json', buffer });
   await expect(page.getByRole('status')).toContainText('Imported 1 board. 1 was here already.');
@@ -278,7 +286,7 @@ test('all boards fit in one file, and come back with their past', async ({ page,
   await page.mouse.click(name.x + 5, name.y + 5);
   await expect.poll(async () => (await desk.objects()).length).toBe(1);
 
-  await page.getByRole('button', { name: 'All boards' }).click();
+  await page.getByRole('button', { name: 'All boards', exact: true }).click();
   await all.getByRole('button', { name: 'Open First' }).click();
   await expect.poll(steps).toEqual(first.steps);
   expect(await desk.objects()).toEqual(first.objects);

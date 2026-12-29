@@ -74,7 +74,7 @@ Split Playwright into `chromium` and `webkit-smoke` projects, added `tests/e2e/w
 - `npm run build` → **PASSED** (`built in 5.02s`, `0` `[INEFFECTIVE_DYNAMIC_IMPORT]` warnings; existing non-blocking Vite chunk-size warning above `2500 kB` remains for `index-Dxm-0J6_.js` `2,589.89 kB` and lazy `mermaid-CGQZGelJ.js` `2,536.67 kB`)
 - `cargo test --manifest-path src-tauri/Cargo.toml` → **PASSED** (`18 passed; 0 failed; 0 ignored` in `0.11s`)
 - `npx playwright test tests/e2e/offline.spec.ts --project=chromium` → **PASSED** (`2 passed (44.5s)`)
-- `npx playwright test --project=webkit-smoke` → **SKIPPED / BINARY MISSING** (`Executable doesn't exist at C:\Users\Artur\AppData\Local\ms-playwright\webkit-2388\Playwright.exe`; only older `webkit-2227` is cached locally). CI installs the matching Chromium and WebKit binaries via `npx playwright install --with-deps chromium webkit`.
+- `npx playwright test --project=webkit-smoke` → **SKIPPED / BINARY MISSING** (`Executable doesn't exist at %LOCALAPPDATA%\ms-playwright\webkit-2388\Playwright.exe`; only older `webkit-2227` is cached locally). CI installs the matching Chromium and WebKit binaries via `npx playwright install --with-deps chromium webkit`.
 - Spec logic verification of `tests/e2e/webkit-smoke.spec.ts` on Chromium (via scratch Playwright config outside the repo) → **PASSED** (`3 passed (24.8s)`)
 
 ## Out-of-Scope Notes

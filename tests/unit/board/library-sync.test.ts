@@ -262,4 +262,21 @@ describe('library sync operations', () => {
     expect(res.boards).toHaveLength(1);
     expect(res.boards[0].id).not.toBe('should-not-reuse');
   });
+
+  it('writeFile drops stale higher-numbered log chunks when overwriting with fewer steps', async () => {
+    const id = 'stale-log-board';
+    await mockState.vault.write({
+      put: [
+        [`log/${id}/000000`, '["old0"]'],
+        [`log/${id}/000001`, '["old1"]'],
+        [`log/${id}/000002`, '["old2"]']
+      ]
+    });
+
+    await writeFile(mockState.vault, makeBoardFile({ id, name: 'Trimmed', changed: 3000 }), 'Sync', []);
+
+    const { under } = await mockState.vault.read([], `log/${id}/`);
+    const keys = under.map(([k]) => k);
+    expect(keys).toEqual([`log/${id}/000000`]);
+  });
 });

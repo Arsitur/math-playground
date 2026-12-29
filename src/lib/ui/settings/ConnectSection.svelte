@@ -40,7 +40,9 @@
   // Universal iPad / Tablet QR Connect (no hardcoded personal IP).
   const FALLBACK_WEB_URL = 'https://arsitur.github.io/math-playground/';
   const dynamicWebUrl =
-    typeof window !== 'undefined' && /^https?:/i.test(window.location.href)
+    typeof window !== 'undefined' &&
+    /^https?:/i.test(window.location.href) &&
+    !/^https?:\/\/tauri\.localhost(?:[:/]|$)/i.test(window.location.href)
       ? window.location.origin + window.location.pathname
       : FALLBACK_WEB_URL;
 
@@ -325,7 +327,7 @@
     {/if}
 
     {#if isTauriApp() && lanSync.firewallSupported && lanSync.firewallAllowed === false}
-      <div class="firewall-card">
+      <div class="firewall-card" role="status" aria-live="polite">
         <span class="firewall-text">Windows Firewall may block iPads on port 5180–5195.</span>
         <button
           type="button"
@@ -350,7 +352,7 @@
           class="pair-input pin-input"
           type="text"
           inputmode="numeric"
-          maxlength="7"
+          maxlength="16"
           bind:value={pinInput}
           placeholder="123 456"
           aria-label="6-digit pairing code from PC"
@@ -485,5 +487,13 @@
     font-variant-numeric: tabular-nums;
     letter-spacing: 0.14em;
     text-align: center;
+  }
+
+  @media (pointer: coarse) {
+    .pair-input,
+    .pin-input {
+      min-height: 44px;
+      font-size: 16px;
+    }
   }
 </style>

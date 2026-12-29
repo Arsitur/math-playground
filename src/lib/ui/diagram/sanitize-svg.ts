@@ -181,8 +181,9 @@ export function extractSvg(text: string): string | null {
 export function withBackground(svg: string, fill: string): string {
   const openTag = /<svg\b([^>]*)>/i.exec(svg);
   if (!openTag) return svg;
+  const safeFill = /^#[0-9a-fA-F]{3,8}$/.test(fill.trim()) ? fill.trim() : '#ffffff';
   return svg.replace(
     openTag[0],
-    `${openTag[0]}<rect width="100%" height="100%" rx="8" fill="${fill}"/>`
+    `${openTag[0]}<rect width="100%" height="100%" rx="8" fill="${safeFill}"/>`
   );
 }

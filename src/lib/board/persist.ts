@@ -787,6 +787,10 @@ export async function writeFile(
     ...(pinned ? { pinned } : {}),
     ...(tags ? { tags } : {})
   };
+  const newPieces = inPieces(steps, 0).map((piece, n) => [logKey(id, n), piece] as const);
+  const newKeys = new Set(newPieces.map(([k]) => k));
+  const { under: oldLogs } = await vault.read([], logPrefix(id));
+  const staleKeys = oldLogs.map(([k]) => k).filter((k) => !newKeys.has(k));
   await vault.write({
     put: [
       [cardKey(id), card],
@@ -794,8 +798,9 @@ export async function writeFile(
         boardKey(id),
         { v: FORMAT, steps: steps.length, objects: objects.map(writeObject) } as BoardRecord
       ],
-      ...inPieces(steps, 0).map((piece, n) => [logKey(id, n), piece] as const)
-    ]
+      ...newPieces
+    ],
+    ...(staleKeys.length > 0 ? { drop: staleKeys } : {})
   });
 }
 

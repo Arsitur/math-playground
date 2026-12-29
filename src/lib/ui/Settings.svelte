@@ -34,7 +34,7 @@
   // Flash a calm "Saved" indicator whenever any preference changes.
   let showSaved = $state(false);
   let savedTimer: ReturnType<typeof setTimeout> | undefined;
-  let lastSeenSave = $state(prefs.savedAt);
+  let lastSeenSave = prefs.savedAt;
   $effect(() => {
     const at = prefs.savedAt;
     if (at > 0 && at !== lastSeenSave) {
@@ -82,8 +82,10 @@
         <div class="head-left">
           <h2>{NAV.find((n) => n.id === section)?.label}</h2>
           <span class={['saved-pill', { show: showSaved }]} aria-live="polite">
-            <Check size={13} strokeWidth={2.2} />
-            <span>Saved</span>
+            {#if showSaved}
+              <Check size={13} strokeWidth={2.2} />
+              <span>Saved</span>
+            {/if}
           </span>
         </div>
       </header>

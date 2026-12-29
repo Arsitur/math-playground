@@ -133,7 +133,11 @@ Opening an example runs in sandbox mode so it never clutters Boards; use the men
     <ul>
       {#each examples as example (example.id)}
         <li>
-          <a href={linkTo({ k: 'example', id: example.id })} class={{ current: exampleHere() === example.id }}>
+          <a
+            href={linkTo({ k: 'example', id: example.id })}
+            aria-label={example.title}
+            class={{ current: exampleHere() === example.id }}
+          >
             <span class="face" {@attach fitted}>
               <span class="topic">{example.topic}</span>
               <span class="formula">{@html markup(example.face, true)}</span>

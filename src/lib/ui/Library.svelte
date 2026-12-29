@@ -39,6 +39,8 @@
   let list = $state<{ openFirst(): void }>();
   /** What one is looking for, on either page. */
   let query = $state('');
+  let closing = $state(false);
+  let leaveStack: (() => void) | null = null;
 
   function liftScale(_node: Element, { duration = 220 }: { duration?: number } = {}) {
     return {
@@ -49,9 +51,40 @@
   }
 
   onMount(() => {
+    const previouslyFocused =
+      document.activeElement instanceof HTMLElement ? document.activeElement : null;
     self.focus();
-    return opened(close);
+    leaveStack = opened(close);
+    return () => {
+      leaveStack?.();
+      leaveStack = null;
+      if (previouslyFocused?.isConnected) {
+        previouslyFocused.focus({ preventScroll: true });
+      }
+    };
   });
+
+  function trapFocus(e: KeyboardEvent) {
+    if (e.key !== 'Tab') return;
+    const items = Array.from(
+      self.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      )
+    ).filter((el) => !el.closest('[hidden], [inert]') && el.getClientRects().length > 0);
+    if (items.length === 0) return;
+    const first = items[0];
+    const last = items[items.length - 1];
+    const active = document.activeElement;
+    if (e.shiftKey) {
+      if (active === first || active === self || !self.contains(active)) {
+        e.preventDefault();
+        last.focus();
+      }
+    } else if (active === last || active === self || !self.contains(active)) {
+      e.preventDefault();
+      first.focus();
+    }
+  }
 
   $effect(() => {
     void page;
@@ -65,12 +98,26 @@
 </script>
 
 <div
-  class="page"
+  class={['page', { closing }]}
   bind:this={self}
   role="dialog"
+  aria-modal="true"
+  aria-hidden={closing ? 'true' : undefined}
   aria-label={page === 'boards' ? 'All boards' : 'Examples'}
+  inert={closing}
   tabindex="-1"
-  transition:fade={{ duration: reducedMotion.current ? 0 : 180 }}
+  onkeydown={trapFocus}
+  onintrostart={() => {
+    closing = false;
+    if (!leaveStack) leaveStack = opened(close);
+  }}
+  onoutrostart={() => {
+    closing = true;
+    leaveStack?.();
+    leaveStack = null;
+  }}
+  in:fade={{ duration: reducedMotion.current ? 0 : 180 }}
+  out:fade={{ duration: reducedMotion.current ? 0 : 130 }}
 >
   <div class="inner" transition:liftScale={{ duration: reducedMotion.current ? 0 : 220 }}>
     <header>
@@ -148,6 +195,10 @@
     scrollbar-gutter: stable;
   }
 
+  .page.closing {
+    pointer-events: none;
+  }
+
   .inner {
     max-width: 1240px;
     margin: 0 auto;
@@ -208,8 +259,8 @@
 
   @media (max-width: 640px) {
     .inner {
-      padding-right: 16px;
-      padding-left: 16px;
+      padding-right: calc(16px + env(safe-area-inset-right));
+      padding-left: calc(16px + env(safe-area-inset-left));
     }
 
     header {

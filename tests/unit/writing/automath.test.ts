@@ -213,7 +213,7 @@ describe('stays text', () => {
     '22/12/2026 ', '1/2/2026 ', '22/12 ', '12/25 ', '01/02 ', 'legea 5/2020 ', 'art. 3/a ', '5/kg ',
     's-a dus ', 'într-o zi ', 'intr-un ', 'n-am ', 'm-a ', 'l-am ', 'v-ati ', 'x-ray ', 'T-shirt ', 'e-mail ',
     'F-16 ', 'T-1000 ', 'covid-19 ', '2-3 zile ', '10-15 ', 'a 3-a ', 'al 2-lea ', '0722-123-456 ', 'scor 3-0 ',
-    'C:/Users/Artur/x^2.txt ', '/usr/bin ', 'src/lib/math ', 'D:\\Apps\\a_1 ', 'https://a.b/x^2 ',
+    'C:/Users/alex/x^2.txt ', '/usr/bin ', 'src/lib/math ', 'D:\\Apps\\a_1 ', 'https://a.b/x^2 ',
     'www.site.com/a=b ', 'a.b@c.com ', 'http://localhost:5182/?a=1&b=2 ', 'user_id ', 'my_file ', 'snake_case ',
     '__init__ ', 'a_b ', 'foo=bar ', 'max=10 ', 'x_train.csv ', '12:30 ', '10:30-11:00 ', '1.2.3 ', 'v1.2 ',
     '22.12.2026 ', '3,14 ', '3.14 ', '1.000.000 ', '100 ', '50% ', '18+ ', 'A+ ', 'C++ ', 'C# ', '+40722123456 ',

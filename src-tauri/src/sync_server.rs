@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc::{self, SyncSender};
 use std::sync::{Arc, Mutex};
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 use subtle::ConstantTimeEq;
 use tauri::{AppHandle, Emitter};
 
@@ -64,6 +64,15 @@ pub enum ReadError {
 }
 
 #[derive(Debug, Clone)]
+pub struct RequestHead {
+    pub method: String,
+    pub path: String,
+    pub query: Option<String>,
+    pub headers: HashMap<String, String>,
+    pub content_length: usize,
+}
+
+#[derive(Debug, Clone)]
 pub struct RequestData {
     pub method: String,
     pub path: String,
@@ -74,22 +83,49 @@ pub struct RequestData {
 
 pub type RouteResponse = (String, &'static str, Vec<u8>, Option<SyncUpdatedEvent>);
 
-#[derive(Default)]
+fn make_epoch() -> String {
+    let mut bytes = [0u8; 8];
+    if getrandom::getrandom(&mut bytes).is_err() {
+        let nanos = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(1);
+        bytes = nanos.to_le_bytes();
+    }
+    bytes.iter().map(|b| format!("{b:02x}")).collect()
+}
+
 pub struct LiveHub {
+    epoch: String,
     next_seq: AtomicU64,
     history: Mutex<VecDeque<(u64, String)>>,
     clients: Mutex<Vec<SyncSender<(u64, String)>>>,
     active_sse: AtomicUsize,
 }
 
+impl Default for LiveHub {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl LiveHub {
     pub fn new() -> Self {
         Self {
+            epoch: make_epoch(),
             next_seq: AtomicU64::new(1),
             history: Mutex::new(VecDeque::new()),
             clients: Mutex::new(Vec::new()),
             active_sse: AtomicUsize::new(0),
         }
+    }
+
+    pub fn epoch(&self) -> &str {
+        &self.epoch
+    }
+
+    pub fn current_seq(&self) -> u64 {
+        self.next_seq.load(Ordering::Relaxed).saturating_sub(1)
     }
 
     pub fn publish(&self, mut json: Value) -> (u64, String, Value) {
@@ -441,7 +477,7 @@ fn respond_with_cors(
 ) {
     let cors_headers = match cors_origin {
         Some(origin) => format!(
-            "Access-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Headers: Content-Type, X-Sync-Token, X-Base-Changed, X-Deleted-At\r\nAccess-Control-Allow-Methods: GET, POST, PUT, DELETE, OPTIONS\r\nVary: Origin\r\n"
+            "Access-Control-Allow-Origin: {origin}\r\nAccess-Control-Allow-Headers: Content-Type, X-Sync-Token, X-Base-Changed, X-Deleted-At, X-Sync-Pictures\r\nAccess-Control-Allow-Methods: GET, POST, PUT, DELETE, HEAD, OPTIONS\r\nVary: Origin\r\n"
         ),
         None => String::new(),
     };
@@ -458,7 +494,7 @@ fn respond(stream: &mut TcpStream, status: &str, ctype: &str, body: &[u8]) {
     respond_with_cors(stream, status, ctype, body, None);
 }
 
-pub fn read_request<R: Read>(reader: &mut R) -> Result<RequestData, ReadError> {
+pub fn read_request_head<R: Read>(reader: &mut R) -> Result<(RequestHead, Vec<u8>), ReadError> {
     let mut buf = Vec::with_capacity(4096);
     let mut chunk = [0u8; 4096];
     let header_end;
@@ -489,18 +525,24 @@ pub fn read_request<R: Read>(reader: &mut R) -> Result<RequestData, ReadError> {
     };
 
     let mut headers = HashMap::new();
+    let mut seen_cl = false;
     for line in lines {
         if line.is_empty() {
             continue;
         }
         if let Some((k, v)) = line.split_once(':') {
-            headers.insert(k.trim().to_ascii_lowercase(), v.trim().to_string());
-        }
-    }
-
-    if let Some(te) = headers.get("transfer-encoding") {
-        if te.to_ascii_lowercase().contains("chunked") {
-            return Err(ReadError::BadRequest);
+            let key = k.trim().to_ascii_lowercase();
+            let val = v.trim().to_string();
+            if key == "content-length" {
+                if seen_cl {
+                    return Err(ReadError::BadRequest);
+                }
+                seen_cl = true;
+            }
+            if key == "transfer-encoding" && !val.is_empty() {
+                return Err(ReadError::BadRequest);
+            }
+            headers.insert(key, val);
         }
     }
 
@@ -509,19 +551,36 @@ pub fn read_request<R: Read>(reader: &mut R) -> Result<RequestData, ReadError> {
         if cl_trimmed.is_empty() || !cl_trimmed.bytes().all(|b| b.is_ascii_digit()) {
             return Err(ReadError::BadRequest);
         }
-        match cl_trimmed.parse::<usize>() {
-            Ok(len) if len <= MAX_BODY_BYTES => len,
-            Ok(_) => return Err(ReadError::PayloadTooLarge),
-            Err(_) => return Err(ReadError::PayloadTooLarge),
-        }
+        cl_trimmed
+            .parse::<usize>()
+            .map_err(|_| ReadError::PayloadTooLarge)?
     } else {
         0usize
     };
 
-    let mut body = buf[header_end..].to_vec();
-    if body.len() > MAX_BODY_BYTES {
+    let leftover = buf[header_end..].to_vec();
+    Ok((
+        RequestHead {
+            method,
+            path,
+            query,
+            headers,
+            content_length,
+        },
+        leftover,
+    ))
+}
+
+pub fn read_request_body<R: Read>(
+    reader: &mut R,
+    mut body: Vec<u8>,
+    content_length: usize,
+    max_bytes: usize,
+) -> Result<Vec<u8>, ReadError> {
+    if content_length > max_bytes || body.len() > max_bytes {
         return Err(ReadError::PayloadTooLarge);
     }
+    let mut chunk = [0u8; 8192];
     while body.len() < content_length {
         let remaining = content_length - body.len();
         let to_read = remaining.min(chunk.len());
@@ -534,14 +593,29 @@ pub fn read_request<R: Read>(reader: &mut R) -> Result<RequestData, ReadError> {
     if body.len() > content_length {
         body.truncate(content_length);
     }
+    Ok(body)
+}
 
+pub fn read_request<R: Read>(reader: &mut R) -> Result<RequestData, ReadError> {
+    let (head, leftover) = read_request_head(reader)?;
+    let body = read_request_body(reader, leftover, head.content_length, MAX_BODY_BYTES)?;
     Ok(RequestData {
-        method,
-        path,
-        query,
-        headers,
+        method: head.method,
+        path: head.path,
+        query: head.query,
+        headers: head.headers,
         body,
     })
+}
+
+fn route_body_limit(method: &str, path: &str) -> usize {
+    match method {
+        "PUT" if path.starts_with("/api/sync/board/") => MAX_BODY_BYTES,
+        "PUT" if path.starts_with("/api/sync/picture/") => MAX_PICTURE_BYTES,
+        "POST" if path.starts_with("/api/sync/live/") => MAX_LIVE_BODY_BYTES,
+        "POST" if path == "/api/sync/pair" => 4096,
+        _ => 4096,
+    }
 }
 
 fn list_board_meta(dir: &Path) -> Vec<Value> {
@@ -723,7 +797,7 @@ fn decode_base64_simple(input: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn strip_board_pictures_to_refs(bytes: &[u8]) -> Option<Vec<u8>> {
+fn strip_board_pictures_to_refs(dir: &Path, bytes: &[u8]) -> Option<Vec<u8>> {
     let mut json = serde_json::from_slice::<Value>(bytes).ok()?;
     let pics = json.get_mut("pictures").and_then(|v| v.as_object_mut())?;
     let mut changed = false;
@@ -732,7 +806,7 @@ fn strip_board_pictures_to_refs(bytes: &[u8]) -> Option<Vec<u8>> {
             continue;
         }
         if let Some(s) = val.as_str() {
-            if s.starts_with("data:") {
+            if s.starts_with("data:") && find_picture_file(dir, id).is_some() {
                 *val = Value::String(format!("ref:{id}"));
                 changed = true;
             }
@@ -749,6 +823,7 @@ fn extract_inline_data_pictures_to_store(dir: &Path, json: &mut Value) {
     let Some(pics) = json.get_mut("pictures").and_then(|v| v.as_object_mut()) else {
         return;
     };
+    let max_b64_len = (MAX_PICTURE_BYTES / 3 + 2) * 4;
     for (id, val) in pics.iter() {
         if !is_valid_picture_hash(id) {
             continue;
@@ -762,6 +837,9 @@ fn extract_inline_data_pictures_to_store(dir: &Path, json: &mut Value) {
         let Some((meta, b64)) = rest.split_once(";base64,") else {
             continue;
         };
+        if b64.len() > max_b64_len {
+            continue;
+        }
         if picture_ext_for_mime(meta).is_none() {
             continue;
         }
@@ -917,7 +995,7 @@ pub fn handle_request_core(
                                     if let Ok(mut parsed) = serde_json::from_slice::<Value>(&bytes) {
                                         extract_inline_data_pictures_to_store(dir, &mut parsed);
                                     }
-                                    if let Some(slim) = strip_board_pictures_to_refs(&bytes) {
+                                    if let Some(slim) = strip_board_pictures_to_refs(dir, &bytes) {
                                         return Some((
                                             "200 OK".to_string(),
                                             "application/json",
@@ -1169,35 +1247,47 @@ fn handle_sse(
     live: &Arc<LiveHub>,
     expected_token: &str,
     stop: &Arc<AtomicBool>,
+    cors_origin: Option<&str>,
 ) {
     if !check_sse_auth(req, expected_token) {
-        return respond(
+        return respond_with_cors(
             stream,
             "401 Unauthorized",
             "application/json",
             br#"{"error":"unauthorized"}"#,
+            cors_origin,
         );
     }
     let prev = live.active_sse.fetch_add(1, Ordering::Relaxed);
     if prev >= MAX_SSE_CLIENTS {
         live.active_sse.fetch_sub(1, Ordering::Relaxed);
-        return respond(
+        return respond_with_cors(
             stream,
             "503 Service Unavailable",
             "application/json",
             br#"{"error":"too many live clients"}"#,
+            cors_origin,
         );
     }
     let _guard = CounterGuard(live.clone());
 
-    let since = query_param(req.query.as_deref(), "since")
+    let raw_since = query_param(req.query.as_deref(), "since")
         .and_then(|s| s.trim().parse::<u64>().ok())
         .unwrap_or(0);
+    let current = live.current_seq();
+    let since = if raw_since > current { 0 } else { raw_since };
 
     let _ = stream.set_nodelay(true);
     let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
 
-    let header = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\nX-Accel-Buffering: no\r\nX-Content-Type-Options: nosniff\r\n\r\n: connected\n\n";
+    let cors_line = match cors_origin {
+        Some(origin) => format!("Access-Control-Allow-Origin: {origin}\r\nVary: Origin\r\n"),
+        None => String::new(),
+    };
+    let hello = serde_json::json!({ "epoch": live.epoch(), "seq": current }).to_string();
+    let header = format!(
+        "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream; charset=utf-8\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n{cors_line}X-Accel-Buffering: no\r\nX-Content-Type-Options: nosniff\r\n\r\n: connected\n\nevent: hello\ndata: {hello}\n\n"
+    );
     if stream.write_all(header.as_bytes()).is_err() || stream.flush().is_err() {
         return;
     }
@@ -1253,7 +1343,7 @@ fn handle(
     stop: &Arc<AtomicBool>,
     worker_guard: WorkerGuard,
 ) {
-    let req = match read_request(stream) {
+    let (head, leftover) = match read_request_head(stream) {
         Ok(r) => r,
         Err(ReadError::PayloadTooLarge) => {
             return respond(
@@ -1275,26 +1365,113 @@ fn handle(
     };
 
     let token_snapshot = lock_or_recover(token).clone();
-    let cors_origin = tauri_cors_origin(&req.headers);
+    let cors_origin: Option<String> = tauri_cors_origin(&head.headers).map(str::to_string);
 
-    if req.path == "/api/sync/events" && req.method == "GET" {
-        // Release the short-lived HTTP worker slot before holding an SSE stream open.
+    if head.path == "/api/sync/events" && head.method == "GET" {
+        let req = RequestData {
+            method: head.method,
+            path: head.path,
+            query: head.query,
+            headers: head.headers,
+            body: Vec::new(),
+        };
         drop(worker_guard);
-        handle_sse(stream, &req, live, &token_snapshot, stop);
+        handle_sse(
+            stream,
+            &req,
+            live,
+            &token_snapshot,
+            stop,
+            cors_origin.as_deref(),
+        );
         return;
     }
+
+    // Check origin & auth BEFORE allocating or reading any large request body.
+    if head.path.starts_with("/api/sync/") && head.method != "OPTIONS" {
+        let is_public_info = head.path == "/api/sync/info" && head.method == "GET";
+        let is_pair = head.path == "/api/sync/pair" && head.method == "POST";
+        if matches!(head.method.as_str(), "PUT" | "DELETE" | "POST")
+            && !check_origin_for_mutation(&head.headers)
+        {
+            return respond_with_cors(
+                stream,
+                "403 Forbidden",
+                "application/json",
+                br#"{"error":"origin mismatch"}"#,
+                cors_origin.as_deref(),
+            );
+        }
+        if is_pair && pair_limiter.is_limited(Instant::now()) {
+            return respond_with_cors(
+                stream,
+                "429 Too Many Requests",
+                "application/json",
+                br#"{"error":"Too many attempts - wait a minute and try again."}"#,
+                cors_origin.as_deref(),
+            );
+        }
+        if !is_public_info && !is_pair {
+            let provided = head
+                .headers
+                .get("x-sync-token")
+                .map(|s| s.as_str())
+                .unwrap_or("");
+            if !verify_token(provided, &token_snapshot) {
+                return respond_with_cors(
+                    stream,
+                    "401 Unauthorized",
+                    "application/json",
+                    br#"{"error":"unauthorized"}"#,
+                    cors_origin.as_deref(),
+                );
+            }
+        }
+    }
+
+    let max_body = route_body_limit(&head.method, &head.path);
+    let body = match read_request_body(stream, leftover, head.content_length, max_body) {
+        Ok(b) => b,
+        Err(ReadError::PayloadTooLarge) => {
+            return respond_with_cors(
+                stream,
+                "413 Payload Too Large",
+                "application/json",
+                br#"{"error":"payload too large"}"#,
+                cors_origin.as_deref(),
+            );
+        }
+        Err(ReadError::BadRequest) => {
+            return respond_with_cors(
+                stream,
+                "400 Bad Request",
+                "application/json",
+                br#"{"error":"bad request"}"#,
+                cors_origin.as_deref(),
+            );
+        }
+        Err(ReadError::Io) => return,
+    };
+
+    let req = RequestData {
+        method: head.method,
+        path: head.path,
+        query: head.query,
+        headers: head.headers,
+        body,
+    };
 
     if let Some((status, ctype, body)) =
         handle_pair_request(&req, &token_snapshot, pair_limiter, Instant::now())
     {
-        return respond_with_cors(stream, &status, ctype, &body, cors_origin);
+        return respond_with_cors(stream, &status, ctype, &body, cors_origin.as_deref());
     }
 
     if let Some((status, ctype, body, published)) = handle_live_post(&req, live, &token_snapshot) {
         if let Some(val) = published {
             let _ = app.emit("sync-live-delta", &val);
         }
-        return respond_with_cors(stream, &status, ctype, &body, cors_origin);
+        return respond_with_cors(stream, &status, ctype, &body, cors_origin.as_deref());
     }
 
     let dir_snapshot = lock_or_recover(dir).clone();
@@ -1305,7 +1482,7 @@ fn handle(
         if let Some(ev) = event {
             let _ = app.emit("sync-updated", ev);
         }
-        return respond_with_cors(stream, &status, ctype, &body, cors_origin);
+        return respond_with_cors(stream, &status, ctype, &body, cors_origin.as_deref());
     }
 
     // Serve bundled frontend assets so iPad needs zero external server.
@@ -1348,6 +1525,8 @@ pub fn start(
 ) -> Result<SyncServerInfo, String> {
     if let Some(old_stop) = lock_or_recover(&state.stop).take() {
         old_stop.store(true, Ordering::Relaxed);
+        state.live.close_all();
+        thread::sleep(Duration::from_millis(80));
     }
 
     let token = {
@@ -1470,6 +1649,8 @@ pub fn check_firewall_status() -> FirewallStatus {
         use std::os::windows::process::CommandExt;
         use std::process::Command;
         const CREATE_NO_WINDOW: u32 = 0x08000000;
+        let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+        let ps_exe = format!(r"{sys_root}\System32\WindowsPowerShell\v1.0\powershell.exe");
         let script = r#"
 $allowed = $false
 $named = Get-NetFirewallRule -DisplayName 'Math Playground LAN Sync' -Direction Inbound -Action Allow -Enabled True -ErrorAction SilentlyContinue
@@ -1489,7 +1670,7 @@ if (-not $allowed) {
 }
 if ($allowed) { Write-Output 'ALLOWED' } else { Write-Output 'BLOCKED' }
 "#;
-        let out = Command::new("powershell.exe")
+        let out = Command::new(&ps_exe)
             .args(["-NoProfile", "-NonInteractive", "-Command", script])
             .creation_flags(CREATE_NO_WINDOW)
             .output();
@@ -1518,9 +1699,15 @@ pub fn allow_firewall_access() -> Result<FirewallStatus, String> {
         use std::os::windows::process::CommandExt;
         use std::process::Command;
         const CREATE_NO_WINDOW: u32 = 0x08000000;
-        let script = r#"Start-Process netsh -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList 'advfirewall firewall add rule name="Math Playground LAN Sync" dir=in action=allow protocol=TCP localport=5180-5195 profile=private'"#;
-        let res = Command::new("powershell.exe")
-            .args(["-NoProfile", "-NonInteractive", "-Command", script])
+        let sys_root = std::env::var("SystemRoot").unwrap_or_else(|_| "C:\\Windows".to_string());
+        let ps_exe = format!(r"{sys_root}\System32\WindowsPowerShell\v1.0\powershell.exe");
+        let netsh_exe = format!(r"{sys_root}\System32\netsh.exe");
+        let script = format!(
+            "Start-Process '{}' -Verb RunAs -Wait -WindowStyle Hidden -ArgumentList 'advfirewall firewall add rule name=\"Math Playground LAN Sync\" dir=in action=allow protocol=TCP localport=5180-5195 profile=private'",
+            netsh_exe.replace('\'', "''")
+        );
+        let res = Command::new(&ps_exe)
+            .args(["-NoProfile", "-NonInteractive", "-Command", &script])
             .creation_flags(CREATE_NO_WINDOW)
             .status()
             .map_err(|e| format!("Failed to launch firewall prompt: {e}"))?;
@@ -2023,6 +2210,29 @@ mod tests {
     }
 
     #[test]
+    fn duplicate_content_length_and_route_body_cap_rejected() {
+        let dup = b"PUT /api/sync/board/b1 HTTP/1.1\r\nHost: 127.0.0.1:5180\r\nContent-Length: 2\r\nContent-Length: 5\r\n\r\nhi";
+        let mut cursor = Cursor::new(&dup[..]);
+        assert_eq!(read_request_head(&mut cursor).unwrap_err(), ReadError::BadRequest);
+
+        let te = b"PUT /api/sync/board/b1 HTTP/1.1\r\nHost: 127.0.0.1:5180\r\nTransfer-Encoding: gzip\r\n\r\n";
+        let mut te_cursor = Cursor::new(&te[..]);
+        assert_eq!(read_request_head(&mut te_cursor).unwrap_err(), ReadError::BadRequest);
+
+        assert_eq!(route_body_limit("POST", "/api/sync/pair"), 4096);
+        assert_eq!(route_body_limit("POST", "/api/sync/live/b1"), MAX_LIVE_BODY_BYTES);
+        assert_eq!(route_body_limit("PUT", "/api/sync/picture/abc"), MAX_PICTURE_BYTES);
+        assert_eq!(route_body_limit("PUT", "/api/sync/board/b1"), MAX_BODY_BYTES);
+
+        let oversized_pair = Cursor::new(Vec::<u8>::new());
+        let mut cur = oversized_pair;
+        assert_eq!(
+            read_request_body(&mut cur, Vec::new(), 8192, route_body_limit("POST", "/api/sync/pair")).unwrap_err(),
+            ReadError::PayloadTooLarge
+        );
+    }
+
+    #[test]
     fn no_wildcard_cors_header_in_source() {
         let src = include_str!("sync_server.rs");
         let needle = ["Access-Control-Allow-Origin", ": *"].concat();
@@ -2196,7 +2406,7 @@ mod tests {
         let evil = req_with_headers(
             "POST",
             "/api/sync/pair",
-            &[("Host", "192.168.1.7:5180"), ("Origin", "http://evil.example")],
+            &[("Host", "192.0.2.10:5180"), ("Origin", "http://evil.example")],
             format!(r#"{{"code":"{code}"}}"#).as_bytes(),
         );
         assert_eq!(

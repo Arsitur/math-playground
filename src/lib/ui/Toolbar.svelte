@@ -188,7 +188,12 @@ less used parts move into the colour button and into the plus menu, so that it a
   {#if sizes.length > 0 && layout.sizes}
     <div class="sizes">
       <span class="line"></span>
-      <SizeDots {sizes} value={board.pen.size} onpick={(size) => (board.pen.size = size)} />
+      <SizeDots
+        {sizes}
+        label={board.tool === 'eraser' ? 'Eraser width' : 'Width'}
+        value={board.pen.size}
+        onpick={(size) => (board.pen.size = size)}
+      />
     </div>
   {/if}
 </nav>
@@ -234,7 +239,12 @@ less used parts move into the colour button and into the plus menu, so that it a
         }}
       />
       {#if sizes.length > 0}
-        <SizeDots {sizes} value={board.pen.size} onpick={(size) => (board.pen.size = size)} />
+        <SizeDots
+        {sizes}
+        label={board.tool === 'eraser' ? 'Eraser width' : 'Width'}
+        value={board.pen.size}
+        onpick={(size) => (board.pen.size = size)}
+      />
       {/if}
     </div>
   </Popover>

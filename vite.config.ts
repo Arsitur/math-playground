@@ -60,7 +60,7 @@ export default defineConfig({
             },
             {
               name: 'pdfjs',
-              test: /[\\/]node_modules[\\/](?:pdfjs-dist|fflate)[\\/]/,
+              test: /[\\/]node_modules[\\/]pdfjs-dist[\\/]/,
               priority: 25
             }
           ]

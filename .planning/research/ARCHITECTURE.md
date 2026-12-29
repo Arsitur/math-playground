@@ -1,7 +1,7 @@
 # Architecture & Modularization Patterns
 
 **Domain:** Local-first infinite reactive math whiteboard (Web/PWA + Tauri 2 Desktop + iPad LAN Sync)
-**Project:** Math Playground (`D:\All (F)\Projects\math-playground`)
+**Project:** Math Playground (`<repo-root>`)
 **Researched:** 2026-12-27
 **Baseline Commit:** `9234572d9a7e7cdd1aafe8f2792ecc4e62d7e5bf` (`v0.1.0-beta.3`)
 **Overall Confidence:** HIGH (grounded directly in live source files and `.planning/codebase/` audit)
@@ -608,7 +608,7 @@ For zoomed-out rendering performance at 10k+ strokes, keep `pts` lossless and tu
 
 ## Sources & Verification Basis
 
-- Direct inspection of `D:\All (F)\Projects\math-playground` at commit `9234572d9a7e7cdd1aafe8f2792ecc4e62d7e5bf`:
+- Direct inspection of `<repo-root>` at commit `9234572d9a7e7cdd1aafe8f2792ecc4e62d7e5bf`:
   - `src/lib/board/library.ts`, `src/lib/board/sync.ts`, `src/lib/board/autosave.ts`, `src/lib/board/persist.ts`, `src/lib/board/cell.ts`, `src/lib/board/ink-layer.ts`, `src/lib/board/hit.ts`, `src/lib/board/input.ts`, `src/lib/board/tools/eraser.ts`, `src/lib/board/tools/index.ts`, `src/lib/board/tools/select.ts`, `src/lib/board/store.svelte.ts`
   - `src/lib/objects/ink/builder.ts`, `src/lib/objects/ink/stroke.ts`
   - `src/lib/math/eval/code.ts`

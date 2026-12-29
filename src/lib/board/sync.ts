@@ -493,9 +493,10 @@ function wireLiveSync(): void {
       advanceLastSynced(boardId, changed);
       lastSyncCell.set(Date.now());
     },
-    onLiveSyncSent: (boardId, changed) => {
+    onLiveSyncSent: (boardId, _changed) => {
+      // Do NOT advance `lastSyncedMap` here: if the peer is viewing another board,
+      // the delta is not persisted there yet and `syncNow()` must still push it.
       liveActivityAt.set(boardId, Date.now());
-      advanceLastSynced(boardId, changed);
       lastSyncCell.set(Date.now());
     },
     apiUrl,
@@ -795,7 +796,7 @@ async function resolveConflictInPlace(
 ): Promise<boolean> {
   const res = await doFetch(apiUrl(`/api/sync/board/${encodeURIComponent(id)}`), {
     cache: 'no-store',
-    headers: authHeaders()
+    headers: authHeaders({ 'X-Sync-Pictures': 'refs' })
   });
   if (res.status === 401) {
     handleAuthExpired();
@@ -807,8 +808,8 @@ async function resolveConflictInPlace(
   const remoteChanged = readChangedFromJson(remoteText, remoteChangedHint ?? 0);
 
   if (localCard.changed >= remoteChanged) {
-    const exported = await exportBoard(id);
-    const text = await exported.content.text();
+    const { text, pictureIds } = await exportBoardForSync(id);
+    if (!(await uploadMissingPictures(pictureIds))) return false;
     const putRes = await doFetch(apiUrl(`/api/sync/board/${encodeURIComponent(id)}`), {
       method: 'PUT',
       headers: authHeaders({
@@ -827,8 +828,14 @@ async function resolveConflictInPlace(
     }
   }
 
-  const outcome = await upsertSyncedBoard(remoteText, { expectedId: id });
-  if (outcome.status === 'created' || outcome.status === 'updated') {
+  const outcome = await upsertSyncedBoard(remoteText, {
+    expectedId: id,
+    resolvePicture: fetchRemotePicture
+  });
+  if (
+    (outcome.status === 'created' || outcome.status === 'updated') &&
+    (outcome.missingPictures ?? 0) === 0
+  ) {
     lastSyncedMap.set(id, remoteChanged);
   }
   return true;
@@ -971,8 +978,8 @@ export async function syncNow(): Promise<boolean> {
 
     // Pull missing or newer remote boards in place (zero duplicates, out-of-band binary pictures).
     for (const id of diff.pull) {
-      if (id === liveOpenBoardId) {
-        // SSE already delivers deltas for the open board without interrupting writing.
+      if (id === liveOpenBoardId && Date.now() - (liveActivityAt.get(id) ?? 0) < LIVE_QUIET_MS) {
+        // Actively writing via SSE; wait until quiet before doing a full pull reconciliation.
         continue;
       }
       const res = await doFetch(apiUrl(`/api/sync/board/${encodeURIComponent(id)}`), {
@@ -989,7 +996,10 @@ export async function syncNow(): Promise<boolean> {
         expectedId: id,
         resolvePicture: fetchRemotePicture
       });
-      if (outcome.status === 'created' || outcome.status === 'updated') {
+      if (
+        (outcome.status === 'created' || outcome.status === 'updated') &&
+        (outcome.missingPictures ?? 0) === 0
+      ) {
         const remoteChanged = readChangedFromJson(text, remoteMap.get(id)?.changed ?? Date.now());
         lastSyncedMap.set(id, remoteChanged);
       }
@@ -1129,15 +1139,9 @@ export async function connectToLanUrl(rawUrl: string): Promise<boolean> {
       return false;
     }
     const origin = parsed.origin;
-    writeRemoteOrigin(origin);
-    writeSessionToken(token);
-    authExpiredCell.set(false);
-    errorCell.set(null);
-    initialSyncDone = false;
-
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 3000);
-    const res = await doFetch(apiUrl('/api/sync/info'), {
+    const res = await doFetch(`${origin}/api/sync/info`, {
       cache: 'no-store',
       signal: controller.signal
     });
@@ -1151,6 +1155,11 @@ export async function connectToLanUrl(rawUrl: string): Promise<boolean> {
       errorCell.set('That address is not running Math Playground sync.');
       return false;
     }
+    writeRemoteOrigin(origin);
+    writeSessionToken(token);
+    authExpiredCell.set(false);
+    errorCell.set(null);
+    initialSyncDone = false;
     connectedCell.set(true);
     wireLiveSync();
     startLiveEventStream();

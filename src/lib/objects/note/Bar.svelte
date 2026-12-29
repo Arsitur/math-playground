@@ -75,6 +75,7 @@
     type="button"
     class="step"
     aria-label="Smaller text"
+    disabled={object.size <= NOTE_SIZE_MIN}
     onmousedown={(e) => e.preventDefault()}
     onclick={() => setNoteSize(object.size - sizeStep(object.size))}
   >−</button>
@@ -106,6 +107,7 @@
     type="button"
     class="step"
     aria-label="Larger text"
+    disabled={object.size >= NOTE_SIZE_MAX}
     onmousedown={(e) => e.preventDefault()}
     onclick={() => setNoteSize(object.size + sizeStep(object.size))}
   >+</button>
@@ -234,16 +236,16 @@
 
   @media (pointer: coarse) {
     .sizer {
-      height: 40px;
+      height: 44px;
     }
     .step {
-      width: 32px;
-      height: 40px;
+      min-width: 44px;
+      height: 44px;
     }
     .size-input {
-      width: 38px;
-      height: 32px;
-      font-size: 14px;
+      width: 42px;
+      height: 36px;
+      font-size: 16px;
     }
   }
 </style>

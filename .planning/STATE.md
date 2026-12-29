@@ -71,7 +71,7 @@ Full log lives in `.planning/PROJECT.md`. Recent decisions guiding execution:
 3. **Sync conflict UX default (Phase 1):** Resolved — auto-creates non-destructive conflict copy on `409` with optional `SyncConflictDialog`.
 4. **Desktop BYO-key storage (Phase 6):** Use `keyring` crate (OS credential vault) or `tauri-plugin-stronghold` (keeping web strictly session-memory default)?
 5. **v1.0 release boundary (Phase 7B):** Confirm shipping v1.0 on Web/PWA + Desktop + LAN-paired iPad while tracking native iPadOS App Store signing as its own post-v1.0 milestone.
-6. **Cut-off user request (2026-12-27):** Artur wrote `"am zis ca vreau un fucking shortcut pentru"` (missing end of sentence) — ask him which specific shortcut he meant so we wire it immediately!
+6. **Cut-off user request (2026-12-27):** Follow up with maintainer on which additional shortcut was requested in an incomplete note.
 
 ### Pending Todos
 
