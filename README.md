@@ -27,9 +27,6 @@
 
 Write a number, drag it, and every curve, integral, matrix, 3D surface, and neural network that uses it updates immediately. Zero accounts, zero cloud servers, zero subscriptions — works offline across **Web**, **Desktop** (Windows / macOS / Linux), and **iPad with Apple Pencil**.
 
-> [!TIP]
-> **Most of what Math Playground supports is built for drawing and exploring interactive diagrams from 3Blue1Brown's *Essence of Calculus* and *Essence of Linear Algebra*** — so instead of just watching `dx`, integrals, linear transformations, eigenvectors, and determinants move on screen, you can build them and drag them live yourself.
-
 <sub>**Status:** `v0.1.0-beta.4` — actively used for real math studying while rough edges get polished. Bug reports, ideas, and community PRs are warmly welcome!</sub>
 
 ## See It in Action
